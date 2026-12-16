@@ -76,6 +76,15 @@ const uint8_t STEP_INTERVAL_SINE = 1;    // hasta 20 kHz; demanda max. ~12.6 kHz
 const uint8_t STEP_INTERVAL_RETURN = 20; // 1000 pasos/s para volver al centro
 const uint8_t STEP_INTERVAL_HOME = 40;   // 500 pasos/s durante referenciado
 
+// ---------------- ORIGEN DE FRECUENCIA Y AMPLITUD ----------------
+// true  = se usa el potenciometro (RV1 para frecuencia, RV2 para amplitud).
+// false = se usa el valor de abajo, que tambien se cambia desde el Monitor Serial.
+const bool USAR_POT_FRECUENCIA = false;
+const bool USAR_POT_AMPLITUD   = true;
+
+float frecuenciaFijaHz = 2.0f;   // frecuencia al encender (0..FREQ_MAX_HZ)
+float amplitudFijaMm   = 10.0f;  // amplitud al encender (AMP_MIN_MM..AMP_MAX_MM)
+
 // ---------------- MPU6050 ----------------
 const uint8_t MPU_TABLE_ADDR = 0x68;
 const float MPU_LSB_PER_G = 16384.0f; // acelerometro en +/-2g
@@ -514,12 +523,12 @@ void updateMotionControl() {
   lastControlMs = now;
   if (dt > 0.1f) dt = 0.1f;
 
-  float potFrequency = readFrequencyPot();
+  float potFrequency = USAR_POT_FRECUENCIA ? readFrequencyPot() : frecuenciaFijaHz;
   targetFrequencyHz = runEnabled ? potFrequency : 0.0f;
   currentFrequencyHz = approachFloat(currentFrequencyHz, targetFrequencyHz,
                                      FREQ_RAMP_HZ_S * dt);
 
-  requestedAmplitudeMm = readAmplitudePot();
+  requestedAmplitudeMm = USAR_POT_AMPLITUD ? readAmplitudePot() : amplitudFijaMm;
 
   // Limite mecanico obtenido al medir el recorrido entre FC1 y FC2.
   float safeAmplitudeMm = min(requestedAmplitudeMm, maxMechanicalAmplitudeMm);
@@ -609,6 +618,104 @@ void updateStartButton() {
   }
 }
 
+// ---------------- COMANDOS DESDE EL MONITOR SERIAL ----------------
+// Monitor Serial a 115200 baudios, con "Nueva linea" activado.
+//   3.5   o  f3.5  -> frecuencia 3.5 Hz
+//   a12          -> amplitud 12 mm (solo si USAR_POT_AMPLITUD = false)
+//   i            -> iniciar (igual que pulsar START)
+//   p            -> parar (vuelve al centro con rampa)
+//   ?            -> ayuda y valores actuales
+bool serialPaused = false;  // 'h' pausa/reanuda la linea de datos CSV
+
+void printHelp() {
+  Serial.println(F("--- MESA VIBRATORIA ---"));
+  Serial.println(F("3.5 o f3.5 : frecuencia en Hz"));
+  Serial.println(F("a12        : amplitud en mm"));
+  Serial.println(F("i / p      : iniciar / parar"));
+  Serial.println(F("h          : pausar/reanudar datos"));
+  Serial.print(F("Frecuencia fijada: "));
+  Serial.print(frecuenciaFijaHz, 2);
+  Serial.print(F(" Hz  (max "));
+  Serial.print(FREQ_MAX_HZ, 1);
+  Serial.println(F(" Hz)"));
+  Serial.print(F("Amplitud fijada: "));
+  Serial.print(amplitudFijaMm, 1);
+  Serial.println(F(" mm"));
+  if (USAR_POT_FRECUENCIA) Serial.println(F("AVISO: frecuencia por potenciometro (USAR_POT_FRECUENCIA = true)"));
+  if (USAR_POT_AMPLITUD) Serial.println(F("Nota: amplitud por potenciometro RV2"));
+}
+
+void handleCommand(char *cmd) {
+  while (*cmd == ' ') cmd++;
+  if (*cmd == '\0') return;
+
+  char c = *cmd;
+  if (c >= 'A' && c <= 'Z') c = c - 'A' + 'a';
+
+  if (c == '?') { printHelp(); return; }
+  if (c == 'h') { serialPaused = !serialPaused; return; }
+
+  if (c == 'i') {
+    if (homeState == HS_READY && faultCode == FAULT_NONE) {
+      runEnabled = true;
+      Serial.println(F("OK: INICIADO"));
+    } else {
+      Serial.println(F("ERROR: la mesa no esta lista (referenciando o en fallo)"));
+    }
+    return;
+  }
+  if (c == 'p') {
+    runEnabled = false;
+    Serial.println(F("OK: PARADO"));
+    return;
+  }
+
+  if (c == 'a') {
+    float mm = atof(cmd + 1);
+    if (mm < AMP_MIN_MM) mm = AMP_MIN_MM;
+    if (mm > AMP_MAX_MM) mm = AMP_MAX_MM;
+    amplitudFijaMm = mm;
+    Serial.print(F("OK: amplitud = "));
+    Serial.print(amplitudFijaMm, 1);
+    Serial.println(F(" mm"));
+    if (USAR_POT_AMPLITUD) Serial.println(F("AVISO: se ignora, USAR_POT_AMPLITUD = true"));
+    return;
+  }
+
+  // "f3.5" o simplemente "3.5"
+  if (c == 'f') cmd++;
+  if ((*cmd >= '0' && *cmd <= '9') || *cmd == '.' || *cmd == ' ') {
+    float hz = atof(cmd);
+    hz = roundf(hz / FREQ_RES_HZ) * FREQ_RES_HZ;
+    if (hz < 0.0f) hz = 0.0f;
+    if (hz > FREQ_MAX_HZ) hz = FREQ_MAX_HZ;
+    frecuenciaFijaHz = hz;
+    Serial.print(F("OK: frecuencia = "));
+    Serial.print(frecuenciaFijaHz, 2);
+    Serial.println(F(" Hz"));
+    if (USAR_POT_FRECUENCIA) Serial.println(F("AVISO: se ignora, USAR_POT_FRECUENCIA = true"));
+    return;
+  }
+
+  Serial.println(F("Comando no reconocido. Escribe ? para ayuda."));
+}
+
+void readSerialCommands() {
+  static char buffer[20];
+  static uint8_t len = 0;
+
+  while (Serial.available() > 0) {
+    char ch = (char)Serial.read();
+    if (ch == '\n' || ch == '\r') {
+      buffer[len] = '\0';
+      handleCommand(buffer);
+      len = 0;
+    } else if (len < sizeof(buffer) - 1) {
+      buffer[len++] = ch;
+    }
+  }
+}
+
 // ---------------- LCD Y MONITOR SERIAL ----------------
 void printLCDLine(uint8_t row, const char *text) {
   lcd.setCursor(0, row);
@@ -674,6 +781,7 @@ void updateSerial() {
   // Pico medido en la ultima ventana de 200 ms.
   gMeasuredDisplay = gPeakWindow;
   gPeakWindow = 0.0f;
+  if (serialPaused) return;
 
   // CSV: estado,run,f_Hz,A_mm,g_teorica,g_medida,pos_mm
   Serial.print(homeState);
@@ -758,12 +866,14 @@ void setup() {
   }
 
   lastControlMs = millis();
+  printHelp();
 }
 
 void loop() {
   checkSafety();
   updateHoming();
   updateStartButton();
+  readSerialCommands();
   updateMotionControl();
   sampleMPU6050();
   updateDisplay();
