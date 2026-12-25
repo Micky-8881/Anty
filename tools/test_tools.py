@@ -213,6 +213,15 @@ class AirDataTests(unittest.TestCase):
         with open(os.path.join(DATA, "countries.json"), encoding="utf-8") as f:
             cls.rows = {c["id"]: c for c in json.load(f)}
 
+    def test_the_range_published_for_the_j20_goes_with_its_count(self):
+        note = self.air["CHN"]["note"]
+        self.assertEqual(note["kind"], "stealth")
+        self.assertIn("300", note["text"])
+        self.assertIn("500", note["text"])
+        self.assertEqual(self.air["CHN"]["kinds"]["stealth"], 561)
+        for name, url in note["links"]:
+            self.assertTrue(name and url.startswith("https://"))
+
     def test_the_types_add_up_to_the_total_of_the_same_page(self):
         self.assertEqual(len(self.air), 27)
         for cid, air in self.air.items():
@@ -558,6 +567,16 @@ class TechnologyTests(unittest.TestCase):
                 if key in row:
                     self.assertIn(row[key][2], self.sources, (cid, key))
         self.assertNotIn("rd", self.rows["PRK"])
+
+    def test_impossible_or_very_old_figures_are_left_out(self):
+        # The World Bank gives Venezuela 7,851,616,267 % of its output on research in 2016.
+        self.assertNotIn("rd", self.rows["VEN"])
+        for cid, row in self.rows.items():
+            self.assertLessEqual(row.get("rd", [0])[0], 10, cid)
+            self.assertLessEqual(row.get("urban", [0])[0], 100, cid)
+            for key in ("rd", "hitech", "patents"):
+                if key in row:
+                    self.assertGreaterEqual(row[key][1], 2010, (cid, key))
 
     def test_what_a_country_makes_links_to_its_article(self):
         makes = {cid: row["makes"] for cid, row in self.rows.items() if "makes" in row}

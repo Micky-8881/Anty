@@ -1,10 +1,9 @@
 // Automatic mode: a thousand wars and what they say.
 import { simulateSteps } from '../engine/montecarlo.js';
-import { RESULT_NAMES, pct, pct1, num, escapeHtml, withNames } from './format.js';
+import { LOSSES, RESULT_NAMES, pct, pct1, num, escapeHtml, withNames } from './format.js';
 
 const RUNS = 1000;
 const SIDE_OF = { agresor: 'attacker', defensor: 'defender' };
-const LOSSES = [['soldiers', 'Soldados'], ['tanks', 'Tanques'], ['aircraft', 'Aviones'], ['ships', 'Buques']];
 
 const nextFrame = () => new Promise((done) => requestAnimationFrame(() => done()));
 
@@ -53,6 +52,7 @@ function report(result, byId, war) {
     ${outcomeBars(result, alone)}
     <p>Duración: la mitad de las guerras terminó en ${num(result.weeks.p50)} semanas o menos; el 80 % duró entre ${num(result.weeks.p10)} y ${num(result.weeks.p90)}.</p>
     <h3>Bajas (mediana y rango del 80 %)</h3>
+    <p class="hint">Muertos y heridos, y material perdido.</p>
     <div class="scroll"><table class="losses-table">
       <tr><th></th><th class="attacker">${escapeHtml(byId[war.attacker].name)} y aliados</th><th class="defender">${escapeHtml(byId[war.defender].name)} y aliados</th></tr>
       ${LOSSES.map(([key, label]) => `<tr><th scope="row">${label}</th><td>${range(result.losses.attacker[key])}</td><td>${range(result.losses.defender[key])}</td></tr>`).join('')}

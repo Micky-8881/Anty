@@ -52,6 +52,9 @@ export const RESULT_NAMES = {
   sin_alcance: 'El atacante no puede llegar',
 };
 
+/** What a war costs, in the order in which it is told. */
+export const LOSSES = [['troops', 'Militares'], ['civilians', 'Civiles'], ['tanks', 'Tanques'], ['aircraft', 'Aviones'], ['ships', 'Buques']];
+
 export const METRICS = [
   { key: 'milex', label: 'Gasto militar (millones de US$)' },
   { key: 'active', label: 'Soldados activos' },

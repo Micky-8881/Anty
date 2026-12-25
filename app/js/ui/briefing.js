@@ -2,10 +2,11 @@
 // Pure: every figure comes from what the war recorded. Countries go as {ISO3}.
 import { losses, nuclearAlert } from '../engine/campaign.js';
 import { R } from '../engine/params.js';
+import { dead } from '../engine/tally.js';
 import { num, decimal, list, pct } from './format.js';
 
 const SIDES = ['attacker', 'defender'];
-const MOST = 5; // lines of a report
+const MOST = 6; // lines of a report
 const MOMENTS = 4; // turning points of a war
 const EVEN = 0.55; // of the air or the sea: less than this is nobody's
 const BRANCHES = [
@@ -27,8 +28,10 @@ const some = (words) => list(words.length > 3 ? [...words.slice(0, 2), `${words.
 /** A share that is not zero is never written as zero: "el 4,1 %", "menos del 0,1 %". */
 const small = (x, article) => (x > 0 && x < 0.0005 ? 'menos del 0,1 %' : `${article} ${decimal(100 * x)} %`);
 
-const total = (entry, war, side, kind) => war.sides[side].members
-  .reduce((sum, m) => sum + (entry.members[m.id]?.[kind] ?? 0), 0);
+const TROOPS = ['soldiers', 'sailors', 'airmen'];
+const total = (entry, war, side, kind) => (kind === 'troops'
+  ? TROOPS.reduce((sum, some) => sum + total(entry, war, side, some), 0)
+  : war.sides[side].members.reduce((sum, m) => sum + (entry.members[m.id]?.[kind] ?? 0), 0));
 // How much each side has lost between two entries of the history.
 const lostBetween = (war, before, after, kind) => SIDES
   .map((side) => Math.round(total(after, war, side, kind) - total(before, war, side, kind)));
@@ -93,7 +96,21 @@ function spirits(war, before, now) {
     Math.round(now[key])}, sobre todo por ${CAUSES[worst]}.` };
 }
 
+// The people who were not fighting, in the countries where the war reaches them.
+function civilians(war, before, now) {
+  const lost = lostBetween(war, before, now, 'civilians');
+  const n = lost[0] + lost[1];
+  if (!n) return null;
+  const [first, second] = lost[1] >= lost[0] ? [1, 0] : [0, 1];
+  const where = lost[second] ? `: ${num(lost[first])} con ${name(war, SIDES[first])} y ${num(lost[second])} con ${name(war, SIDES[second])}`
+    : ` en ${name(war, SIDES[first])}`;
+  const killed = dead({ civilians: n }).civilians;
+  return { branch: 'civil', text: `${num(n)} ${n === 1 ? 'civil muerto o herido' : 'civiles muertos o heridos'}${where}.${
+    killed > 1 ? ` El modelo estima unos ${num(killed)} muertos.` : ''}` };
+}
+
 const REFUSED = /rechaza|no entra|no envía|prefiere no|no sanciona|no aprueba| veta /;
+const STRUCK = / da el primer golpe/;
 const HAPPENED = /ONU|condena a|acepta|^\{\w+\} impone sanciones/;
 
 // What the log says that the other lines do not, each with its place in the report.
@@ -103,6 +120,7 @@ function events(war, week) {
   const arrived = texts.map((text) => text.match(/^Las tropas de (\{\w+\}) llegan al teatro/)?.[1]).filter(Boolean);
   const sanctions = of(/^El bando de .* impone sanciones/);
   return [
+    ...of(STRUCK).map((text) => ({ rank: -1, branch: 'strike', text })),
     ...of(/ bloquea a /).map((text) => ({ rank: 2, branch: 'blockade', text })),
     ...of(HAPPENED).filter((text) => !REFUSED.test(text)).map((text) => ({ rank: 3, branch: 'diplomacy', text })),
     ...(arrived.length ? [{ rank: 8, branch: 'arrival', text: `Llegan al teatro las tropas de ${some(arrived)}.` }] : []),
@@ -130,7 +148,7 @@ function opening(war) {
   return lines;
 }
 
-/** The report of the last week of `war`, or of how it starts: up to five { branch, text }, the most important first. */
+/** The report of the last week of `war`, or of how it starts: up to six { branch, text }, the most important first. */
 export function briefing(war) {
   const { week, history } = war;
   const [before, now] = [history[week - 1], history[week]];
@@ -152,6 +170,8 @@ export function briefing(war) {
       lines.push({ rank: 1, branch: 'quiet',
         text: `Semana sin combates.${coming.length ? ` Siguen en camino las tropas de ${some(coming)}.` : ''}` });
     }
+    const people = civilians(war, before, now);
+    if (people) lines.push({ ...people, rank: 4.5 });
     const morale = spirits(war, before, now);
     if (morale) lines.push({ ...morale, rank: 7 });
   }
@@ -205,10 +225,10 @@ const HEADLINES = {
 };
 
 const KINDS = [ // of the log, by how much they changed the war
-  [/acepta entrar en la guerra/, 5], [/ bloquea a /, 4], [/ocupa el \d+ % del territorio\.$/, 4],
+  [STRUCK, 5], [/acepta entrar en la guerra/, 5], [/ bloquea a /, 4], [/ocupa el \d+ % del territorio\.$/, 4],
   [/domina el aire/, 3], [/acepta mediar|condena a/, 2],
 ];
-const TOLLS = [['soldiers', 'soldados'], ['aircraft', 'aviones'], ['ships', 'buques']];
+const TOLLS = [['troops', 'militares'], ['aircraft', 'aviones'], ['ships', 'buques']];
 
 // The countries that joined by treaty before the first shot, all in one line per treaty.
 function joined(war) {
@@ -241,7 +261,7 @@ function moments(war) {
     const weeks = war.history.slice(1).map((now, i) => ({ week: now.week,
       n: lostBetween(war, war.history[i], now, kind).reduce((sum, n) => sum + n, 0) }));
     const worst = weeks.reduce((most, w) => (w.n > most.n ? w : most), { n: 0 });
-    if (!worst.n) continue; // no soldiers lost: the hardest week is that of the aircraft or the ships
+    if (!worst.n) continue; // nobody lost: the hardest week is that of the aircraft or the ships
     found.push({ week: worst.week, text: `La semana más dura: ${num(worst.n)} ${units} perdidos entre los dos bandos.`, weight: 3 });
     break;
   }

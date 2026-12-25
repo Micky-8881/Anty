@@ -437,11 +437,13 @@ function imposeSanctions(state, side) {
 const fallen = (state) => sum(SIDES, (side) => sum(state.sides[side].members, (m) => m.toll.soldiers));
 
 // What the first strike cost to who received it: nobody had lost anything before.
+const WHOLE = new Intl.NumberFormat('es-ES', { useGrouping: 'always' });
+
 function firstStrike(state) {
   const lost = losses(state, 'defender');
   const parts = [[lost.troops, 'militar', 'militares'], [lost.aircraft, 'avión', 'aviones'], [lost.ships, 'buque', 'buques']]
     .map(([n, one, many]) => [Math.round(n), one, many]).filter(([n]) => n > 0)
-    .map(([n, one, many]) => `${n.toLocaleString('es-ES')} ${n === 1 ? one : many}`);
+    .map(([n, one, many]) => `${WHOLE.format(n)} ${n === 1 ? one : many}`);
   const cost = parts.length > 1 ? `${parts.slice(0, -1).join(', ')} y ${parts.at(-1)}` : parts[0];
   return `{${state.attacker}} da el primer golpe${cost ? `: el bando de {${state.defender}} pierde ${cost}` : ''}.`;
 }

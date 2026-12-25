@@ -9,7 +9,9 @@ import { createPlayer } from './ui/player.js';
 import { createSound } from './ui/sound.js';
 import { iconUrl } from './ui/sprites.js';
 import { renderSide, renderCompare, renderDiplomacy, renderWarnings } from './ui/cards.js';
-import { renderState, renderNews, renderPresent, renderLegend, renderEnding } from './ui/dashboard.js';
+import { renderNews, renderPresent, renderLegend, renderEnding } from './ui/dashboard.js';
+import { createDuel } from './ui/duel.js';
+import { createTechnology } from './ui/technology.js';
 import { createPost } from './ui/post.js';
 import { createStatecraft } from './ui/statecraft.js';
 import { createAuto } from './ui/auto.js';
@@ -21,8 +23,8 @@ import { createStore, pack, unpack } from './ui/store.js';
 import { escapeHtml, withIndustry, withNames } from './ui/format.js';
 
 const FILES = ['countries', 'bases', 'points', 'treaties', 'context', 'sources', 'world',
-  'industry', 'sea', 'airbases', 'air', 'posts'];
-const BYTES = 1_700_000; // of all of them, more or less: to show how much has arrived
+  'industry', 'sea', 'airbases', 'air', 'posts', 'tech'];
+const BYTES = 1_730_000; // of all of them, more or less: to show how much has arrived
 const PHONE = 700; // px of a map that takes fewer icons
 const $ = (selector) => document.querySelector(selector);
 
@@ -99,6 +101,7 @@ async function main() {
   const week = () => decide({ do: 'week', orders: { ...orders } });
 
   const globe = createGlobe({ ground: $('#ground'), still: $('#still'), icons: $('#globe'), tip: $('#map-tip') }, data);
+  const duel = createDuel($('#state'), $('#strike'), { byId });
   const sound = createSound($('#sound'));
   const player = createPlayer($('#play'), {
     week() {
@@ -114,14 +117,17 @@ async function main() {
       closed = false;
       $('#notice').hidden = true;
       render();
+      duel.announce();
       return !shown().over;
     },
     frame(t) {
       globe.frame(t);
+      duel.frame(t);
       hear(t);
     },
     rest() {
       globe.rest();
+      duel.rest();
       hear(1);
       renderEnd();
     },
@@ -150,6 +156,7 @@ async function main() {
       closed = false;
       $('#notice').hidden = true;
       player.show(render); // the last of those weeks
+      duel.announce();
     },
     diplomacy({ statecraft: talking }) {
       if (talking) statecraft.render({ war, side: mySide(), orders });
@@ -162,6 +169,7 @@ async function main() {
     ordered: save,
     act(move) {
       player.stop();
+      duel.hush();
       decide(move);
       render();
       return war;
@@ -169,6 +177,7 @@ async function main() {
   });
   const auto = createAuto($('#auto'), { byId, data });
   const report = createReport($('#toll'), $('#factories'), { byId, data });
+  const technology = createTechnology($('#technology'), { byId, data });
   const evolution = createEvolution($('#weeks'));
   renderAbout($('#about'), data);
 
@@ -178,7 +187,7 @@ async function main() {
     const seen = Math.min(box.bottom, window.innerHeight) - Math.max(box.top, 0);
     if (seen > 0.6 * box.height) return;
     const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
-    $('.map').scrollIntoView({ block: 'start', behavior: calm ? 'auto' : 'smooth' });
+    $('.theater').scrollIntoView({ block: 'start', behavior: calm ? 'auto' : 'smooth' });
   }
 
   function restart() {
@@ -193,6 +202,7 @@ async function main() {
   // With the same country on both sides there is no war: the game is put away.
   function newWar() {
     player.stop();
+    duel.hush();
     other = null;
     closed = false;
     $('#notice').hidden = true;
@@ -216,7 +226,7 @@ async function main() {
     const [state, bar, news, panel, zoom] = ['#state', '#bar', '#news', '#post', '.zoom'].map((id) => $(id).getBoundingClientRect());
     const over = (box) => box.width > 0 && box.top < map.bottom - 1 && box.bottom > map.top + 1;
     const before = JSON.stringify(globe.free());
-    globe.inset({ top: state.bottom - map.top, bottom: map.bottom - bar.top,
+    globe.inset({ top: over(state) ? state.bottom - map.top : 0, bottom: map.bottom - bar.top,
       left: over(news) ? news.right - map.left : 0, right: over(panel) ? map.right - panel.left : 0 },
     [{ x0: zoom.left - map.left, y0: zoom.top - map.top, x1: zoom.right - map.left, y1: zoom.bottom - map.top }]);
     return JSON.stringify(globe.free()) !== before;
@@ -226,11 +236,12 @@ async function main() {
     if (oneCountry()) return;
     const seen = shown();
     renderLineup(seen);
-    renderState($('#state'), seen, mySide());
+    duel.render(seen, mySide());
     renderNews($('#news'), seen, byId);
     post.render({ war, orders, side: mySide(), mode: setup.mode, kept });
     auto.reset(configOf(setup), war);
     report.render(seen);
+    technology.render(seen);
     evolution.render(seen);
     renderMap({ recentre });
     $('#log').innerHTML = [...seen.log].reverse().map((event) => `<li><span class="when">Semana ${
@@ -309,6 +320,7 @@ async function main() {
       setup.mode = target.value;
       if (oneCountry()) return;
       player.stop();
+      duel.hush();
       closed = false;
       save();
       render({ recentre: true });

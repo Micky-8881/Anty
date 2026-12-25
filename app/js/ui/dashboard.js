@@ -1,37 +1,19 @@
 // What the map carries on top: how the war stands, the report of the week, what
 // its icons mean and how it ended.
 import { SIDES } from '../engine/roster.js';
+import { dead, population } from '../engine/tally.js';
 import { briefing, epilogue } from './briefing.js';
-import { alert, hold } from './facts.js';
-import { escapeHtml, num, pct, pct1, withNames } from './format.js';
+import { LOSSES, big, escapeHtml, num, withNames } from './format.js';
 import { TELLING, UNITS } from './units.js';
 
-const LEVELS = { off: 'No permitida', none: 'Sin armas', low: 'Baja', high: 'Alta' };
 // The word that opens each line of the report.
-const LEADS = { start: 'Inicio', allies: 'Alianzas', support: 'Apoyo', nuclear: 'Nuclear', land: 'Tierra', blockade: 'Bloqueo',
+const LEADS = { strike: 'Primer golpe', civil: 'Civiles', start: 'Inicio', allies: 'Alianzas', support: 'Apoyo', nuclear: 'Nuclear', land: 'Tierra', blockade: 'Bloqueo',
   diplomacy: 'Diplomacia', air: 'Aire', sea: 'Mar', morale: 'Moral', arrival: 'Refuerzos', quiet: 'Frente' };
-const LOSSES = [['soldiers', 'Soldados'], ['tanks', 'Tanques'], ['aircraft', 'Aviones'], ['ships', 'Buques']];
-
-/** The bar at the top: week, territory, air and sea of the side of the player, nuclear alert. */
-export function renderState(root, war, side) {
-  const domain = (key, label) => {
-    const own = hold(war, side, key);
-    if (own === null) return `<div class="hold"><span>${label}</span><small>en calma</small></div>`;
-    const attacker = side === 'attacker' ? own : 1 - own;
-    return `<div class="hold" id="hold-${key}" role="img" aria-label="${label}: atacante ${pct(attacker)}, defensor ${pct(1 - attacker)}">
-      <span>${label} <b>${pct(own)}</b></span>
-      <div class="track"><span class="attacker" style="width:${100 * attacker}%"></span><span class="defender" style="width:${100 * (1 - attacker)}%"></span></div></div>`;
-  };
-  const { level } = alert(war);
-  root.innerHTML = `<div class="when"><strong id="week">Semana ${war.week}</strong><small>Ocupado ${pct1(war.control)}</small></div>
-    ${domain('air', 'Aire')}${domain('sea', 'Mar')}
-    <div class="alert ${level}"><span>Alerta nuclear</span><strong>${LEVELS[level]}</strong></div>`;
-}
 
 /** What happened in the week, or how the war starts. */
 export function renderNews(root, war, byId) {
   root.innerHTML = `<h2>${war.week ? `Parte de la semana ${war.week}` : 'Cómo empieza'}</h2>
-    ${briefing(war).map(({ branch, text }) => `<p><b>${LEADS[branch]}.</b> ${escapeHtml(withNames(text, byId))}</p>`).join('')}`;
+    ${briefing(war).map(({ branch, text }) => `<p class="line-${branch}"><b>${LEADS[branch]}.</b> ${escapeHtml(withNames(text, byId))}</p>`).join('')}`;
 }
 
 /** The silhouettes that a scene has on the map, in the order of UNITS. */
@@ -77,14 +59,24 @@ export function renderLegend(root, scene, { icon, usa }) {
 export function renderEnding(root, war, byId, { again }) {
   const { headline, why, turning, cost } = epilogue(war);
   const say = (text) => escapeHtml(withNames(text, byId));
-  const name = (side) => escapeHtml(byId[war[side]].name);
+  const name = (side) => `<span aria-hidden="true">${byId[war[side]].flag}</span> ${escapeHtml(byId[war[side]].name)}`;
   const bled = SIDES.some((side) => LOSSES.some(([key]) => cost[side][key] >= 0.5));
-  root.innerHTML = `<h2>${say(headline)}</h2>
+  const winner = { agresor: ['attacker'], defensor: ['defender'] }[war.over.result] ?? SIDES;
+  const line = (label, figures, small = '') => `<tr${small}><th scope="row">${label}</th>${figures.map((text) => `<td>${text}</td>`).join('')}</tr>`;
+  const killed = SIDES.map((side) => dead(cost[side]));
+  const estimate = (kind) => line('de ellos, muertos', killed.map((n) => `≈\u00a0${num(n[kind])}`), ' class="part"');
+  const { displaced } = population(war);
+  const table = () => `<table class="toll"><thead><tr><th>Bajas</th><th class="attacker">Con ${name('attacker')}</th><th class="defender">Con ${name('defender')}</th></tr></thead>
+      <tbody>${LOSSES.map(([key, label]) => line(label, SIDES.map((side) => num(cost[side][key])))
+        + (key === 'troops' || key === 'civilians' ? estimate(key) : '')).join('')}
+      ${displaced >= 1 ? line('Desplazados', ['—', big(displaced)]) : ''}</tbody></table>`;
+  root.innerHTML = `<header class="verdict ${winner.length > 1 ? 'even' : winner[0]}">
+      <span class="flags" aria-hidden="true">${winner.map((side) => byId[war[side]].flag).join(' ')}</span>
+      <div><small>${war.week ? `Fin de la guerra · semana ${war.week}` : 'No hay guerra'}</small><h2>${say(headline)}</h2></div></header>
     <p>${say(why)}</p>
     ${turning.length ? `<h3>Lo que cambió la guerra</h3><ol class="turning">${turning.map(({ week, text }) => (
     `<li><span>${week ? `Semana ${week}` : 'Al empezar'}</span>${say(text)}</li>`)).join('')}</ol>` : ''}
-    ${bled ? `<table class="toll"><thead><tr><th>Bajas</th><th class="attacker">Con ${name('attacker')}</th><th class="defender">Con ${name('defender')}</th></tr></thead>
-      <tbody>${LOSSES.map(([key, label]) => `<tr><th scope="row">${label}</th><td>${num(cost.attacker[key])}</td><td>${num(cost.defender[key])}</td></tr>`).join('')}</tbody></table>` : ''}
+    ${bled ? table() : ''}
     <div class="actions"><button type="button" class="go" data-end="again">${again}</button>
       ${bled ? '<button type="button" data-end="losses">Ver las bajas</button>' : ''}
       <button type="button" data-end="map">Ver el mapa</button></div>`;

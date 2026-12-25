@@ -169,6 +169,15 @@ def air_types(html):
 INCOMPLETE = {"FRA"}
 
 
+# What the published counts of a type disagree on, with where each one comes from.
+NOTES = {"CHN": {
+    "kind": "stealth",
+    "text": "No hay cifra oficial del J-20: las publicadas van de unos 300 (septiembre de 2025) a 500 (mitad de 2026).",
+    "links": [["The Aviationist", "https://theaviationist.com/2025/09/17/china-300th-j-20/"],
+              ["Wikipedia", "https://en.wikipedia.org/wiki/Chengdu_J-20"]],
+}}
+
+
 def article(html):
     """Address of the article a downloaded page came from."""
     return BeautifulSoup(html, "lxml").select_one("link[rel=canonical]")["href"]
@@ -186,6 +195,8 @@ def load_air(raw, countries, sources):
         combat, helicopters = count_aircraft(html)
         if combat:
             types[cid] = {"src": f"air-{cid}", **air_types(html)}
+            if cid in NOTES:
+                types[cid]["note"] = NOTES[cid]
             sources[f"air-{cid}"] = {"name": f"Wikipedia: aviones en servicio, por modelo ({cid})", "year": 2026,
                                      "url": article(html)}
         # A page without a readable inventory keeps the older figure. Helicopters

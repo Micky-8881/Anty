@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Simulador de guerra</title>
-<meta name="claude:search" content="Juego de simulación de una guerra entre dos países con cifras militares reales y su fuente. Eliges tu país y el rival, ves en un globo satelital quién entra por tratado y cómo se mueven aviones, buques y submarinos, y mandas cada semana desde un puesto de mando con ocho estaciones, o simulas mil guerras para ver las probabilidades. Es un modelo de juego, no una predicción.">
+<meta name="claude:search" content="Juego de simulación de una guerra entre dos países con cifras militares reales y su fuente. Eliges tu país y el rival, ves en un globo satelital quién entra por tratado y cómo se mueven aviones, buques y submarinos, con sus explosiones, el primer golpe del atacante y las bajas de militares y civiles. Mandas cada semana desde un puesto de mando con ocho estaciones, comparas la tecnología y la industria de cada país, o simulas mil guerras para ver las probabilidades. Es un modelo de juego, no una predicción.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
@@ -14,7 +14,7 @@
 <div class="page">
   <header class="masthead">
     <div class="title">
-      <h1>Simulador de guerra</h1>
+      <h1>Simulador de <span>guerra</span></h1>
       <p>Cifras reales con su fuente. Es un juego, no una predicción.</p>
     </div>
     <form class="setup" id="setup">
@@ -22,6 +22,7 @@
         <label for="me">Tu país</label>
         <select id="me"></select>
       </div>
+      <span class="versus" aria-hidden="true">VS</span>
       <div class="pick" id="pick-rival">
         <label for="rival">Rival</label>
         <select id="rival"></select>
@@ -54,12 +55,13 @@
 
   <main id="board" hidden>
     <section class="theater" aria-label="Mapa de la guerra">
-      <div class="map">
+      <div class="state glass" id="state"></div>
+      <div class="map" id="map">
         <canvas id="ground" aria-hidden="true"></canvas>
         <canvas id="still" aria-hidden="true"></canvas>
         <canvas id="globe" role="img" tabindex="0" aria-label="Globo con los países de cada bando"></canvas>
         <div class="map-tip" id="map-tip" hidden></div>
-        <div class="state glass" id="state"></div>
+        <div class="strike" id="strike" aria-hidden="true" hidden></div>
         <div class="zoom glass" role="group" aria-label="Vista del mapa">
           <button type="button" id="zoom-in" aria-label="Acercar">+</button>
           <button type="button" id="zoom-out" aria-label="Alejar">−</button>
@@ -93,6 +95,7 @@
         </section>
       </div>
       <div class="column">
+        <section class="panel" id="technology" aria-label="Tecnología"></section>
         <section class="panel" id="factories" aria-label="Industria"></section>
         <section class="panel" id="compare" aria-label="Cifra por cifra"></section>
       </div>

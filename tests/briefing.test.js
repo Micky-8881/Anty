@@ -53,6 +53,40 @@ test('the figures of the report are those lost in that week', () => {
   assert.ok(read > 60, `${read}`);
 });
 
+test('the first strike opens the report of its week, with what it cost', () => {
+  for (const [a, d] of [['CHN', 'JPN'], ['RUS', 'POL'], ['USA', 'IRN'], ['IND', 'PAK']]) {
+    const war = states(a, d, 12, { attacker: invasion });
+    const at = war.findIndex((state) => state.struck !== null);
+    assert.ok(at > 0, `${a}>${d}`);
+    const [first] = briefing(war[at]);
+    assert.equal(first.branch, 'strike', `${a}>${d}: ${JSON.stringify(briefing(war[at]))}`);
+    const lost = losses(war[at], 'defender');
+    const [, said] = first.text.match(/^\{\w+\} da el primer golpe: el bando de \{\w+\} pierde ([\d.]+) militar(?:es)?\b/);
+    assert.equal(written(said), Math.round(lost.troops), first.text);
+    if (lost.troops >= 1000) assert.match(said, /^\d{1,3}(\.\d{3})+$/);
+    assert.ok(war.slice(at + 1).every((state) => line(state, 'strike') === undefined), 'only once');
+    assert.ok(epilogue(states(a, d, 104).at(-1)).turning.some(({ text }) => /primer golpe/.test(text)), `${a}>${d}: a turning point`);
+  }
+});
+
+test('the report counts the civilians hurt in the week and how many are thought dead', () => {
+  let read = 0;
+  for (const [a, d] of [['RUS', 'UKR'], ['CHN', 'JPN'], ['IND', 'PAK']]) {
+    const war = states(a, d, 12, { attacker: invasion });
+    for (let i = 1; i < war.length; i++) {
+      const lost = SIDES.map((side) => losses(war[i], side).civilians - losses(war[i - 1], side).civilians);
+      const text = line(war[i], 'civil');
+      if (!text) continue;
+      const [, n, killed] = text.match(/^([\d.]+) civiles? .*unos ([\d.]+) muertos/) ?? text.match(/^([123]) civil/) ?? assert.fail(text);
+      assert.equal(written(n), Math.round(lost[0]) + Math.round(lost[1]), text);
+      if (!killed) continue;
+      assert.ok(Math.abs(written(killed) - 0.25 * written(n)) <= 1, text);
+      read += 1;
+    }
+  }
+  assert.ok(read > 15, `${read}`);
+});
+
 test('the report says who gains ground and why', () => {
   const war = states('RUS', 'UKR', 30).find(({ history: h }) => h.length > 1 && h.at(-1).control > h.at(-2).control + 0.002);
   const now = war.history.at(-1);
@@ -111,7 +145,7 @@ test('the report is short, starts with the most important and has nothing broken
     ['VEN', 'GUY'], ['CHN', 'IND'], ['TUV', 'VAT']]) {
     for (const war of states(a, d)) {
       const report = briefing(war);
-      assert.ok(report.length <= 5, `${a}>${d} s${war.week}: ${report.length}`);
+      assert.ok(report.length <= 6, `${a}>${d} s${war.week}: ${report.length}`);
       assert.ok(report.length >= 1 || war.week === 0, `${a}>${d} s${war.week}`);
       for (const { branch, text } of report) {
         assert.ok(branch && text, `${a}>${d} s${war.week}`);
@@ -127,7 +161,7 @@ test('what an ally or the United Nations did in the week is in the report', () =
   const first = briefing(states('CHN', 'TWN', 1).at(-1));
   assert.ok(first.some(({ branch, text }) => branch === 'diplomacy' && /ONU no actúa/.test(text)), JSON.stringify(first));
   assert.ok(first.filter(({ text }) => text.includes('sanciones')).length <= 1);
-  assert.ok(briefing(states('CHN', 'JPN', 1).at(-1)).some(({ text }) => text === 'Los dos bandos se imponen sanciones.'));
+  assert.ok(briefing(states('VEN', 'GUY', 1).at(-1)).some(({ text }) => text === 'Los dos bandos se imponen sanciones.'));
   let asked = states('RUS', 'UKR', 2).at(-1);
   for (const target of ['CHE', 'NOR', 'AUT', 'TUR']) {
     if (asked.mediator) break;
@@ -195,7 +229,7 @@ test('a war without invasion says who had the air and the sea when it stopped', 
   const { airShare, seaShare } = war.history.at(-1);
   assert.match(epilogue(war).why, new RegExp(`el bando de \\{JPN\\} dominaba el ${Math.round(100 * (1 - seaShare))}\\s% del mar`));
   assert.match(epilogue(war).why, new RegExp(`${Math.round(100 * Math.max(airShare, 1 - airShare))}\\s% del aire`));
-  assert.ok(epilogue(war).turning.some(({ text }) => /La semana más dura: [\d.]+ aviones perdidos/.test(text)), JSON.stringify(epilogue(war).turning));
+  assert.ok(epilogue(war).turning.some(({ text }) => /La semana más dura: [\d.]+ militares perdidos/.test(text)), JSON.stringify(epilogue(war).turning));
 });
 
 test('a war that is agreed to stop says so', () => {

@@ -13,7 +13,7 @@ let app;
 test.before(async () => { app = await start(); });
 test.after(() => app.close());
 
-const data = Object.fromEntries(['countries', 'bases', 'points', 'treaties', 'industry', 'sea', 'airbases']
+const data = Object.fromEntries(['countries', 'bases', 'points', 'treaties', 'industry', 'sea', 'airbases', 'tech']
   .map((name) => [name, JSON.parse(readFileSync(new URL(`app/data/${name}.json`, root), 'utf8'))]));
 const STATIONS = ['general', 'air', 'sea', 'subs', 'land', 'nuclear', 'intel', 'diplomacy'];
 const ALL = { land: 1, air: 1, sea: 1, posture: 'equilibrada' };
@@ -639,7 +639,7 @@ test('when a war ends the map plays its last week and then says how it ended', a
   await page.click('#advance');
   assert.equal(await page.isVisible('#ending'), false, 'not before the week is seen');
   await page.waitForSelector('#ending', { state: 'visible' });
-  assert.match(await text(page, '#ending'), /Gana Venezuela[\s\S]*Lo que cambió la guerra[\s\S]*Bajas\s+Con Venezuela\s+Con Guyana/);
+  assert.match(await text(page, '#ending'), /Gana Venezuela[\s\S]*Lo que cambió la guerra[\s\S]*Bajas\s+Con \S+ Venezuela\s+Con \S+ Guyana[\s\S]*Militares[\s\S]*de ellos, muertos[\s\S]*Civiles[\s\S]*Desplazados/);
   assert.equal(await page.isDisabled('#play'), true);
   await page.click('#ending [data-end="map"]');
   assert.equal(await page.isVisible('#ending'), false);
@@ -659,6 +659,7 @@ test('the game is there when the page is opened again', async () => {
   await page.click('#tab-land');
   await page.focus('#order-land');
   await page.keyboard.press('ArrowLeft');
+  await page.waitForTimeout(3000); // the counters go up while the week goes by
   const before = { log: await text(page, '#log'), state: await text(page, '#state'), losses: await text(page, '#casualties') };
   await page.reload();
   await page.waitForSelector('html[data-ready]');
@@ -780,7 +781,7 @@ test('a long figure that takes two lines on a phone stays on its side of the com
 
 test('the losses of each country are in a table and week by week', async () => {
   const { page, errors } = await open(1280, { game: saved('RUS', 'UKR', 6).game });
-  assert.match(await text(page, '#casualties'), /Rusia\s+[\d.]+\s+[\d.]+\s+[\d.]+\s+[\d.]+/);
+  assert.match(await text(page, '#casualties'), /Rusia\s+[\d.]+\s+[\d.]+\s+[\d.]+\s+[\d.]+\s+[\d.]+/);
   assert.match(await text(page, '#casualties'), /Ucrania/);
   const charts = page.locator('#weekly svg');
   assert.equal(await charts.count(), 2);
@@ -789,8 +790,44 @@ test('the losses of each country are in a table and week by week', async () => {
   const box = await charts.first().boundingBox();
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   assert.match(await text(page, '#weekly'), /Semana [34]/);
+  await page.click('#weekly [data-kind="civilians"]');
+  assert.match(await text(page, '#weekly'), /Ucrania/, 'the civilians of the country attacked');
+  assert.match(await text(page, '#branches'), /Tierra\s+Mar\s+Aire\s+Muertos[\s\S]*Rusia\s+[\d.]+/);
+  assert.match(await text(page, '#people'), /Ucrania, [\d,]+ millones[\s\S]*Bajo ocupación[\s\S]*Desplazados[\s\S]*Civiles muertos o heridos/);
   await page.click('#weekly [data-kind="aircraft"]');
   assert.equal(await page.getAttribute('#weekly [data-kind="aircraft"]', 'aria-pressed'), 'true');
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('the scoreboard counts what each side loses while the week goes by, and the first strike is announced once', async () => {
+  const { page, errors } = await open(1280, { game: saved('CHN', 'JPN', 0).game });
+  const troops = () => page.locator('.duel-side.defender .troops dd').innerText().then((t) => Number(t.replaceAll('.', '')));
+  assert.equal(await troops(), 0);
+  assert.equal(await page.isVisible('#strike'), false);
+  await page.click('#advance');
+  assert.equal(await page.isVisible('#strike'), true);
+  assert.match(await text(page, '#strike'), /China ataca primero\s+Primer golpe\s+−[\d.]+ militares/i);
+  const early = await troops();
+  await page.waitForTimeout(3200);
+  const late = await troops();
+  assert.ok(early < late, `${early} < ${late}`);
+  assert.match(await text(page, '#news'), new RegExp(`Primer golpe\\. China da el primer golpe: el bando de Japón pierde ${late} militares`));
+  await page.waitForSelector('#strike', { state: 'hidden' });
+  await page.click('#advance');
+  assert.equal(await page.isVisible('#strike'), false, 'only the first week');
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('the technology of any country of a side can be seen, with what it makes', async () => {
+  const { page, errors } = await open(390, { game: saved('CHN', 'JPN', 2).game });
+  assert.match(await text(page, '#tech-table'), /China[\s\S]*Japón[\s\S]*Nivel tecnológico[\s\S]*Cazas de quinta generación[\s\S]*Lo que fabrica/);
+  await page.selectOption('#tech-defender', 'USA');
+  assert.match(await text(page, '#tech-table'), /Estados Unidos/);
+  await page.click('#advance');
+  assert.match(await text(page, '#tech-table'), /Estados Unidos/, 'the choice stays when the week goes by');
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   assert.deepEqual(errors, []);
   await page.close();
 });

@@ -1,6 +1,6 @@
 // How the model works, every constant it uses and where the figures come from.
 import { PARAMS } from '../engine/params.js';
-import { exact, escapeHtml } from './format.js';
+import { exact, escapeHtml, pct } from './format.js';
 
 export function renderAbout(element, { sources, treaties, context, industry, air, posts }) {
   const constants = Object.values(PARAMS)
@@ -24,8 +24,19 @@ export function renderAbout(element, { sources, treaties, context, industry, air
     <details>
       <summary>Cómo se calcula la guerra</summary>
       <p>Cada bando suma puntos de fuerza de tierra, aire y mar a partir de sus soldados, tanques, aviones y buques, ajustados por cuánto gasta por soldado. Cada semana chocan en el aire, en el mar y en tierra con las ecuaciones de Lanchester (ley cuadrática): las bajas de uno dependen de cuántos tiene el otro y de su eficacia.</p>
-      <p>Pesan la distancia, el transporte por mar, las bases cercanas, la ventaja del que defiende su país, la moral, la economía, la industria, la munición, las sanciones, el bloqueo a las islas y la suerte de cada corrida. No pesan el terreno, el tipo de cada avión, los drones, la defensa antiaérea detallada ni la opinión pública.</p>
+      <p>Pesan la distancia, el transporte por mar, las bases cercanas, la ventaja del que defiende su país, la moral, la economía, la industria, la munición, las sanciones, el bloqueo a las islas y la suerte de cada corrida. También pesa el nivel tecnológico. No pesan el terreno, el tipo de cada avión, los drones, la defensa antiaérea detallada ni la opinión pública.</p>
       <p>Las probabilidades dicen con qué frecuencia pasa algo dentro de este modelo. No son una predicción sobre el mundo real.</p>
+    </details>
+    <details>
+      <summary>Primer golpe, bajas y civiles</summary>
+      <p>La semana en que los dos bandos se encuentran por primera vez, el atacante da el primer golpe: causa ${exact(PARAMS.strikeOwn.value)} veces las bajas normales y recibe ${exact(PARAMS.strikeSurprise.value)} veces las suyas. Pasa una sola vez.</p>
+      <p>Las bajas son muertos y heridos. Con cada buque hundido se pierde una parte de su dotación real, y con cada avión, su tripulación. El modelo estima que muere el ${pct(PARAMS.killedLand.value)} de las bajas en tierra y el ${pct(PARAMS.killedCrew.value)} de las del mar y el aire.</p>
+      <p>Los civiles del país atacado sufren por los combates en tierra y por los bombardeos, según cuánta gente vive en sus ciudades. Las constantes están ajustadas a lo que la ONU verificó en Ucrania en 2025 (${link('https://ukraine.un.org/en/308241-2025-deadliest-year-civilians-ukraine-2022-un-human-rights-monitors-find', 'unas 282 víctimas por semana')}), que es un mínimo. Los desplazados dependen del territorio ocupado. Si las víctimas civiles pasan de ${exact(PARAMS.outcryFrom.value)}, al país atacado le es más fácil conseguir sanciones y condenas.</p>
+    </details>
+    <details>
+      <summary>Tecnología</summary>
+      <p>El nivel de cada país, de 0 a 100, es el promedio de tres cifras publicadas: lo que invierte en investigación (100 con el ${exact(PARAMS.techFull.value)}\u00a0% del PIB), sus patentes y sus exportaciones de alta tecnología. Cambia hasta un ${pct(PARAMS.techEffect.value / 2)}, para arriba o para abajo, lo que rinden sus fuerzas. Sin cifras, no cambia nada.</p>
+      <p>Las armas que fabrica cada país son ejemplos comprobados en su artículo, no la lista completa.</p>
     </details>
     <details>
       <summary>Industria y munición</summary>

@@ -17,6 +17,9 @@ OUT = os.path.join(os.path.dirname(__file__), "..", "app", "data")
 WIKI = "https://en.wikipedia.org/wiki/"
 BANK = "https://data.worldbank.org/indicator/"
 
+OLDEST = 2010  # a figure of an earlier year says nothing of today
+MOST = {"rd": 10, "urban": 100}  # above this it is a mistake of the source
+
 # key -> (indicator of the World Bank, decimals kept, name)
 FIGURES = {
     "rd": ("GB.XPD.RSDV.GD.ZS", 2, "Banco Mundial: gasto en investigación y desarrollo (% del PIB)"),
@@ -94,9 +97,10 @@ def figures(raw):
         with open(os.path.join(raw, f"wb_{key}.json"), encoding="utf-8") as handle:
             _, listed = json.load(handle)
         for item in listed:
-            if item["value"] is not None:
-                value = round(item["value"], decimals) if decimals else round(item["value"])
-                rows.setdefault(item["countryiso3code"], {})[key] = [value, int(item["date"]), f"wb-{key}"]
+            if item["value"] is None or int(item["date"]) < OLDEST or item["value"] > MOST.get(key, float("inf")):
+                continue
+            value = round(item["value"], decimals) if decimals else round(item["value"])
+            rows.setdefault(item["countryiso3code"], {})[key] = [value, int(item["date"]), f"wb-{key}"]
     return rows
 
 

@@ -1,11 +1,13 @@
 // What the war costs each country and what its factories can put back.
 import { depth, shellWeeks, weeklyOutput } from '../engine/industry.js';
 import { PARAMS } from '../engine/params.js';
-import { casualties, weekly } from '../engine/tally.js';
+import { casualties, dead, population, weekly } from '../engine/tally.js';
 import { smallMultiples } from './charts.js';
-import { num, decimal, big, pct, escapeHtml, NO_DATA } from './format.js';
+import { LOSSES, num, decimal, big, pct, pct1, escapeHtml, NO_DATA } from './format.js';
 
-const LOSSES = [['soldiers', 'Soldados'], ['tanks', 'Tanques'], ['aircraft', 'Aviones'], ['ships', 'Buques']];
+// How the losses of each kind are told in a chart.
+const TOLD = { troops: 'Bajas militares', civilians: 'Civiles muertos o heridos', tanks: 'Tanques perdidos', aircraft: 'Aviones perdidos',
+  ships: 'Buques perdidos' };
 const MAKES = [['tanks', 'Tanques'], ['aircraft', 'Aviones'], ['ships', 'Buques'], ['shells', 'Obuses (miles)']];
 const SHIP_NAMES = { carriers: 'portaaviones', amphib: 'de desembarco', cruisers: 'cruceros', destroyers: 'destructores',
   frigates: 'fragatas', corvettes: 'corbetas', subsNuclear: 'submarinos nucleares', subsConv: 'submarinos convencionales',
@@ -20,11 +22,46 @@ const amount = (x) => (x >= 100 || Number.isInteger(x) ? num(x) : x < 0.05 ? '0'
 // An estimate, without more figures than it deserves.
 const rough = (x) => `≈\u00a0${amount(Number(x.toPrecision(2)))}`;
 
+const sumOf = (rows, kind) => rows.reduce((sum, row) => sum + row[kind], 0);
+const named = (country) => `<span aria-hidden="true">${country.flag}</span> ${escapeHtml(country.name)}`;
+
+/** Where the troops of each side fell, and how many of them are thought dead. */
+export function branchesHtml(war, byId) {
+  const tally = casualties(war);
+  const rows = SIDES.map((side) => {
+    const [soldiers, sailors, airmen] = ['soldiers', 'sailors', 'airmen'].map((kind) => sumOf(tally[side], kind));
+    const allies = tally[side].length > 1 ? ' y aliados' : '';
+    return `<tbody class="${side}"><tr><th scope="row">${named(byId[war[side]])}${allies}</th>${
+      [soldiers, sailors, airmen].map((n) => `<td>${num(n)}</td>`).join('')}<td>≈\u00a0${num(dead({ soldiers, sailors, airmen }).troops)}</td></tr></tbody>`;
+  }).join('');
+  return `<table class="by-country"><thead><tr><th>Militares</th><th>Tierra</th><th>Mar</th><th>Aire</th><th>Muertos</th></tr></thead>${rows}</table>`;
+}
+
+/** What the war does to the people of the country attacked. */
+export function peopleHtml(war, byId) {
+  const { pop, occupied, displaced } = population(war);
+  const own = casualties(war).defender.find((row) => row.id === war.defender);
+  const part = (n) => (pop > 0 ? n / pop : 0);
+  const share = (n) => (part(n) > 0 && part(n) < 0.095 ? pct1(part(n)) : pct(part(n)));
+  const meter = (label, n, note = '') => `<div class="meter"><div class="meter-label"><span>${label}</span><strong>${share(n)}${
+    n >= 1 ? ` · ${big(n)}` : ''}</strong></div>
+    <div class="track" role="img" aria-label="${label}: ${share(n)} de la población"><span class="people" style="width:${100 * part(n)}%"></span></div>${note}</div>`;
+  return `<p>${named(byId[war.defender])}, ${big(pop)} de habitantes.</p>
+    ${meter('Bajo ocupación', occupied)}${meter('Desplazados', displaced)}
+    <dl class="rows"><div><dt>Civiles muertos o heridos</dt><dd>${num(own.civilians)}</dd></div>
+      <div><dt>De ellos, muertos (estimación)</dt><dd>≈\u00a0${num(dead(own).civilians)}</dd></div></dl>
+    <p class="hint">Estimaciones del modelo, ajustadas a lo que la ONU registró en Ucrania en 2025.</p>`;
+}
+
 /** One element for the losses and one for the industry; data = { industry, sources, countries }. */
 export function createReport(toll, factories, { byId, data }) {
   toll.innerHTML = `
     <h2>Bajas por país</h2>
+    <p class="hint">Militares y civiles muertos o heridos, y material perdido.</p>
     <div id="casualties"></div>
+    <div id="branches"></div>
+    <h3>Población civil</h3>
+    <div id="people"></div>
     <div id="weekly" hidden>
       <div class="section-head"><h3>Bajas por semana</h3>
         <div class="segmented small" role="group" aria-label="Qué contar">${LOSSES.map(([key, label]) => (
@@ -43,7 +80,7 @@ export function createReport(toll, factories, { byId, data }) {
   const flagged = (id) => `<span aria-hidden="true">${byId[id].flag}</span> ${escapeHtml(byId[id].name)}`;
   const link = (source) => `<a href="${source.url}" target="_blank" rel="noopener">${escapeHtml(source.name)}</a>`;
   let war = null;
-  let kind = 'soldiers';
+  let kind = 'troops';
   // Tables that show every country of a side: 'casualties attacker', …
   const whole = new Set();
 
@@ -69,28 +106,30 @@ export function createReport(toll, factories, { byId, data }) {
   function fold(table, side, rows, shown) {
     const key = `${table} ${side}`;
     const open = whole.has(key);
-    return [open ? rows : shown, rows.length === shown.length ? '' : `<tr><td colspan="5">
+    return [open ? rows : shown, rows.length === shown.length ? '' : `<tr><td colspan="${1 + (table === 'industry' ? MAKES : LOSSES).length}">
       <button type="button" data-more="${key}">${open ? 'Ver menos' : `Ver los ${rows.length} países de este bando`}</button></td></tr>`];
   }
 
   function renderCasualties(tally) {
     if (!SIDES.some((side) => tally[side].some(some))) {
+      $('#branches').innerHTML = '';
       $('#casualties').innerHTML = `<p class="muted">${war.over ? 'La guerra terminó sin bajas.'
         : 'Todavía no hay bajas. Pulsa ▶ en el mapa o avanza una semana.'}</p>`;
       return;
     }
-    const cells = (row) => LOSSES.map(([key]) => `<td>${num(row[key])}</td>`).join('');
+    const cells = (row) => LOSSES.map(([key]) => `<td class="${key}">${num(row[key])}</td>`).join('');
     const body = SIDES.map((side) => {
       const rows = tally[side];
       const [seen, more] = fold('casualties', side, rows, rows.filter((row, i) => i === 0 || some(row)).slice(0, FEW));
-      const total = Object.fromEntries(LOSSES.map(([key]) => [key, rows.reduce((sum, row) => sum + row[key], 0)]));
+      const total = Object.fromEntries(LOSSES.map(([key]) => [key, sumOf(rows, key)]));
       return `<tbody class="${side}">
         ${rows.length > 1 ? `<tr class="total"><th scope="row">Bando ${side === 'attacker' ? 'atacante' : 'defensor'}</th>${cells(total)}</tr>` : ''}
         ${seen.map((row) => `<tr><th scope="row">${flagged(row.id)}</th>${cells(row)}</tr>`).join('')}${more}
       </tbody>`;
     }).join('');
     $('#casualties').innerHTML = `<div class="scroll"><table class="by-country"><thead><tr><th>País</th>${
-      LOSSES.map(([, label]) => `<th>${label}</th>`).join('')}</tr></thead>${body}</table></div>`;
+      LOSSES.map(([key, label]) => `<th class="${key}">${label}</th>`).join('')}</tr></thead>${body}</table></div>`;
+    $('#branches').innerHTML = branchesHtml(war, byId);
   }
 
   function renderWeekly(tally) {
@@ -104,13 +143,13 @@ export function createReport(toll, factories, { byId, data }) {
     const hit = rows.filter((row) => row[kind] > 0).sort((a, b) => b[kind] - a[kind]);
     const [, label] = LOSSES.find(([key]) => key === kind);
     if (!hit.length) {
-      $('#weekly-charts').innerHTML = `<p class="muted">Nadie ha perdido ${label.toLowerCase()} todavía.</p>`;
+      $('#weekly-charts').innerHTML = `<p class="muted">${label}: ninguna baja todavía.</p>`;
       $('#weekly-table').innerHTML = '';
       return;
     }
     const drawn = hit.slice(0, MOST_CHARTS)
       .map(({ id, side }) => ({ name: byId[id].name, color: `--${side}`, values: weekly(war.history, id, kind) }));
-    smallMultiples($('#weekly-charts'), drawn, { format: amount, what: `${label} perdidos` });
+    smallMultiples($('#weekly-charts'), drawn, { format: amount, what: TOLD[kind] });
     if (hit.length > drawn.length) {
       const rest = document.createElement('p');
       rest.className = 'hint';
@@ -208,6 +247,7 @@ export function createReport(toll, factories, { byId, data }) {
       war = next;
       const tally = casualties(war);
       renderCasualties(tally);
+      $('#people').innerHTML = peopleHtml(war, byId);
       renderWeekly(tally);
       renderIndustry();
       renderShells();

@@ -37,6 +37,17 @@ export function deployed(state, side) {
   return { ...out, lost: losses(state, side) };
 }
 
+const TROOPS = ['soldiers', 'sailors', 'airmen'];
+/** What each side had lost at the end of a week, in whole numbers: { troops, civilians, aircraft, ships }. */
+export function scores(state, week = state.week) {
+  const then = state.history[week]?.members ?? {};
+  return Object.fromEntries(SIDES.map((side) => {
+    const sum = (kind) => Math.round(fighting(state.sides[side]).reduce((all, { id }) => all + (then[id]?.[kind] ?? 0), 0));
+    return [side, { troops: TROOPS.reduce((all, kind) => all + sum(kind), 0), civilians: sum('civilians'),
+      aircraft: sum('aircraft'), ships: sum('ships') }];
+  }));
+}
+
 /**
  * Who is on the way: troops [{ id, soldiers, weeks }], the first to arrive
  * first, and fleets [{ id, weeks }].

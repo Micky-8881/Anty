@@ -58,6 +58,13 @@ const aircraftList = (id, side, { byId, data, icon }) => `<ul class="types">${ai
   <img src="${icon(kind, side)}" width="30" height="24" alt=""><span>${generic ? 'Aviones de combate' : UNITS[kind][n === 1 ? 0 : 1]}<small>${
   generic ? 'Sin desglose por tipo: el mapa dibuja un caza genérico' : escapeHtml(models)}</small></span><strong>${num(n)}</strong></li>`).join('')}</ul>`;
 
+// What the sources disagree on about the number of a type.
+const counted = (id, { data }) => {
+  const note = data.air[id]?.note;
+  return note ? `<p class="hint">${escapeHtml(note.text)} ${note.links.map(([name, url]) => (
+    `<a href="${url}" target="_blank" rel="noopener">${escapeHtml(name)}</a>`)).join(' · ')}</p>` : '';
+};
+
 function air(b) {
   const { war, side, mine, byId, flag } = b;
   const [first, ...allies] = fighting(war.sides[side]).map(({ id }) => byId[id]);
@@ -70,6 +77,7 @@ function air(b) {
     ${hint(`Con más del ${pct(R.bombingThreshold)} del aire, los bombardeos bajan la moral del otro bando y frenan su industria.`)}
     <h4>${flag(first.id)}</h4>
     ${first.aircraft > 0 || first.attackHelis > 0 ? aircraftList(first.id, side, b) : hint('No tiene aviones de combate.')}
+    ${counted(first.id, b)}
     ${flying.slice(0, MOST).map((c) => `<details class="ally" data-key="${c.id}"><summary>${flag(c.id)}<span>${count(c.aircraft, ['avión', 'aviones'])}</span></summary>${
     aircraftList(c.id, side, b)}</details>`).join('')}
     ${flying.length > MOST ? hint(`Y ${count(flying.length - MOST, ['país más', 'países más'])} con aviones.`) : ''}`;
