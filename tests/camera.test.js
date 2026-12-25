@@ -155,6 +155,19 @@ test('a country without a shape is not drawn', () => {
   assert.equal(context.lines.length, 0);
 });
 
+test('all the land that shows can be drawn at once', () => {
+  const outlines = createOutlines({ land, world, topojson });
+  const camera = createCamera({ lng: 135, lat: -25, scale: 400, x: 400, y: 400, width: 800, height: 800 });
+  const context = pen();
+  outlines.ground(context, camera);
+  const [x, y] = camera.project([133, -25]);
+  const inside = context.lines.filter((line) => line.reduce((odd, [x1, y1], i) => {
+    const [x0, y0] = line.at(i - 1);
+    return (y0 > y) !== (y1 > y) && x < x0 + ((x1 - x0) * (y - y0)) / (y1 - y0) ? !odd : odd;
+  }, false));
+  assert.equal(inside.length, 1, 'the middle of Australia is on one shape');
+});
+
 test('borders are drawn only on the side that shows', () => {
   const outlines = createOutlines({ land, world, topojson });
   const camera = createCamera({ lng: 20, lat: 45, scale: 400, x: 400, y: 400, width: 800, height: 800 });

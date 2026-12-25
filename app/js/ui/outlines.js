@@ -4,8 +4,8 @@ import { vector } from './camera.js';
 
 const APART = 0.5; // px between two points of a line worth drawing
 
-// A line and the circle around it: { points: [x, y, z, …], middle, reach }.
-function pack(line) {
+/** A line of places and the circle around it: { points: [x, y, z, …], middle, reach }. */
+export function pack(line) {
   const points = new Float32Array(line.length * 3);
   const middle = [0, 0, 0];
   line.forEach((place, i) => {
@@ -34,9 +34,11 @@ function shows({ middle, reach }, camera) {
   return x + around > 0 && y + around > 0 && x - around < width && y - around < height;
 }
 
-// A closed line. What is behind the globe is drawn along its edge, so that the
-// shape can be filled.
-function ring(context, line, camera) {
+/**
+ * A closed line; false if none of it shows. What is behind the globe is drawn
+ * along its edge, so that the shape can be filled.
+ */
+export function ring(context, line, camera) {
   if (!shows(line, camera)) return false;
   const { points } = line;
   const { right, up, out, scale, x: cx, y: cy } = camera;
@@ -110,8 +112,9 @@ export function createOutlines({ land, world, topojson }) {
     /** All the land of the world, for when there is no picture of it. */
     ground(context, camera) {
       const shape = remember('/land', () => {
-        const { features } = topojson.feature(world, { type: 'GeometryCollection', geometries: [world.objects.land] });
-        return features.flatMap(({ geometry: g }) => (g.type === 'Polygon' ? [g.coordinates] : g.coordinates)).flat().map(pack);
+        const whole = topojson.feature(world, world.objects.land);
+        return (whole.features ?? [whole]).flatMap(({ geometry: g }) => (g.type === 'Polygon' ? [g.coordinates] : g.coordinates))
+          .flat().map(pack);
       });
       for (const line of shape) ring(context, line, camera);
     },

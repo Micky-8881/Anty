@@ -677,6 +677,11 @@ class GroundTests(unittest.TestCase):
             with Image.open(os.path.join(self.ROOT, name)) as picture:
                 self.assertEqual(picture.size, (self.index["side"], self.index["side"]), name)
 
+    def test_no_level_is_missing_on_the_way_in(self):
+        self.assertEqual(sorted(self.index["levels"]), ["3", "4", "5", "6", "7"])
+        for level in (3, 4, 5):
+            self.assertEqual(len(self.index["levels"][str(level)]), 4 ** (level - 3))
+
     def test_the_picture_is_light_enough_to_publish(self):
         sizes = [os.path.getsize(os.path.join(folder, f)) for folder, _, files in os.walk(self.ROOT) for f in files]
         self.assertLess(sum(sizes), 34_000_000)

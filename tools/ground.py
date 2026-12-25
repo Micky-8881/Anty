@@ -4,8 +4,8 @@ Usage: python3 tools/ground.py RAW_DIR
 Downloads the tiles that RAW_DIR/bluemarble lacks (Web Mercator, 256 px; about
 80 MB) and writes app/ground/<level>/<column>-<row>.webp and index.json. A sheet
 is 2048 px wide, so level z has 2^(z-3) of them per side: one for the whole
-world at level 3, then 5, 6 and 7. The two closest are kept only where there is
-land; elsewhere the page shows the level before.
+world at level 3, and so on up to level 7. The two closest are kept only where
+there is land; elsewhere the page shows the level before.
 """
 import concurrent.futures
 import json
@@ -23,7 +23,7 @@ WORLD = os.path.join(HERE, "..", "app", "data", "world.json")
 TILES = "https://s3.amazonaws.com/com.modestmaps.bluemarble/{z}-r{row}-c{column}.jpg"
 SIDE = 2048
 PER_SHEET = SIDE // 256
-QUALITY = {3: 80, 5: 76, 6: 74, 7: 68}
+QUALITY = {3: 80, 4: 78, 5: 76, 6: 74, 7: 68}
 KEPT = {6: (-58.0, 80.0), 7: (-56.5, 76.0)}  # latitudes worth a close look: no Antarctica, no polar ice
 # The source has no sea bed here (one flat colour with straight edges): west, east, north limit.
 BLANK_SEA = (-76.0, 95.0, -59.9)
@@ -235,13 +235,15 @@ def main(raw):
     with concurrent.futures.ProcessPoolExecutor() as pool:
         for column, row, small in pool.map(close_sheets, tasks):
             middle.paste(small, (column * SIDE // 2, row * SIDE // 2))
-    for row in range(4):
-        for column in range(4):
-            save(middle.crop((column * SIDE, row * SIDE, (column + 1) * SIDE, (row + 1) * SIDE)), 5, column, row)
-    save(middle.resize((SIDE, SIDE), Image.Resampling.LANCZOS), 3, 0, 0)
-    names = lambda sheets: [f"{column}-{row}" for column, row in sheets]
-    index = {"side": SIDE, "levels": {"3": ["0-0"], "5": names((c, r) for r in range(4) for c in range(4)),
-                                      "6": names(near), "7": names(close)}}
+    levels = {6: near, 7: close}
+    for level in (5, 4, 3):
+        side = 2 ** (level - 3)
+        picture = middle.resize((side * SIDE, side * SIDE), Image.Resampling.LANCZOS)
+        levels[level] = [(column, row) for row in range(side) for column in range(side)]
+        for column, row in levels[level]:
+            save(picture.crop((column * SIDE, row * SIDE, (column + 1) * SIDE, (row + 1) * SIDE)), level, column, row)
+    index = {"side": SIDE, "levels": {str(level): [f"{column}-{row}" for column, row in levels[level]]
+                                      for level in sorted(levels)}}
     with open(os.path.join(OUT, "index.json"), "w", encoding="utf-8") as handle:
         json.dump(index, handle, separators=(",", ":"))
     path = os.path.join(HERE, "..", "app", "data", "sources.json")
