@@ -3,8 +3,9 @@
 Usage: python3 tools/maps.py RAW_DIR   (files from fetch.py)
 
 Air bases: Wikipedia lists for China, the United States, India, Pakistan,
-Russia, North Korea and Taiwan; elsewhere the airports with a military name in
-`airportsdata` (MIT), and civil airports where a country has fewer than three.
+Russia (with those it holds in occupied Crimea), North Korea and Taiwan; the
+active bases of Japan, Germany and the United Kingdom; elsewhere the airports with a military name in `airportsdata` (MIT), completed
+with civil airports up to five.
 Sea routes: the network of `searoute` (Apache-2.0), made to draw shipping
 routes, not to navigate. Arctic and river passages are left out.
 """
@@ -32,6 +33,22 @@ BASE_PAGES = {
 MILITARY = re.compile(r"\b(air base|air force base|afb|naval air|air station|army air ?field|military|"
                       r"air force station|raf |airbase)\b", re.I)
 PASSAGES_CLOSED = {"northwest", "northeast", "don-volga"}
+# Countries whose airfields in airportsdata mix in closed ones: their active air
+# bases, by ICAO code (the coordinates come from airportsdata).
+ACTIVE = {
+    "GBR": {"EGVN": "RAF Brize Norton", "EGXC": "RAF Coningsby", "EGQS": "RAF Lossiemouth", "EGYM": "RAF Marham",
+            "EGXW": "RAF Waddington", "EGVO": "RAF Odiham", "EGUB": "RAF Benson", "EGWU": "RAF Northolt",
+            "EGDY": "RNAS Yeovilton"},
+    "DEU": {"ETSB": "Büchel", "ETNN": "Nörvenich", "ETNW": "Wunstorf", "ETSN": "Neuburg", "ETNL": "Laage",
+            "ETNS": "Schleswig", "ETSI": "Manching"},
+    "JPN": {"RJCJ": "Chitose", "RJSM": "Misawa", "RJST": "Matsushima", "RJAH": "Hyakuri", "RJTJ": "Iruma",
+            "RJNK": "Komatsu", "RJNG": "Gifu", "RJNH": "Hamamatsu", "RJNA": "Komaki", "RJFZ": "Tsuiki",
+            "RJFA": "Ashiya", "RJFN": "Nyutabaru", "ROAH": "Naha"},
+}
+FEW_BASES = 5  # a country with fewer military airfields also gets civil airports
+# Areas under the other side's control, whose airfields are not the country's to use:
+# Crimea and the occupied south and east of Ukraine.
+NOT_HELD = {"UKR": lambda lat, lng: (lat <= 46.25 and 32.4 <= lng <= 36.7) or (46.5 <= lat <= 49.4 and lng >= 36.5)}
 
 # Main naval bases, by UN/LOCODE (the port next to the base where the base
 # itself is not in the data).
@@ -148,15 +165,20 @@ def air_bases(raw, ids):
     bases["RUS"] = looked_up(raw, names_in(raw, "base_rus", 0), russia, coords)
     korea = [row for row in listed if row["country"] == "KP"]
     bases["PRK"] = looked_up(raw, names_in(raw, "base_prk", 1), korea, coords)
+    by_code = {row["icao"]: row for row in listed}
+    for cid, codes in ACTIVE.items():
+        bases[cid] = [(name, float(by_code[code]["lat"]), float(by_code[code]["lon"])) for code, name in codes.items()]
     for cid, iso2 in ids.items():
         if len(bases.get(cid, [])) >= 3:
             continue
-        here = [row for row in listed if row["country"] == iso2]
+        lost = NOT_HELD.get(cid, lambda lat, lng: False)
+        here = [row for row in listed if row["country"] == iso2 and not lost(float(row["lat"]), float(row["lon"]))]
         military = [(r["name"], float(r["lat"]), float(r["lon"])) for r in here if MILITARY.search(r["name"])]
         found = bases.get(cid, []) + military
-        if len(found) < 3:
-            civil = [(r["name"], float(r["lat"]), float(r["lon"])) for r in here if r["iata"]]
-            found += spread(civil, 4 - len(found))
+        if len(found) < FEW_BASES:
+            civil = [(r["name"], float(r["lat"]), float(r["lon"])) for r in here
+                     if r["iata"] and (r["name"], float(r["lat"]), float(r["lon"])) not in found]
+            found += spread(civil, FEW_BASES - len(found))
         bases[cid] = found
     out = {}
     for cid in sorted(bases):
@@ -270,8 +292,9 @@ def main(raw):
     with open(path, encoding="utf-8") as handle:
         sources = json.load(handle)
     sources.update({
-        "airbases": {"name": "Wikipedia: listas de bases aéreas (China, EE. UU., India, Pakistán, Rusia, Corea del Norte, "
-                             "Taiwán) y airportsdata", "year": 2026,
+        "airbases": {"name": "Wikipedia: listas de bases aéreas (China, EE. UU., India, Pakistán, Rusia —incluye las "
+                             "de Crimea ocupada—, Corea del Norte y Taiwán) y airportsdata (en otros países puede "
+                             "incluir aeródromos militares cerrados)", "year": 2026,
                      "url": "https://en.wikipedia.org/wiki/Lists_of_military_installations", "license": "CC BY-SA 4.0 / MIT"},
         "searoute": {"name": "searoute: red de rutas marítimas y puertos (para dibujar, no para navegar)",
                      "year": 2025, "url": "https://pypi.org/project/searoute/", "license": "Apache-2.0"},

@@ -327,6 +327,12 @@ class MapTests(unittest.TestCase):
                 self.assertTrue(name, cid)
                 self.assertTrue(-90 <= lat <= 90 and -180 <= lng <= 180, f"{cid} {name}")
 
+    def test_ukraine_does_not_get_airfields_in_occupied_territory(self):
+        names = [name for name, _, _ in self.bases["UKR"]]
+        self.assertGreaterEqual(len(names), 4)
+        for name, lat, lng in self.bases["UKR"]:
+            self.assertFalse(lat <= 46.25 and 32.4 <= lng <= 36.7, name)
+
     def test_the_sea_network_joins_the_great_navies(self):
         edges = self.sea["edges"]
         links = {}
