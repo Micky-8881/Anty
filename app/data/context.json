@@ -1,0 +1,17 @@
+{
+ "asOf": "2026-12-25",
+ "ongoing": [
+  {"sides": [["RUS"], ["UKR"]],
+   "note": "Rusia y Ucrania están en guerra desde 2022. El 24-12-2026 empezó una tregua navideña de 48 horas.",
+   "url": "https://en.wikipedia.org/wiki/2026_Russo-Ukrainian_truce"},
+  {"sides": [["USA", "ISR"], ["IRN"]],
+   "note": "Estados Unidos e Israel están en guerra con Irán desde el 28-02-2026.",
+   "url": "https://en.wikipedia.org/wiki/2026_Iran_war"}
+ ],
+ "warnings": {
+  "IRN": "Cifras anteriores a la guerra de 2026: las grandes pérdidas de su marina y su fuerza aérea no están reflejadas.",
+  "RUS": "País en guerra: sus cifras cambian rápido.",
+  "UKR": "País en guerra: sus cifras cambian rápido.",
+  "VEN": "Cifras que pueden no reflejar los ataques de enero de 2026."
+ }
+}
