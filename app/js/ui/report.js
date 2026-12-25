@@ -159,6 +159,7 @@ export function createReport(root, { byId, data }) {
     } else if (rate.basis === 'fleet') {
       const types = Object.entries(row.ships).map(([type, n]) => `${decimal(n)} ${SHIP_NAMES[type]}`).join(', ');
       parts.push(`Promedio de los que entraron en servicio cada año de 2021 a 2025 (${types}): ${link(data.sources[row.shipsSrc])}.`);
+      if (row.shipsNote) parts.push(`${escapeHtml(row.shipsNote)}.`);
     } else if (rate.basis === 'unknown') {
       parts.push('Sin dato: el modelo no le suma ninguno.');
     } else if (rate.basis === 'renewal') {
@@ -167,7 +168,7 @@ export function createReport(root, { byId, data }) {
     } else if (rate.basis === 'share') {
       parts.push(depth(byId[id], row) === null
         ? `Sin cifra publicada ni dato de manufactura. El modelo supone que cubre el ${pct(rate.share)} de lo que dispara su ejército.`
-        : `Sin cifra publicada. Por su manufactura (${big(row.mva)} de US$) frente a su gasto militar, el modelo supone que cubre el ${pct(rate.share)} de lo que dispara su ejército.`);
+        : `Sin cifra publicada. Por su manufactura (${big(row.mva)} de US$ en ${row.mvaYear}) frente a su gasto militar, el modelo supone que cubre el ${pct(rate.share)} de lo que dispara su ejército.`);
     } else {
       parts.push('No consta que fabrique: el modelo no le suma nada.');
     }

@@ -69,3 +69,47 @@ Debajo del mapa: ▶/⏸, semana y leyenda de cuánto vale cada icono. En la col
 - Sin paso de compilación ni dependencias nuevas en el navegador: la red marítima y las bases van como JSON propios.
 - Motor puro con pruebas primero; el movimiento de la animación se calcula en un módulo puro (rutas, posiciones) que también se prueba en `node:test`.
 - `tools/` genera los JSON nuevos; las cifras publicadas quedan en una tabla escrita a mano en `tools/production.py` con su enlace y año.
+
+## Decisiones tomadas al construir
+
+Entre paréntesis, lo que cuesta cada una si está equivocada.
+
+**Datos**
+
+- La producción naval de China es un mínimo, y la página lo dice al tocar la cifra: la fuente da por activos 20 buques sin fecha de entrada y no tiene lista de los submarinos convencionales (la industria naval china sale por debajo de la real).
+- Solo cuentan los buques construidos en casa y ya entregados: no suman las dos fragatas que India recibió de Rusia ni las fechas «estimadas» (si una lista no dice dónde se construyó un buque, se da por propio).
+- Bases aéreas elegidas a mano en unos 80 países, porque la lista general mezcla bases cerradas (puede faltar una base o sobrar una cerrada en países pequeños).
+- Las bases de Estados Unidos en el extranjero salen de su propia lista (los iconos podrían no coincidir con las fuerzas que llegan).
+- Los aeródromos ocupados no se le dan al país que los perdió: Crimea y este de Ucrania, Abjasia, Somalilandia y norte de Chipre (se verían bases que ese país no controla).
+- Un puerto cuenta si está a menos de 80 km de la costa de su país y a menos de 400 km de la red marítima; si ninguno cumple, el más cercano a la costa. Se quedan fuera los puertos fluviales de Rosario, Nom Pen y Hanói, y Bandar Anzali, en el Caspio (no se usan para desembarcar).
+- El modelo o artículo que prueba que un país fabrica un equipo va junto a la marca «lo fabrica» (solo afecta al formato interno).
+
+**Modelo**
+
+- El viaje por mar tarda según el largo de la ruta, no según la distancia entre los centros de los países (los resultados cambian un poco frente a la versión anterior).
+- Las bajas se anotan cuando ocurren, como parte de lo que queda; la producción posterior no las reduce (sin efecto visto en las pruebas).
+- Mediadores: lista fija de 13 países. Veto en el Consejo de Seguridad: si el acusado es miembro permanente, si uno combate a su lado o si uno lo protege por tratado (algún caso límite puede diferir de la realidad).
+- Un acuerdo de apoyo sin defensa mutua solo sube la probabilidad del país que lo da (algunas probabilidades salen hasta 35 puntos por debajo de lo que alguien esperaría).
+
+**Pantalla**
+
+- El mapa abre encuadrado en el frente, con los botones Frente y Todo; 2,4 segundos por semana; como mucho 24 iconos de aviones, 20 de buques y 20 de tropas por bando (son números que se cambian en un solo sitio).
+- El territorio ocupado se dibuja desde el punto de entrada y es exacto en superficie; las posiciones son del modelo y así lo dice «Fuentes y supuestos» (quien no lea la nota puede creer que son reales).
+- La flota solo zarpa si su orden es mayor que 0 (los iconos podrían no coincidir con lo que llega).
+- En modo automático ▶ sigue activo al terminar, como «Ver otra guerra» (un toque más para quien esperaba que se apagara).
+- La diplomacia es una pestaña del panel de juego (un toque más para ver quién está aliado).
+- Las estimaciones de la industria llevan ≈ y dos cifras significativas (menos precisión en pantalla; el motor la conserva).
+- Las tablas muestran seis países por bando y un botón para ver el resto (un toque más).
+- Las bajas por país se redondean de modo que sumen el total de su bando (una cifra puede diferir en menos de 1 de su valor exacto).
+
+**Código**
+
+- La forma de las rutas sobre tierra se revisó con un script aparte y no con una prueba, porque la costa simplificada tapa algunos puertos (una ruta podría cruzar una península en el dibujo).
+- Las formas de la tierra viven en `anim/land.js`, y la escena se reparte en rutas, flota y teatro (solo nombres de archivo).
+
+## Pendiente (menor)
+
+- El nombre de un país puede quedar debajo de los botones del mapa.
+- En pantalla táctil, las gráficas por semana vuelven a la última semana al levantar el dedo; la tabla tiene todos los valores.
+- Las gráficas pequeñas comparten escala: un país con pocas bajas se ve plano.
+- Las gráficas no se redibujan al cambiar el tamaño de la ventana hasta la siguiente semana.

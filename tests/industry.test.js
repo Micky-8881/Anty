@@ -40,8 +40,8 @@ test('a country that builds no tanks gets none', () => {
 
 test('ships come from the commissioning average, weighted like the fleet', () => {
   const rate = productionRate(byId.CHN, industry.CHN, 1e6);
-  assert.ok(near(rate.ships.perYear, 0.8 + 0.2 + 3.4 + 2.0));
-  assert.ok(near(rate.ships.points, 0.8 * 0.5 + 0.2 * 8 + 3.4 * 3 + 2.0 * 2));
+  assert.ok(near(rate.ships.perYear, 0.8 + 0.2 + 3.4 + 2.0 + 1.8));
+  assert.ok(near(rate.ships.points, 0.8 * 0.5 + 0.2 * 8 + 3.4 * 3 + 2.0 * 2 + 1.8 * 1));
 });
 
 test('without data, nothing is built', () => {

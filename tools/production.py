@@ -158,6 +158,13 @@ def arms_sales(raw, countries, rows):
         rows.setdefault(cid, {}).update(armsRevenue=round(total), armsCompanies=count, armsSrc="sipri-top100")
 
 
+def undated_note(undated):
+    names = {"destroyers": "destructores", "frigates": "fragatas", "subsNuclear": "submarinos nucleares"}
+    *others, last = [f"{n} {names[kind]}" for kind, n in undated.items()]
+    return (f"Es un mínimo: la fuente da por activos otros {sum(undated.values())} sin fecha de entrada "
+            f"({', '.join(others)} y {last}) y no detalla los submarinos convencionales")
+
+
 def ships(raw, rows):
     titles = {cid: key for key, cid in LISTS.items()}
     pages = {"USA": "List_of_current_ships_of_the_United_States_Navy", "RUS": "List_of_active_Russian_Navy_ships",
@@ -167,11 +174,13 @@ def ships(raw, rows):
              "DEU": "List_of_active_German_Navy_ships", "ESP": "List_of_active_Spanish_Navy_ships",
              "CHN": "List_of_active_People%27s_Liberation_Army_Navy_ships"}
     assert set(titles) | {"CHN"} == set(pages) and CHINA_CLASSES
-    for cid, counts in load_ships(raw).items():
+    navies, undated = load_ships(raw)
+    for cid, counts in navies.items():
         source = f"fleet-{cid}"
         SOURCES[source] = {"name": f"Wikipedia: buques en servicio, altas de 2021 a 2025 ({cid})", "year": 2026,
                            "url": WIKI + pages[cid]}
         rows.setdefault(cid, {}).update(ships=counts, shipsSrc=source)
+    rows["CHN"]["shipsNote"] = undated_note(undated)
 
 
 def build(raw, countries):

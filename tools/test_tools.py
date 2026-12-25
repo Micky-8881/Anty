@@ -262,6 +262,45 @@ class FleetTests(unittest.TestCase):
           <tr><td>Arihant</td><td>Arighaat</td><td>2024</td></tr></table>"""
         self.assertEqual(count_table(BeautifulSoup(html, "lxml"), "IND"), {"subsNuclear": 1})
 
+    def test_ships_built_abroad_do_not_count(self):
+        from bs4 import BeautifulSoup
+        from fleets import count_table
+        html = """<h3>Frigates</h3><table class="wikitable">
+          <tr><th>Boat</th><th>Comm.</th><th>Origin</th></tr>
+          <tr><td>Nilgiri</td><td>2025</td><td>India</td></tr>
+          <tr><td>Tamal</td><td>2025</td><td>Russia</td></tr></table>"""
+        self.assertEqual(count_table(BeautifulSoup(html, "lxml"), "IND"), {"frigates": 1})
+
+    def test_ships_still_to_be_commissioned_do_not_count(self):
+        from bs4 import BeautifulSoup
+        from fleets import count_table
+        html = """<h3>Corvettes</h3><table class="wikitable">
+          <tr><th>Name</th><th>Estimated Commission</th></tr>
+          <tr><td>Askold</td><td>Originally 2024 (not yet commissioned)</td></tr></table>"""
+        self.assertEqual(count_table(BeautifulSoup(html, "lxml"), "RUS"), {})
+
+    def test_a_submarine_rescue_ship_is_not_a_submarine(self):
+        from fleets import kind_of
+        self.assertEqual(kind_of("SS: Submarine", "KOR"), "subsConv")
+        self.assertIsNone(kind_of("ASR-II: Submarine Rescue Ship", "KOR"))
+
+    def test_a_class_article_counts_every_ship_of_its_own_navy(self):
+        from bs4 import BeautifulSoup
+        from fleets import class_ships
+        head = "<tr><th>Number</th><th>Name</th><th>Commissioned</th><th>Status</th></tr>"
+        html = f"""<h2>Ships of class</h2>
+          <table class="wikitable"><tr><th>Number</th><th>Name</th><th>Commissioned</th><th>Notes</th></tr>
+            <tr><td>1</td><td>A</td><td>2014</td><td>Sold in 2022</td></tr></table>
+          <table class="wikitable">{head}<tr><td>2</td><td>B</td><td>May 2021</td><td>Active</td></tr>
+            <tr><td>3</td><td>C</td><td></td><td>Active</td></tr>
+            <tr><td>4</td><td>D</td><td></td><td>Fitting out</td></tr></table>
+          <table class="wikitable"><tr><th>Sold abroad</th><th>Commissioned</th></tr>
+            <tr><td>F1</td><td>2023</td></tr></table>
+          <h3>Thailand</h3>
+          <table class="wikitable">{head}<tr><td>5</td><td>E</td><td>2023</td><td>Active</td></tr></table>"""
+        # The years of the ships, and how many are active without a date.
+        self.assertEqual(class_ships(BeautifulSoup(html, "lxml")), ([2014, 2021], 1))
+
 
 class IndustryTests(unittest.TestCase):
     @classmethod
@@ -299,6 +338,23 @@ class IndustryTests(unittest.TestCase):
         self.assertNotIn("subsNuclear", self.rows["KOR"]["ships"])
         self.assertGreater(self.rows["JPN"]["ships"]["frigates"], 1)
 
+    def test_the_ships_of_the_largest_yards_match_a_count_by_hand(self):
+        def total(cid):
+            return {kind: round(5 * n) for kind, n in self.rows[cid]["ships"].items()}
+        self.assertEqual(total("CHN"), {"carriers": 1, "amphib": 4, "destroyers": 17, "frigates": 10, "corvettes": 9})
+        self.assertEqual(total("USA"), {"amphib": 2, "destroyers": 6, "corvettes": 13, "subsNuclear": 5})
+        self.assertEqual(total("RUS"), {"frigates": 1, "corvettes": 8, "subsNuclear": 8, "subsConv": 6})
+        self.assertEqual(total("KOR"), {"amphib": 1, "destroyers": 1, "frigates": 8, "subsConv": 3})
+        self.assertEqual(total("IND"), {"carriers": 1, "amphib": 1, "destroyers": 4, "frigates": 3, "corvettes": 3,
+                                        "subsNuclear": 1, "subsConv": 4})
+
+    def test_a_count_that_leaves_ships_out_says_so(self):
+        # Destroyers 10, frigates 4 and nuclear submarines 6 are active in the source without a date.
+        self.assertEqual(self.rows["CHN"]["shipsNote"],
+                         "Es un mínimo: la fuente da por activos otros 20 sin fecha de entrada (10 destructores, "
+                         "4 fragatas y 6 submarinos nucleares) y no detalla los submarinos convencionales")
+        self.assertEqual([cid for cid, row in self.rows.items() if "shipsNote" in row], ["CHN"])
+
     def test_producers_are_listed_with_their_article(self):
         for cid in ("USA", "CHN", "RUS"):
             self.assertIn("wikipedia.org", self.rows[cid]["makes"]["tanks"]["url"])
@@ -308,6 +364,7 @@ class IndustryTests(unittest.TestCase):
         self.assertIsNone(self.rows.get("TUV", {}).get("ships"))
         self.assertIsNone(self.rows.get("PRK", {}).get("ships"))
         self.assertNotIn("tanks", self.rows.get("BOL", {}).get("makes", {}))
+
 
 class PortTests(unittest.TestCase):
     COAST = [[(0.0, 0.0), (0.0, 10.0)]]  # along the equator

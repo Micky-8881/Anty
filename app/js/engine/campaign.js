@@ -302,7 +302,7 @@ function present(state, orders) {
 }
 
 // Soldiers a coalition already has in the theater or on the way.
-// Plain loops: this runs for every member every week of every simulated war.
+// Plain loops: this runs every week of every simulated war.
 function inTheaterOrComing(side) {
   let total = 0;
   for (const m of side.members) {
@@ -316,6 +316,8 @@ function inTheaterOrComing(side) {
 
 function deploy(state, side, order) {
   const control = side === 'attacker' ? state.seaShare : 1 - state.seaShare;
+  const capacity = v('theaterCapacity') * state.frontCap;
+  let there = inTheaterOrComing(state.sides[side]); // kept up to date as each member moves
   for (const member of fighting(state.sides[side])) {
     const g = member.ground;
     const mobilised = Math.min(g.reserve, g.reserve0 * v('reservePerWeek'));
@@ -345,20 +347,18 @@ function deploy(state, side, order) {
       const back = Math.min(-wanted, g.theater, free ? Infinity : member.lift);
       g.theater -= back;
       g.home += back;
+      there -= back;
     } else if (member.id === state.defender) {
       const extra = Math.min(wanted, g.home);
       g.home -= extra;
       g.theater += extra;
+      there += extra;
     } else if (way.land || way.sea) {
       const open = v('seaLiftFloor') + (1 - v('seaLiftFloor')) * control;
       const transport = way.land ? g.initial * v('landShipPerWeek') : member.lift * open;
-      let load = Math.min(wanted, g.home, transport);
-      // The room left in the theater is only worth counting if something is about to leave.
-      if (load > 0) {
-        const room = v('theaterCapacity') * state.frontCap - inTheaterOrComing(state.sides[side]);
-        load = Math.min(load, Math.max(0, room));
-      }
+      const load = Math.min(wanted, g.home, transport, Math.max(0, capacity - there));
       ship(member, load, state.week + Math.max(1, way.weeks), state.week);
+      there += load;
     }
 
     if (!member.arrived && g.theater > 0) {

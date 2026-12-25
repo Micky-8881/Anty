@@ -2,7 +2,8 @@
 
 The yearly average of those five years is how fast its yards deliver. Only
 combat types the model counts are read; auxiliaries, patrol and mine ships are
-left out. A navy whose list has no commissioning dates gets no figure.
+left out, and so are the ones built abroad. A navy whose list has no
+commissioning dates gets no figure.
 """
 import os
 import re
@@ -16,6 +17,8 @@ YEARS = range(2021, 2026)
 # those among them whose submarines are all nuclear.
 NUCLEAR = {"USA", "RUS", "CHN", "GBR", "FRA", "IND"}
 ALL_NUCLEAR = {"USA", "GBR", "FRA"}
+# The country as the lists with an "Origin" column write it.
+HOME = {"IND": "India", "DEU": "Germany", "ESP": "Spain"}
 
 
 def soup(raw, key):
@@ -41,7 +44,7 @@ def kind_of(text, cid=None):
     if any(word in t for word in ("auxiliar", "patrol", "mine", "tug", "survey", "training", "research",
                                   "replenishment", "tender", "lighter", "utility", "air-cushion", "lcac",
                                   "barge", "special-purpose", "hospital", "support", "sail", "historic",
-                                  "fast attack")):
+                                  "fast attack", "rescue")):
         return None
     if "submarine" in t:
         if cid in ALL_NUCLEAR:
@@ -80,6 +83,12 @@ def header_row(grid, *words):
     return None, None
 
 
+def title_of(table):
+    """The section a table is in."""
+    heading = table.find_previous(["h2", "h3", "h4"])
+    return heading.get_text(" ", strip=True) if heading else ""
+
+
 def count_table(page, cid, date_words=("commission", "comm."), type_words=("type",)):
     """Count ships per type in every wikitable of a page with one ship per row.
 
@@ -93,12 +102,12 @@ def count_table(page, cid, date_words=("commission", "comm."), type_words=("type
         if not grid:
             continue
         head, date_col = header_row(grid, *date_words)
-        if date_col is None:
-            continue
+        if date_col is None or "estimated" in grid[head][date_col].lower():
+            continue  # no dates, or only when ships being built may enter service
         _, type_col = header_row(grid[head:head + 1], *type_words)
+        _, origin_col = header_row(grid[head:head + 1], "origin")
         section = ""
-        heading = table.find_previous(["h2", "h3", "h4"])
-        title = heading.get_text(" ", strip=True) if heading else ""
+        title = title_of(table)
         for i, row in enumerate(grid):
             if len(set(row)) == 1:
                 section = row[0]
@@ -107,6 +116,8 @@ def count_table(page, cid, date_words=("commission", "comm."), type_words=("type
                 continue
             year = year_of(row[date_col])
             if year not in YEARS:
+                continue
+            if origin_col is not None and HOME[cid] not in row[origin_col]:
                 continue
             described = row[type_col] if type_col is not None and type_col < len(row) else ""
             kind = kind_of(described, cid) or kind_of(section, cid) or kind_of(title, cid)
@@ -140,9 +151,15 @@ LISTS = {
 
 
 def class_ships(page):
-    """Commissioning years of the ships listed in a class article."""
-    years = []
+    """Commissioning years of the ships in a class article, and how many more are
+    active without one.
+
+    Read from its first table with dates and those of the same section with the
+    same columns up to the date: ships sold to other navies have their own.
+    """
+    years, undated = [], 0
     seen = set()
+    own = None
     for table in page.select("table.wikitable"):
         grid = grid_of(table)
         if not grid:
@@ -150,17 +167,24 @@ def class_ships(page):
         head, date_col = header_row(grid, "commission")
         if date_col is None:
             continue
+        shape = (title_of(table), grid[head][:date_col])
+        own = own or shape
+        if shape != own:
+            continue
+        _, status_col = header_row(grid[head:head + 1], "status")
         for row in grid[head + 1:]:
             if len(set(row)) == 1 or date_col >= len(row):
                 continue
             name = tuple(row[:2])
+            if any(name) and name in seen:
+                continue
+            seen.add(name)
             year = year_of(row[date_col])
-            if year and name not in seen:
-                seen.add(name)
+            if year:
                 years.append(year)
-        if years:
-            break
-    return years
+            elif status_col is not None and row[status_col].lower().startswith("active"):
+                undated += 1
+    return years, undated
 
 
 def infobox_year(page):
@@ -173,21 +197,25 @@ def infobox_year(page):
 
 
 def china(raw):
-    counts = {}
+    """Its ships commissioned in the window, by type, and its active ones without a date."""
+    counts, undated = {}, {}
     for key, kind in CHINA_CLASSES.items():
         page = soup(raw, key)
         if page is None:
             continue
         # The newest carrier has its own article: the date is in its box.
-        found = [infobox_year(page)] if kind == "carriers" else class_ships(page)
-        n = sum(1 for year in found if year in YEARS)
+        years, missing = ([infobox_year(page)], 0) if kind == "carriers" else class_ships(page)
+        n = sum(1 for year in years if year in YEARS)
         if n:
             counts[kind] = counts.get(kind, 0) + n
-    return counts
+        if missing:
+            undated[kind] = undated.get(kind, 0) + missing
+    return counts, undated
 
 
 def load_ships(raw):
-    """{country: {type: commissionings per year}} for the navies with data."""
+    """{country: {type: commissionings per year}} for the navies with data, and
+    {type: ships} for the Chinese ones that are active without a date."""
     out = {}
     for key, cid in LISTS.items():
         page = soup(raw, key)
@@ -196,7 +224,7 @@ def load_ships(raw):
         counts = count_table(page, cid)
         if counts:
             out[cid] = per_year(counts)
-    counts = china(raw)
+    counts, undated = china(raw)
     if counts:
         out["CHN"] = per_year(counts)
-    return out
+    return out, undated

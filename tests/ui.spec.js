@@ -545,6 +545,17 @@ test('what each country builds can show its source and what it adds to the war',
   await page.close();
 });
 
+test('a figure of the industry says what it leaves out and the year of what it is based on', async () => {
+  const { page } = await open();
+  await page.click('#tab-report');
+  assert.match(await text(page, '#industry [data-country="CHN"][data-kind="ships"]'), /^8,2$/);
+  await page.click('#industry [data-country="CHN"][data-kind="ships"]');
+  assert.match(await text(page, '#industry-source'), /1,8 corbetas.*Es un mínimo: .*otros 20 sin fecha.*submarinos convencionales\./s);
+  await page.click('#industry [data-country="JPN"][data-kind="shells"]');
+  assert.match(await text(page, '#industry-source'), /manufactura \(788\.452 millones de US\$ en 2024\)/);
+  await page.close();
+});
+
 test('countries without industry, bases or a coast show no broken figures', async () => {
   for (const [me, rival] of [['CHN', 'TUV'], ['BOL', 'CHL'], ['VAT', 'ITA']]) {
     const { page, errors } = await open(390);
