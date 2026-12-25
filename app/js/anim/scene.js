@@ -4,7 +4,7 @@
 import { PARAMS } from '../engine/params.js';
 import { seaRoute } from '../engine/sea.js';
 import { clamp, fract, dist, between, shifted, extent, track, along, beside } from './paths.js';
-import { seaward, berths, columns } from './afloat.js';
+import { seaward, offing, berths, columns } from './afloat.js';
 import { theatre, fighting, FRAME_KM } from './theatre.js';
 
 const MAX_ICONS = { aircraft: 24, ships: 20, soldiers: 20 }; // per side
@@ -79,18 +79,22 @@ function airfields(member, side, state, geo, data) {
 function patrol(member, side, state, geo, gap, data) {
   if (!data.sea || !data.sea.ports[member.id]) return null;
   const home = member.id === state.defender;
-  const route = home ? seaRoute(data.sea, [member.id], state.attacker, { naval: true })
-    : seaRoute(data.sea, [member.id], geo.port, { naval: true, port: geo.landing });
+  const to = home ? state.attacker : geo.port;
+  const route = to === member.id ? null
+    : seaRoute(data.sea, [member.id], to, { naval: true, port: home ? null : geo.landing });
   let path = route?.path;
   if (!path) {
-    if (!home) return null;
+    if (!home && to !== member.id) return null;
+    // In a war with a country without a coast it waits off its main port.
     const ports = data.sea.ports[member.id];
     const [, lng, lat] = ports.find((port) => port[4]) ?? ports[0];
-    path = [[lng, lat]];
+    path = [[lng, lat], offing([lng, lat], data.sea.nodes, data.land)];
   }
   const way = track(path);
   const offshore = OFFSHORE[side] * gap;
-  const stationKm = home ? Math.min(offshore, way.total * 0.3) : Math.max(0, way.total - offshore);
+  let stationKm = Math.max(0, way.total - offshore);
+  if (!route) stationKm = way.total;
+  else if (home) stationKm = Math.min(offshore, way.total * 0.3);
   return { way, stationKm, station: seaward(way, stationKm, data.land),
     there: home || state.week >= member.joinWeek + member.access.weeks };
 }
@@ -146,7 +150,7 @@ export function buildScene(state, data, orders = {}) {
         const path = sailed ? sailed.path : null; // by land each unit goes to its own place
         const span = Math.max(1, convoy.arrives - (convoy.left ?? state.week));
         const done = (week) => clamp((week - (convoy.left ?? state.week)) / span);
-        convoyGroups[side].push({ member: member.id, count, path, land: !sailed,
+        convoyGroups[side].push({ member: member.id, count, path, land: !sailed, via: member.access.via,
           p0: done(state.week), p1: done(state.week + 1) });
       }
     }
@@ -229,7 +233,7 @@ export function buildScene(state, data, orders = {}) {
       if (!group.path) {
         // Each unit by its own road, one after the other.
         for (let i = 0; i < group.icons; i++, n++) {
-          const path = [geo.at(group.member), stand[side](n)];
+          const path = [group.member, group.via].filter(Boolean).map(geo.at).concat([stand[side](n)]);
           scene.convoys.push({ ...convoy, path, way: track(path), p0: group.p0, p1: group.p1,
             behind: (0.2 * i) / Math.max(1, group.icons - 1) });
         }

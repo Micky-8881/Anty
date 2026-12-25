@@ -309,6 +309,25 @@ class IndustryTests(unittest.TestCase):
         self.assertIsNone(self.rows.get("PRK", {}).get("ships"))
         self.assertNotIn("tanks", self.rows.get("BOL", {}).get("makes", {}))
 
+class PortTests(unittest.TestCase):
+    COAST = [[(0.0, 0.0), (0.0, 10.0)]]  # along the equator
+    LANES = [(5.0, -1.0)]
+
+    def kept(self, here, coast=COAST):
+        from maps import by_the_sea
+        return [port[0] for port in by_the_sea(here, coast, self.LANES)]
+
+    def test_ports_far_inland_or_on_another_sea_are_left_out(self):
+        here = [("Costa", 0.1, 5.0), ("Río", 0.6, 5.0), ("Interior", 3.0, 5.0), ("Otro mar", 0.1, 9.9)]
+        self.assertEqual(self.kept(here), ["Costa", "Río"])
+
+    def test_a_country_with_none_by_the_sea_keeps_the_closest(self):
+        self.assertEqual(self.kept([("Lejos", 3.0, 5.0), ("Cerca", 2.0, 5.0)]), ["Cerca"])
+
+    def test_a_country_the_map_does_not_draw_keeps_its_ports(self):
+        self.assertEqual(self.kept([("Isla", 3.0, 5.0)], coast=None), ["Isla"])
+
+
 class MapTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -393,6 +412,14 @@ class MapTests(unittest.TestCase):
         self.assertTrue(any(p[4] for p in self.sea["ports"]["CHN"]))
         for cid, name in (("JPN", "Sasebo"), ("GBR", "Portsmouth"), ("FRA", "Toulon"), ("FRA", "Brest")):
             self.assertIn((name, 1), [(p[0], p[4]) for p in self.sea["ports"][cid]])
+
+    def test_every_port_is_by_the_sea_of_its_country(self):
+        for cid, name in (("CHN", "Daqing"), ("CHN", "Haikou"), ("USA", "Atlanta"), ("USA", "Minneapolis"),
+                          ("CAN", "Calgary"), ("BRA", "Manaus"), ("SAU", "Riyadh"), ("POL", "Warszawa"),
+                          ("CRI", "San Jose"), ("IRN", "Anzali"), ("SOM", "Berbera")):
+            self.assertNotIn(name, " | ".join(port[0] for port in self.sea["ports"][cid]), cid)
+        for cid, name in (("BEL", "Antwerpen"), ("IRN", "Khorramshahr"), ("RUS", "Petropavlovsk-Kamchatsky"), ("TUV", "Funafuti")):
+            self.assertIn(name, [port[0] for port in self.sea["ports"][cid]], cid)
 
     def test_the_map_files_are_small(self):
         self.assertLess(os.path.getsize(os.path.join(DATA, "sea.json")), 450_000)

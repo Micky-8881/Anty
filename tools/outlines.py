@@ -1,4 +1,4 @@
-"""Sample points along the outline of each country, for distances between territories."""
+"""The outlines of the countries: sample points for distances between territories, and coasts."""
 import json
 import math
 
@@ -50,6 +50,10 @@ def sample(rings):
     return [[round(lat, 2), round(lng, 2)] for lat, lng in dict.fromkeys(chosen)]
 
 
+def polygons(shape):
+    return shape["arcs"] if shape["type"] == "MultiPolygon" else [shape["arcs"]]
+
+
 def outlines(world_path, ids_by_number):
     """{country id: [[lat, lng], ...]} from the world-atlas TopoJSON."""
     with open(world_path, encoding="utf-8") as handle:
@@ -58,8 +62,23 @@ def outlines(world_path, ids_by_number):
     rings = {}
     for shape in topology["objects"]["countries"]["geometries"]:
         cid = ids_by_number.get(shape.get("id"))
-        if not cid:
-            continue
-        polygons = shape["arcs"] if shape["type"] == "MultiPolygon" else [shape["arcs"]]
-        rings.setdefault(cid, []).extend(ring(polygon[0], arcs) for polygon in polygons)
+        if cid:
+            rings.setdefault(cid, []).extend(ring(polygon[0], arcs) for polygon in polygons(shape))
     return {cid: sample(found) for cid, found in sorted(rings.items())}
+
+
+def coasts(world_path, ids_by_number):
+    """{country id: [line, ...]}, each line [(lat, lng), ...]: its outline where no other country follows."""
+    with open(world_path, encoding="utf-8") as handle:
+        topology = json.load(handle)
+    arcs = decode_arcs(topology)
+    owners = {}  # arc → the shapes it outlines
+    for shape in topology["objects"]["countries"]["geometries"]:
+        for polygon in polygons(shape):
+            for index in sum(polygon, []):
+                owners.setdefault(max(index, ~index), []).append(ids_by_number.get(shape.get("id")))
+    lines = {}
+    for index, found in owners.items():
+        if len(found) == 1 and found[0]:
+            lines.setdefault(found[0], []).append(arcs[index])
+    return lines

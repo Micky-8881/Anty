@@ -10,15 +10,18 @@ const MOST_UNITS = 40; // per army
 export const fighting = (side) => side.members.filter((m) => m.role !== 'socio');
 
 // The patches of the invaded country, nearest first to where the attackers
-// come in: across the common border, or from the port where they land.
+// come in: across the border, their own or that of the country they go through,
+// or from the port where they land.
 const grounds = new WeakMap(); // land → key → those patches and the reach of an advance
 function ground(state, data, landing) {
   const { land } = data;
   const patches = land?.patches(state.defender) ?? [];
   if (patches.length < 10) return null;
   const { borders } = data.countries.find((c) => c.id === state.defender);
-  const neighbours = fighting(state.sides.attacker).map((m) => m.id).filter((id) => borders.includes(id));
-  const border = state.sides.attacker.members[0].access.land ? land.border(state.defender, neighbours) : [];
+  const { access } = state.sides.attacker.members[0];
+  const neighbours = [...new Set([...fighting(state.sides.attacker).map((m) => m.id), access.via])]
+    .filter((id) => borders.includes(id));
+  const border = access.land || access.via ? land.border(state.defender, neighbours) : [];
   const key = `${state.defender}|${border.length ? neighbours : landing}`;
   if (!grounds.has(land)) grounds.set(land, new Map());
   const known = grounds.get(land);
@@ -59,13 +62,15 @@ export function theatre(state, data) {
   const at = (id) => [byId.get(id).lng, byId.get(id).lat];
   const outline = (id) => (data.points?.[id]?.map(([lat, lng]) => [lng, lat])) ?? [at(id)];
   const { access } = state.sides.attacker.members[0];
-  const from = access.land ? outline(state.attacker) : [access.route ? access.route.path.at(-1) : at(state.attacker)];
+  const from = access.land ? outline(access.via ?? state.attacker)
+    : [access.route ? access.route.path.at(-1) : at(state.attacker)];
   const reach = outline(state.defender)
     .map((point) => ({ point, km: Math.min(...from.map((q) => dist(point, q))) }))
     .sort((a, b) => a.km - b.km).map(({ point }) => point);
   const base = { at, port: access.port ?? state.defender, landing: access.land ? null : access.route?.to ?? null };
 
-  const soil = ground(state, data, access.route ? from[0] : reach[0]);
+  const landing = access.route && !access.land && !access.via;
+  const soil = ground(state, data, landing ? from[0] : reach[0]);
   if (!soil) {
     const centre = at(state.defender);
     const deep = clamp(state.control * 0.9, 0, 0.95);

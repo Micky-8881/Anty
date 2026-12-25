@@ -7,7 +7,8 @@ Russia (with those it holds in occupied Crimea) and North Korea; the ones chosen
 by hand in air_bases.py for most other countries; elsewhere the airports with a
 military name in `airportsdata` (MIT). Up to five, completed with civil airports.
 Sea routes: the network of `searoute` (Apache-2.0), made to draw shipping
-routes, not to navigate. Arctic and river passages are left out.
+routes, not to navigate. Arctic and river passages are left out, and so are the
+ports that are not by the sea of their own country.
 """
 import ast
 import csv
@@ -21,6 +22,7 @@ from bs4 import BeautifulSoup
 
 from air_bases import ACTIVE, PLACES, SHORT, WITHOUT_AIRCRAFT
 from fleets import soup
+from outlines import coasts
 
 OUT = os.path.join(os.path.dirname(__file__), "..", "app", "data")
 
@@ -60,6 +62,8 @@ NAVAL = {
 NAVAL_PLACES = {"JPN": [("Sasebo", 33.1628, 129.7114)], "GBR": [("Portsmouth", 50.8042, -1.1025)],
                 "FRA": [("Toulon", 43.1194, 5.9164)]}
 PORTS_PER_COUNTRY = 10
+FROM_THE_COAST = 80  # km up a river at which a port still counts (Antwerp is at 74)
+FROM_THE_LANES = 400  # km: a port farther than this from the network is on another sea (the Caspian)
 
 
 def km(a, b):
@@ -67,6 +71,33 @@ def km(a, b):
     lat1, lng1, lat2, lng2 = map(math.radians, (a[0], a[1], b[0], b[1]))
     h = math.sin((lat2 - lat1) / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin((lng2 - lng1) / 2) ** 2
     return 2 * 6371 * math.asin(math.sqrt(h))
+
+
+def km_to_line(place, line):
+    """From a (lat, lng) place to a line of them, on a plane laid flat about the place."""
+    narrow = math.cos(math.radians(place[0]))
+    flat = [(((lng - place[1] + 180) % 360 - 180) * narrow, lat - place[0]) for lat, lng in line]
+    best = math.inf
+    for (x0, y0), (x1, y1) in zip(flat, flat[1:]):
+        dx, dy = x1 - x0, y1 - y0
+        along = max(0, min(1, -(x0 * dx + y0 * dy) / ((dx * dx + dy * dy) or 1)))
+        best = min(best, math.hypot(x0 + along * dx, y0 + along * dy))
+    return math.radians(best) * 6371
+
+
+def by_the_sea(here, coast, nodes):
+    """The ports (name, lat, lng, ...) close to the coast of their country and to the network.
+
+    The data has some far inland (Riyadh), on another sea (Bandar Anzali) or in the
+    wrong place (Haikou, in Wuhan). A country without any other keeps the one closest
+    to its coast, and one the map does not draw (coast None) all of them.
+    """
+    if not coast:
+        return here
+    away = {port: min(km_to_line(port[1:3], line) for line in coast) for port in here}
+    fine = [port for port in here if away[port] <= FROM_THE_COAST
+            and any(km(port[1:3], (lat, lng)) <= FROM_THE_LANES for lng, lat in nodes)]
+    return fine or sorted(here, key=away.get)[:1]
 
 
 def geo_of(cell_or_row):
@@ -244,7 +275,7 @@ def network(raw):
     return nodes, pairs
 
 
-def ports(raw, nodes, ids):
+def ports(raw, nodes, ids, coast):
     """Per country: [name, lng, lat, nearest node, naval 0/1]."""
     listed = literal(os.path.join(raw, "searoute", "data", "ports_dict.py"), "node_list")
     by_country = {}
@@ -256,7 +287,7 @@ def ports(raw, nodes, ids):
 
     out = {}
     for cid, iso2 in ids.items():
-        here = by_country.get(iso2, [])
+        here = by_the_sea(by_country.get(iso2, []), coast.get(cid), nodes)
         if not here:
             continue
         naval = []
@@ -272,20 +303,16 @@ def ports(raw, nodes, ids):
     return out
 
 
-def country_ids():
-    """{country: ISO2} for every country, and the same for those with a coast."""
+def build(raw):
     with open(os.path.join(OUT, "countries.json"), encoding="utf-8") as handle:
         listed = json.load(handle)
-    return ({c["id"]: c["iso2"] for c in listed}, {c["id"]: c["iso2"] for c in listed if not c["landlocked"]})
-
-
-def build(raw):
-    ids, coastal = country_ids()
+    coastal = {c["id"]: c["iso2"] for c in listed if not c["landlocked"]}
+    coast = coasts(os.path.join(OUT, "world.json"), {c["ccn3"]: c["id"] for c in listed})
     nodes, pairs = network(raw)
     sea = {"nodes": [[round(lng, 2), round(lat, 2)] for lng, lat in nodes],
            "edges": [x for (a, b), d in sorted(pairs.items()) for x in (a, b, d)],
-           "ports": ports(raw, nodes, coastal)}
-    return air_bases(raw, ids), sea
+           "ports": ports(raw, nodes, coastal, coast)}
+    return air_bases(raw, {c["id"]: c["iso2"] for c in listed}), sea
 
 
 def write(name, value):

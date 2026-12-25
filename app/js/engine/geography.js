@@ -32,15 +32,16 @@ export function gapKm(a, b, data, fallback) {
   return known.get(key);
 }
 
-// Countries crossed to go by land through friendly territory, or null.
-function landSteps(from, to, byId, friends) {
+// The way by land through friendly territory: how many countries are crossed
+// and from which one the last border is. Null if there is none.
+function landWay(from, to, byId, friends) {
   let frontier = [from];
   const seen = new Set([from]);
   for (let steps = 0; frontier.length; steps++) {
     const next = [];
     for (const id of frontier) {
       for (const neighbour of byId[id]?.borders ?? []) {
-        if (neighbour === to) return steps;
+        if (neighbour === to) return { steps, last: id };
         if (!seen.has(neighbour) && friends.has(neighbour)) {
           seen.add(neighbour);
           next.push(neighbour);
@@ -57,11 +58,12 @@ function landSteps(from, to, byId, friends) {
  * data = { byId, bases, points, friends, sea } — friends are the ids whose
  * territory may be crossed or whose ports may be used; with `sea` (the network
  * of shipping lanes) the voyage is measured along it, else in a straight line.
+ * `via` is the third country from whose land the war is entered, or null.
  */
 export function access(country, theater, data) {
   const friends = new Set(data.friends ?? []);
-  const steps = landSteps(country.id, theater.id, data.byId, friends);
-  const land = steps !== null;
+  const crossing = landWay(country.id, theater.id, data.byId, friends);
+  const land = crossing !== null;
   const port = theater.landlocked
     ? theater.borders.map((id) => data.byId[id]).find((c) => friends.has(c.id) && !c.landlocked)
     : theater;
@@ -70,7 +72,7 @@ export function access(country, theater, data) {
   const route = sea && data.sea ? seaRoute(data.sea, [country.id], port.id) : null;
   const km = route?.km ?? Math.round(distanceKm(country, port ?? theater));
   let weeks = 0;
-  if (land) weeks = steps;
+  if (land) weeks = crossing.steps;
   else if (sea) {
     weeks = Math.max(1, Math.ceil(km / v('seaKmPerWeek'))) + (port === theater ? 0 : 1);
   }
@@ -82,5 +84,7 @@ export function access(country, theater, data) {
   const basedGround = inTheater.reduce((sum, base) => sum + base.army + base.marines, 0);
   const airHome = gapKm(country.id, theater.id, data) <= v('airRangeKm');
   const airNear = airHome || bases.some((base) => base.air > 0 && within(base, v('airRangeKm')));
-  return { land, sea, weeks, km, route, port: port?.id ?? null, basedTroops, basedGround, airHome, airNear };
+  const last = land ? crossing.last : port?.id;
+  const via = last && last !== country.id && last !== theater.id ? last : null;
+  return { land, sea, weeks, km, route, port: port?.id ?? null, via, basedTroops, basedGround, airHome, airNear };
 }

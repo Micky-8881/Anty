@@ -67,6 +67,14 @@ test('a landlocked country can be reached through the ports of a friendly neighb
   assert.ok(way.weeks >= 3, `${way.weeks}`);
 });
 
+test('a way through a third country says from which one the war is entered', () => {
+  assert.equal(go('RUS', 'UKR').via, null);
+  assert.equal(go('CHN', 'JPN').via, null);
+  assert.equal(go('CHN', 'KOR', ['PRK']).via, 'PRK');
+  assert.equal(go('FRA', 'UKR', ['DEU', 'POL']).via, 'POL');
+  assert.equal(go('USA', 'CZE', ['DEU']).via, 'DEU'); // from the port of a neighbour
+});
+
 test('air range from home is told apart from range from bases abroad', () => {
   const near = go('CHN', 'JPN');
   const far = go('USA', 'JPN');

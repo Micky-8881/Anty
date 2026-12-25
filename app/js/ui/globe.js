@@ -7,7 +7,6 @@ import { num } from './format.js';
 
 const { d3, topojson } = globalThis;
 
-const RAD = Math.PI / 180;
 const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 const LAYERS = ['troop', 'convoy', 'ship', 'carrier', 'air']; // from the ground up
 const REACH = 11; // px around an icon that count as touching it

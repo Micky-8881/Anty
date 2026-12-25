@@ -21,6 +21,16 @@ export function seaward(way, at, land) {
   return here;
 }
 
+/** The point of the sea lanes closest to a port that the map shows as water. */
+export function offing(port, nodes, land) {
+  let [best, km] = [port, Infinity];
+  for (const node of nodes) {
+    const away = dist(node, port);
+    if (away < km && !land?.dry(node)) [best, km] = [node, away];
+  }
+  return best;
+}
+
 // The places at sea around a point, on a honeycomb with cells `apart` km wide: the
 // nearest first, and only those a ship reaches from there without crossing land.
 function* water(middle, apart, land) {

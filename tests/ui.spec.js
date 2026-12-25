@@ -495,6 +495,20 @@ test('on a phone the tabs come right after the map', async () => {
   await page.close();
 });
 
+test('a long figure that takes two lines on a phone stays on its side of the comparison', async () => {
+  const { page } = await open(390);
+  const lines = (side) => page.evaluate((side) => [...document.querySelectorAll(`.butterfly td.${side} .cell`)]
+    .map((cell) => {
+      const range = document.createRange();
+      range.selectNodeContents(cell.firstChild);
+      return [...range.getClientRects()].map((r) => Math.round(side === 'attacker' ? r.right : r.left));
+    }).filter((edges) => edges.length > 1), side);
+  const both = [...await lines('attacker'), ...await lines('defender')];
+  assert.ok(both.length > 0, 'some figure takes two lines');
+  for (const edges of both) assert.ok(Math.max(...edges) - Math.min(...edges) <= 2, `${edges}`);
+  await page.close();
+});
+
 test('the losses of each country are in a table and week by week', async () => {
   const { page, errors } = await open(1280, { game: saved('RUS', 'UKR', 6) });
   await page.click('#tab-report');

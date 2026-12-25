@@ -212,6 +212,36 @@ test('troops stand on land, each army on its side of the front', () => {
   }
 });
 
+test('an army that crosses a friendly country comes in from it', () => {
+  // By land through North Korea, and to a landlocked country from the port of a neighbour.
+  for (const [a, d, via] of [['CHN', 'KOR', 'PRK'], ['RUS', 'ARM', 'IRN']]) {
+    const state = war(a, d, 4, invasion);
+    assert.equal(state.sides.attacker.members[0].access.via, via, `${a}>${d}`);
+    const scene = buildScene(state, data);
+    assert.deepEqual(scene.occupied.entry, data.land.border(d, [via]), `${a}>${d}`);
+    for (const { side, member, at } of scene.troops) assert.ok(data.land.dry(at), `${a}>${d} ${side} ${member} at ${at}`);
+  }
+});
+
+test('the convoys that cross a friendly country go through it', () => {
+  const state = war('RUS', 'POL', 1);
+  const via = new Map(state.sides.defender.members.map((m) => [m.id, m.access.via]));
+  const convoys = buildScene(state, data).convoys.filter((c) => c.land && via.get(c.member));
+  assert.ok(convoys.length > 0);
+  for (const { member, path } of convoys) {
+    assert.ok(path.slice(1, -1).some((at) => geoContains(data.land.shape(via.get(member)), at)), `${member} ${path}`);
+  }
+});
+
+test('in a war with a country without a coast the fleet of the other one waits at sea', () => {
+  for (const [a, d, member] of [['KAZ', 'RUS', 'RUS'], ['BOL', 'CHL', 'CHL'], ['MNG', 'CHN', 'CHN'], ['RUS', 'BLR', 'RUS']]) {
+    const ships = place(buildScene(war(a, d, 2, invasion), data), 0).filter((s) => s.kind === 'ship' && s.member === member);
+    assert.ok(ships.length > 3, `${a}>${d}: ${ships.length}`);
+    const aground = ships.filter((s) => data.land.dry([s.lng, s.lat]));
+    assert.ok(aground.length <= ships.length * 0.1, `${a}>${d}: ${aground.length} of ${ships.length} on land`);
+  }
+});
+
 test('ships sail on the sea, apart from each other and by their route', () => {
   for (const [a, d, weeks] of [['CHN', 'JPN', 2], ['USA', 'IRN', 2], ['USA', 'IRN', 6], ['CHN', 'TWN', 3],
     ['RUS', 'UKR', 2], ['RUS', 'POL', 3], ['IND', 'PAK', 2], ['GBR', 'ARG', 1], ['ISR', 'IRN', 3]]) {

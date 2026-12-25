@@ -13,11 +13,11 @@ export const exact = (x) => precise.format(x);
 export const pct = (x) => `${whole.format(Math.round(100 * x))} %`;
 export const pct1 = (x) => `${oneDecimal.format(100 * x)} %`;
 
-/** Large figures in words: 1,4 millones, 4,4 billones (10¹²). */
+/** Large figures in words: 1,4 millones, 788.452 millones, 4,4 billones (10¹²). */
 export function big(x) {
   if (x === null || x === undefined) return NO_DATA;
   const scaled = (size, one, many) => {
-    const text = oneDecimal.format(x / size);
+    const text = (x / size >= 10_000 ? whole : oneDecimal).format(x / size);
     return `${text} ${text === '1' ? one : many}`;
   };
   if (x >= 1e12) return scaled(1e12, 'billón', 'billones');
@@ -39,8 +39,6 @@ export const RESULT_NAMES = {
   nuclear: 'Guerra nuclear: pierden todos',
   sin_alcance: 'El atacante no puede llegar',
 };
-
-export const ROLE_NAMES = { principal: 'principal', aliado: 'entra en la guerra', socio: 'apoya con material' };
 
 export const METRICS = [
   { key: 'milex', label: 'Gasto militar (millones de US$)' },
