@@ -5,6 +5,7 @@ import { geoContains } from 'd3';
 import * as topojson from 'topojson-client';
 import { createWar, playWeek } from '../app/js/engine/campaign.js';
 import { PARAMS } from '../app/js/engine/params.js';
+import { casualties } from '../app/js/engine/tally.js';
 import { buildScene, place } from '../app/js/anim/scene.js';
 import { createLand } from '../app/js/anim/land.js';
 import { distanceKm } from '../app/js/engine/geodesy.js';
@@ -115,12 +116,16 @@ test('every icon has a place on the globe at any moment, with or without map dat
   }
 });
 
-test('the map tells the losses of each country that has some', () => {
-  const state = war('RUS', 'UKR', 10);
-  const scene = buildScene(state, data);
-  const russia = scene.tolls.find((t) => t.id === 'RUS');
-  assert.ok(russia.soldiers > 0);
-  assert.equal(russia.side, 'attacker');
+test('the map tells the losses of each country that has some, the same as the table', () => {
+  const state = war('RUS', 'POL', 6);
+  const { tolls } = buildScene(state, data);
+  assert.equal(tolls.find((t) => t.id === 'RUS').side, 'attacker');
+  const rows = Object.values(casualties(state)).flat();
+  for (const { id, soldiers, tanks, aircraft, ships } of rows) {
+    const toll = tolls.find((t) => t.id === id);
+    if (!(soldiers + tanks + aircraft + ships)) assert.equal(toll, undefined, id);
+    else assert.deepEqual([toll.soldiers, toll.tanks, toll.aircraft, toll.ships], [soldiers, tanks, aircraft, ships], id);
+  }
 });
 
 test('a distant attacker flies from its bases near the war', () => {

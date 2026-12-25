@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createWar, playWeek, losses } from '../app/js/engine/campaign.js';
 import { shellWeeks } from '../app/js/engine/industry.js';
-import { casualties, weekly } from '../app/js/ui/tally.js';
+import { casualties, weekly } from '../app/js/engine/tally.js';
 
 const data = Object.fromEntries(['countries', 'bases', 'points', 'treaties', 'industry', 'sea']
   .map((name) => [name, JSON.parse(readFileSync(new URL(`../app/data/${name}.json`, import.meta.url), 'utf8'))]));
@@ -14,13 +14,19 @@ function war(attacker, defender, weeks) {
   return state;
 }
 
-test('the losses of each country add up to those of its side', () => {
-  const state = war('RUS', 'POL', 6);
-  for (const side of ['attacker', 'defender']) {
-    const rows = casualties(state)[side];
-    for (const key of ['soldiers', 'tanks', 'aircraft', 'ships']) {
-      const total = rows.reduce((sum, row) => sum + row[key], 0);
-      assert.ok(Math.abs(total - losses(state, side)[key]) < 1e-6, `${side} ${key}`);
+test('the losses of each country are whole numbers that add up to those of its side', () => {
+  // By week 4 Japan has lost 3.6 ships and the United States 5.7: 9 in all, not 4 + 6.
+  for (const state of [war('RUS', 'POL', 6), war('CHN', 'JPN', 4), war('RUS', 'POL', 0)]) {
+    for (const side of ['attacker', 'defender']) {
+      const rows = casualties(state)[side];
+      for (const key of ['soldiers', 'tanks', 'aircraft', 'ships']) {
+        const where = `${state.attacker}>${state.defender} ${side} ${key}`;
+        for (const row of rows) {
+          assert.ok(Number.isInteger(row[key]), `${where} ${row.id} ${row[key]}`);
+          assert.ok(Math.abs(row[key] - losses(state, side, row.id)[key]) < 1, `${where} ${row.id}`);
+        }
+        assert.equal(rows.reduce((sum, row) => sum + row[key], 0), Math.round(losses(state, side)[key]), where);
+      }
     }
   }
 });

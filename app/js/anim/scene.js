@@ -3,6 +3,7 @@
 // Pure: no DOM, no randomness.
 import { PARAMS } from '../engine/params.js';
 import { seaRoute } from '../engine/sea.js';
+import { casualties } from '../engine/tally.js';
 import { clamp, fract, dist, between, shifted, extent, track, along, beside } from './paths.js';
 import { seaward, offing, berths, columns } from './afloat.js';
 import { theatre, fighting, FRAME_KM } from './theatre.js';
@@ -261,11 +262,11 @@ export function buildScene(state, data, orders = {}) {
   scene.focus = [...geo.near, ...[...scene.bases.map((b) => [b.lng, b.lat]),
     ...members.filter((m) => m.fleet).map((m) => m.fleet.station)].filter(close)];
 
-  for (const { side, member } of members) {
-    const { soldiers, tanks, aircraft, ships } = member.toll;
-    if (soldiers + tanks + aircraft + ships < 0.5) continue;
-    const [lng, lat] = geo.at(member.id);
-    scene.tolls.push({ id: member.id, side, lng, lat, soldiers, tanks, aircraft, ships });
+  const lost = casualties(state);
+  for (const side of SIDES) {
+    for (const { id, soldiers, tanks, aircraft, ships } of lost[side]) {
+      if (soldiers + tanks + aircraft + ships) scene.tolls.push({ id, side, soldiers, tanks, aircraft, ships });
+    }
   }
   return scene;
 }

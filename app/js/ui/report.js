@@ -1,7 +1,7 @@
 // What the war costs each country and what its factories can put back.
 import { depth, shellWeeks, weeklyOutput } from '../engine/industry.js';
 import { PARAMS } from '../engine/params.js';
-import { casualties, weekly } from './tally.js';
+import { casualties, weekly } from '../engine/tally.js';
 import { smallMultiples } from './charts.js';
 import { num, decimal, big, pct, escapeHtml, NO_DATA } from './format.js';
 
@@ -14,7 +14,7 @@ const FEW = 6; // countries of a side shown before asking for all of them
 const SIDES = ['attacker', 'defender'];
 const YEAR = 52;
 
-const some = (row) => LOSSES.some(([key]) => row[key] >= 0.5);
+const some = (row) => LOSSES.some(([key]) => row[key] > 0);
 const amount = (x) => (x >= 100 || Number.isInteger(x) ? num(x) : x < 0.05 ? '0' : decimal(x));
 // An estimate, without more figures than it deserves.
 const rough = (x) => `≈\u00a0${amount(Number(x.toPrecision(2)))}`;
@@ -97,7 +97,7 @@ export function createReport(root, { byId, data }) {
     for (const button of root.querySelectorAll('#weekly [data-kind]')) {
       button.setAttribute('aria-pressed', button.dataset.kind === kind);
     }
-    const hit = rows.filter((row) => row[kind] >= 0.5).sort((a, b) => b[kind] - a[kind]);
+    const hit = rows.filter((row) => row[kind] > 0).sort((a, b) => b[kind] - a[kind]);
     const [, label] = LOSSES.find(([key]) => key === kind);
     if (!hit.length) {
       $('#weekly-charts').innerHTML = `<p class="muted">Nadie ha perdido ${label.toLowerCase()} todavía.</p>`;
