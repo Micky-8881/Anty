@@ -65,6 +65,6 @@ Una sola paleta oscura, de sala de mando, en toda la página. En computadora: el
 ## Construcción (decisiones del constructor)
 
 - Sin librerías nuevas en el navegador ni paso de compilación. WebGL directo; si no hay, la misma imagen se dibuja sin él, más despacio.
-- Tres niveles de imagen: el mundo entero, medio y cercano; el cercano solo donde hay tierra. WebP, en trozos de 1024 px.
+- Cuatro niveles de imagen: el mundo entero, dos intermedios y uno cercano; los dos más cercanos, solo donde hay tierra. WebP, en trozos de 2048 px (con trozos de 1024 px serían más de 256 archivos, el máximo por envío).
 - La partida guarda tus decisiones, no el estado: se vuelve a jugar al abrir. En tu cuenta si la página puede, y si no, en el navegador.
 - El programa que baja datos deja de nombrar el proyecto en sus peticiones.

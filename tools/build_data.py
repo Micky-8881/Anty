@@ -347,6 +347,8 @@ def main(raw):
                 os.path.join(OUT, "world.json"))
     import production
     production.main(raw)  # industry.json, and its sources added to sources.json
+    import posts
+    posts.main(raw)  # posts.json, and its sources
 
     numbers = {r["ccn3"]: cid for cid, r in countries.rows.items() if r["ccn3"]}
     with open(os.path.join(OUT, "points.json"), "w", encoding="utf-8") as handle:

@@ -358,5 +358,22 @@
   "name": "Wikipedia: buques en servicio, altas de 2021 a 2025 (CHN)",
   "year": 2026,
   "url": "https://en.wikipedia.org/wiki/List_of_active_People%27s_Liberation_Army_Navy_ships"
+ },
+ "blue-marble": {
+  "name": "NASA Blue Marble: imagen del mundo con relieve y fondo del mar",
+  "year": 2004,
+  "url": "https://visibleearth.nasa.gov/collection/1484/blue-marble",
+  "license": "dominio público"
+ },
+ "posts": {
+  "name": "Wikipedia: sede de cada mando (una página por cuartel) y coordenadas del lugar",
+  "year": 2026,
+  "url": "https://en.wikipedia.org/wiki/Category:Military_headquarters"
+ },
+ "ne-places": {
+  "name": "Natural Earth: capitales",
+  "year": 2022,
+  "url": "https://www.naturalearthdata.com/downloads/10m-cultural-vectors/10m-populated-places/",
+  "license": "dominio público"
  }
 }

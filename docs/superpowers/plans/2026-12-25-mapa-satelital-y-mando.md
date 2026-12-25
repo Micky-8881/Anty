@@ -44,8 +44,8 @@
 
 ### Task 3: Imagen satelital
 **Files:** `tools/ground.py` (nuevo), `tools/test_tools.py`, `app/ground/*.webp`, `app/ground/index.json`
-**Produces:** `index.json` = `{ size: 1024, levels: { "5": ["c-r"…], "7": [...] }, world: "world.webp" }`; archivos `ground/5/c-r.webp`, `ground/7/c-r.webp` (malla Web Mercator).
-- [ ] Pruebas: todo archivo del índice existe y mide 1024 px; el total < 30 MB; ninguno > 1 MB; todo punto de tierra de las 12 guerras de referencia cae en un trozo cercano.
+**Produces:** `index.json` = `{ side: 2048, levels: { "3": ["0-0"], "5": ["c-r"…], "6": [...], "7": [...] } }`; archivos `ground/<nivel>/c-r.webp` (malla Web Mercator; el nivel z tiene 2^(z-3) trozos por lado; falta un trozo donde no hay tierra).
+- [ ] Pruebas: todo archivo del índice existe y mide 2048 px; menos de 200 archivos; el total < 34 MB; ninguno > 1 MB; todo punto de tierra de las 12 guerras de referencia cae en un trozo cercano.
 - [ ] Implementar y generar. Commit.
 
 ### Task 4: Motor — aviación por tipo y ataques

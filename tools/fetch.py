@@ -5,6 +5,7 @@ Files already present are not downloaded again. Requests are spaced out to
 respect the sites; Wikipedia answers 429 when asked too fast.
 """
 import io
+import json
 import os
 import sys
 import tarfile
@@ -17,6 +18,7 @@ UA = "data-collection-script/1.0 (non-commercial)"
 SIPRI_XLSX = "https://www.sipri.org/sites/default/files/SIPRI-Milex-data-1949-2025_v1.2.xlsx"
 SIPRI_TOP100 = "https://www.sipri.org/sites/default/files/SIPRI-Top-100-2002-2025.xlsx"
 WORLD_BANK = {"pop": "SP.POP.TOTL", "gdp": "NY.GDP.MKTP.CD", "manuf": "NV.IND.MANF.CD"}
+PLACES = "https://naturalearth.s3.amazonaws.com/10m_cultural/ne_10m_populated_places.zip"
 NPM = {"world-countries": "5.1.0", "world-atlas": "2.0.2"}
 
 # key -> article titles, tried in order
@@ -111,8 +113,40 @@ def save(path, content):
         handle.write(content)
 
 
+def coordinates(titles):
+    """{article: [latitude, longitude]}, asked to the Wikipedia API forty at a time."""
+    found = {}
+    for start in range(0, len(titles), 40):
+        part = titles[start:start + 40]
+        url = "https://en.wikipedia.org/w/api.php?" + urllib.parse.urlencode({
+            "action": "query", "format": "json", "formatversion": 2, "redirects": 1,
+            "prop": "coordinates", "colimit": "max", "titles": "|".join(part)})
+        query = get(url, 3).json()["query"]
+        moved = {m["from"]: m["to"] for key in ("normalized", "redirects") for m in query.get(key, [])}
+        pages = {p["title"]: p.get("coordinates") for p in query["pages"]}
+        for title in part:
+            target = title
+            while target in moved:
+                target = moved[target]
+            if pages.get(target):
+                found[title] = [pages[target][0]["lat"], pages[target][0]["lon"]]
+            else:
+                print("  no coordinates:", title, flush=True)
+    return found
+
+
 def main(raw):
+    from posts import place_titles
+
     os.makedirs(raw, exist_ok=True)
+    path = os.path.join(raw, "places.json")
+    if not os.path.exists(path):
+        save(path, json.dumps(coordinates(place_titles())).encode())
+        print(path, flush=True)
+    path = os.path.join(raw, "ne_places.zip")
+    if not os.path.exists(path):
+        save(path, get(PLACES, 1).content)
+        print(path, flush=True)
     for key, titles in WIKI.items():
         path = os.path.join(raw, f"w_{key}.html")
         if os.path.exists(path):

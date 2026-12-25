@@ -598,5 +598,102 @@ class MapTests(unittest.TestCase):
         self.assertLess(os.path.getsize(os.path.join(DATA, "airbases.json")), 200_000)
 
 
+class PostTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        with open(os.path.join(DATA, "posts.json"), encoding="utf-8") as f:
+            cls.posts = json.load(f)
+        with open(os.path.join(DATA, "countries.json"), encoding="utf-8") as f:
+            cls.rows = {c["id"]: c for c in json.load(f)}
+
+    def seats(self, cid, branch):
+        return {(p["name"], p["place"]) for p in self.posts[cid] if p["branch"] == branch}
+
+    def test_every_country_is_directed_from_somewhere(self):
+        self.assertEqual(set(self.posts), set(self.rows))
+        for cid, posts in self.posts.items():
+            self.assertTrue(any(p["branch"] == "chief" for p in posts), cid)
+            for p in posts:
+                self.assertIn(p["branch"], ("chief", "air", "sea", "land"), cid)
+                self.assertTrue(p["name"] and p["place"], cid)
+                self.assertTrue(-90 <= p["lat"] <= 90 and -180 <= p["lng"] <= 180, cid)
+                self.assertTrue(p.get("capital") or p["url"].startswith("https://en.wikipedia.org/wiki/"), cid)
+            self.assertEqual(len(posts), len({(p["branch"], p["name"]) for p in posts}), cid)
+
+    def test_known_headquarters(self):
+        self.assertEqual(self.seats("JPN", "sea"), {("Flota de Autodefensa", "Yokosuka")})
+        self.assertIn(("Flota del Mar Oriental", "Ningbo"), self.seats("CHN", "sea"))
+        self.assertIn(("Teatro de Operaciones Oriental", "Nankín"), self.seats("CHN", "chief"))
+        self.assertIn(("El Pentágono", "Arlington, Virginia"), self.seats("USA", "chief"))
+
+    def test_headquarters_are_where_their_name_says(self):
+        def at(cid, name):
+            return next((p["lat"], p["lng"]) for p in self.posts[cid] if p["name"] == name)
+        for cid, name, lat, lng in (("CHN", "Flota del Mar Oriental", 29.9, 121.6), ("USA", "Flota del Pacífico", 21.35, -157.95),
+                                    ("RUS", "Flota del Norte", 69.07, 33.42), ("GBR", "Mando Aéreo y Espacial", 51.68, -0.80),
+                                    ("IND", "Mando Naval Oriental", 17.7, 83.3), ("TUR", "2.º Ejército", 38.35, 38.3)):
+            found = at(cid, name)
+            self.assertAlmostEqual(found[0], lat, delta=0.4, msg=name)
+            self.assertAlmostEqual(found[1], lng, delta=0.4, msg=name)
+
+    def test_only_headquarters_abroad_name_their_host(self):
+        for cid, posts in self.posts.items():
+            for p in posts:
+                if "host" in p:
+                    self.assertIn(p["host"], self.rows)
+                    self.assertNotEqual(p["host"], cid)
+        hosts = {p["name"]: p.get("host") for p in self.posts["USA"]}
+        self.assertEqual(hosts["7.ª Flota"], "JPN")
+        self.assertIsNone(hosts["El Pentágono"])
+
+    def test_a_country_without_a_known_headquarters_is_directed_from_its_capital(self):
+        here = {cid: self.posts[cid][0] for cid in ("TUV", "SWE", "MAR", "UNK", "SSD", "PSE", "ZAF")}
+        self.assertTrue(all(p["capital"] for p in here.values()))
+        self.assertEqual(here["SWE"]["place"], "Estocolmo")
+        self.assertEqual(here["MAR"]["place"], "Rabat")
+        self.assertEqual(here["ZAF"]["place"], "Pretoria")
+        self.assertEqual(here["PSE"]["place"], "Ramala")
+        self.assertAlmostEqual(here["TUV"]["lat"], -8.5, delta=0.3)
+        # Only where the capital does share the name of the country.
+        assumed = [cid for cid, posts in self.posts.items() if posts[0].get("capital") and posts[0]["place"] == self.rows[cid]["name"]]
+        self.assertLessEqual(set(assumed), {"LUX", "DJI", "SMR", "MCO", "SGP", "TUN", "VAT"})
+
+
+class GroundTests(unittest.TestCase):
+    ROOT = os.path.join(os.path.dirname(__file__), "..", "app", "ground")
+
+    @classmethod
+    def setUpClass(cls):
+        with open(os.path.join(cls.ROOT, "index.json"), encoding="utf-8") as f:
+            cls.index = json.load(f)
+
+    def test_every_sheet_is_there_and_nothing_else(self):
+        from PIL import Image
+        listed = {os.path.join(level, f"{name}.webp") for level, names in self.index["levels"].items() for name in names}
+        found = {os.path.relpath(os.path.join(folder, f), self.ROOT)
+                 for folder, _, files in os.walk(self.ROOT) for f in files if f.endswith(".webp")}
+        self.assertEqual(listed, found)
+        for name in listed:
+            with Image.open(os.path.join(self.ROOT, name)) as picture:
+                self.assertEqual(picture.size, (self.index["side"], self.index["side"]), name)
+
+    def test_the_picture_is_light_enough_to_publish(self):
+        sizes = [os.path.getsize(os.path.join(folder, f)) for folder, _, files in os.walk(self.ROOT) for f in files]
+        self.assertLess(sum(sizes), 34_000_000)
+        self.assertLess(max(sizes), 1_000_000)
+        self.assertLess(len(sizes), 200)
+
+    def test_the_closest_level_covers_the_land(self):
+        from ground import mercator_row
+        close = set(self.index["levels"]["7"])
+        with open(os.path.join(DATA, "points.json"), encoding="utf-8") as f:
+            points = json.load(f)
+        for cid in ("CHN", "JPN", "USA", "POL", "IND", "PAK", "FRA", "GBR", "TUR", "GRC", "ARG", "KOR", "TWN", "UKR", "ISR", "IRN"):
+            for lat, lng in points[cid]:
+                if -56.5 < lat < 76:
+                    sheet = f"{min(15, int((lng + 180) / 360 * 16))}-{int(mercator_row(lat, 16))}"
+                    self.assertIn(sheet, close, (cid, lat, lng))
+
+
 if __name__ == "__main__":
     unittest.main()
