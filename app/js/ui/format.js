@@ -6,13 +6,17 @@ const precise = new Intl.NumberFormat('es-ES', { maximumFractionDigits: 6, useGr
 
 export const NO_DATA = 'sin dato';
 
-export const num = (x) => (x === null || x === undefined ? NO_DATA : whole.format(Math.round(x)));
-export const decimal = (x) => oneDecimal.format(x);
+// What is left of a subtraction can be a hair below zero, and would be written «-0».
+const rounded = (x) => Math.round(x) + 0;
+const tenths = (x) => oneDecimal.format(Math.abs(x) < 0.05 ? 0 : x);
+
+export const num = (x) => (x === null || x === undefined ? NO_DATA : whole.format(rounded(x)));
+export const decimal = tenths;
 /** A constant of the model, with every decimal it has. */
 export const exact = (x) => precise.format(x);
 // A figure and its sign stay on the same line: the space between them does not break.
-export const pct = (x) => `${whole.format(Math.round(100 * x))}\u00a0%`;
-export const pct1 = (x) => `${oneDecimal.format(100 * x)}\u00a0%`;
+export const pct = (x) => `${whole.format(rounded(100 * x))}\u00a0%`;
+export const pct1 = (x) => `${tenths(100 * x)}\u00a0%`;
 
 /** Large figures in words: 1,4 millones, 788.452 millones, 4,4 billones (10¹²). */
 export function big(x) {

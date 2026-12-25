@@ -14,6 +14,7 @@ const MOST = 12; // sheets of the closest level drawn at once
 const CELLS = 32; // per side of a sheet
 const LOOSE = 8; // the same, only to see whether a sheet shows
 const AT_ONCE = 4; // downloads
+const SPARE = 3; // sheets kept in memory once they no longer show: each one takes 16 MB
 const AGAIN = 15000; // ms before asking again for a sheet that did not come
 const COLORS = { space: '#04080e', sea: '#0c1a30', land: '#3f4a3c', north: '#133055', south: '#dadbdb' };
 
@@ -116,7 +117,7 @@ export function sheetsFor(camera, index, ratio = 1) {
  * The picture on a canvas. `flat` traces the land, for as long as there is no
  * picture of it; `changed` is called when a sheet arrives.
  */
-export function createGround(canvas, { index, folder = 'ground', flat, changed, keep = 20 }) {
+export function createGround(canvas, { index, folder = 'ground', flat, changed }) {
   const context = canvas.getContext('2d', { alpha: false });
   const images = new Map(); // key → its picture, the last used at the end
   const meshes = new Map();
@@ -131,11 +132,6 @@ export function createGround(canvas, { index, folder = 'ground', flat, changed, 
       if (!answer.ok) throw new Error(`${answer.status}`);
       images.set(key, await createImageBitmap(await answer.blob()));
       waiting.delete(key);
-      const spare = [...images.keys()].filter((k) => !wanted.some((s) => keyOf(s) === k));
-      for (const old of spare.slice(0, Math.max(0, images.size - keep))) {
-        images.get(old).close();
-        images.delete(old);
-      }
       changed?.();
     } catch {
       waiting.set(key, performance.now());
@@ -153,6 +149,15 @@ export function createGround(canvas, { index, folder = 'ground', flat, changed, 
       if (images.has(key) || since === true || performance.now() - since < AGAIN) continue;
       room--;
       load(sheet);
+    }
+  }
+
+  // Lets go of the sheets that neither show nor are about to, but for the last few.
+  function tidy(onScreen) {
+    const left = [...images.keys()].filter((key) => !onScreen.has(key) && !wanted.some((sheet) => keyOf(sheet) === key));
+    for (const key of left.slice(0, -SPARE)) {
+      images.get(key).close();
+      images.delete(key);
     }
   }
 
@@ -247,6 +252,7 @@ export function createGround(canvas, { index, folder = 'ground', flat, changed, 
       cap(1, camera, COLORS.north);
       cap(-1, camera, COLORS.south);
       limb(camera);
+      tidy(onScreen);
       ask();
     },
     /** Whether everything that shows has arrived (or will not come). */

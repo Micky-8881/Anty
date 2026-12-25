@@ -477,6 +477,17 @@ test('a war that is over cannot be played', async () => {
   await page.close();
 });
 
+test('▶ goes on with a war that has just opened, also after another one that ended', async () => {
+  const { game } = saved('CHN', 'JPN', 104, { short: 1 });
+  const { page } = await open(1280, { game });
+  await page.click('#advance'); // its last week
+  await page.click('#ending [data-end="again"]');
+  await page.click('#play'); // while the map still moves
+  await reaches(page, 1);
+  assert.match(await text(page, '#play'), /Pausa/);
+  await page.close();
+});
+
 test('in automatic mode ▶ plays a war of its own, without your orders', async () => {
   const { page } = await open();
   await page.check('#mode-auto');

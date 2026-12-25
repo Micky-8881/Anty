@@ -88,6 +88,7 @@ export function createPlayer(button, { week, frame, rest }) {
     /** Move a week that is already played: draw() puts it on the map. */
     show(draw) {
       halt();
+      going = true;
       t = reduced.matches ? 1 : 0;
       draw();
       if (t < 1) move();

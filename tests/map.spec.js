@@ -14,6 +14,18 @@ async function groundPage(sheets) {
   if (sheets) await page.route('**/ground/**/*.webp', sheets);
   await page.goto(`${app.base}blank.html`);
   await page.evaluate(async () => {
+    // How many pictures are in memory.
+    window.inMemory = 0;
+    const [create, close] = [window.createImageBitmap.bind(window), ImageBitmap.prototype.close];
+    window.createImageBitmap = async (...from) => {
+      const image = await create(...from);
+      window.inMemory++;
+      return image;
+    };
+    ImageBitmap.prototype.close = function done() {
+      window.inMemory--;
+      close.call(this);
+    };
     const { createCamera } = await import('/js/ui/camera.js');
     const { createGround } = await import('/js/ui/ground.js');
     const index = await (await fetch('/ground/index.json')).json();
@@ -53,24 +65,40 @@ async function groundPage(sheets) {
   return page;
 }
 
-test('no seam shows between the pieces of the picture', async () => {
-  const blank = await app.browser.newPage();
-  const white = Buffer.from(await blank.evaluate(async () => {
+// A sheet of nothing but white, to answer with it.
+async function whiteSheet() {
+  const page = await app.browser.newPage();
+  const white = await page.evaluate(() => {
     const canvas = document.createElement('canvas');
     canvas.width = canvas.height = 2048;
     const context = canvas.getContext('2d');
     context.fillStyle = '#fff';
     context.fillRect(0, 0, 2048, 2048);
     return canvas.toDataURL('image/webp', 1).split(',')[1];
-  }), 'base64');
-  const page = await groundPage((route) => route.fulfill({ contentType: 'image/webp', body: white }));
+  });
+  await page.close();
+  return (route) => route.fulfill({ contentType: 'image/webp', body: Buffer.from(white, 'base64') });
+}
+
+test('no seam shows between the pieces of the picture', async () => {
+  const page = await groundPage(await whiteSheet());
   for (const view of [{ lng: 20, lat: 20, scale: 240 }, { lng: 179, lat: 10, scale: 300 }, { lng: 178, lat: -60, scale: 420 },
     { lng: -170, lat: 55, scale: 900 }, { lng: 135, lat: 35, scale: 2400 }, { lng: 12, lat: 68, scale: 5000 }]) {
     const { darkest } = await page.evaluate((v) => window.see(v), view);
     assert.ok(darkest.light > 240, `${JSON.stringify(darkest)} in ${JSON.stringify(view)}`);
   }
   await page.close();
-  await blank.close();
+});
+
+test('the pictures of the places left behind do not pile up in memory', async () => {
+  const page = await groundPage(await whiteSheet());
+  for (const lng of [-110, -80, -50, 0, 30, 60, 90, 120]) {
+    await page.evaluate((view) => window.see(view), { lng, lat: 35, scale: 2400 });
+  }
+  // Each one takes 16 MB: those of the view, five at most, and a few more in case it goes back.
+  const inMemory = await page.evaluate(() => window.inMemory);
+  assert.ok(inMemory <= 8, `${inMemory} pictures in memory`);
+  await page.close();
 });
 
 test('the picture is in its place: sand in the Sahara, blue in the ocean, ice in Greenland', async () => {
