@@ -35,9 +35,12 @@ function allAllies({ attacker, defender }, treaties) {
   return [...lineup.attackers, ...lineup.defenders].filter((e) => e.role === 'aliado').map((e) => e.id);
 }
 
-function runMany(config, data, runs, seed) {
+const BATCH = 50; // wars between two progress reports
+
+function* runMany(config, data, runs, seed, progress) {
   const wars = [];
   for (let i = 0; i < runs; i++) {
+    if (i > 0 && i % BATCH === 0) yield progress(i);
     const state = createWar({ ...config, seed: (Math.imul(seed, 100003) + i) >>> 0 }, data);
     let landed = false;
     while (!state.over) {
@@ -62,8 +65,12 @@ function summarise(wars) {
   return { outcomes, ci, share };
 }
 
-export function simulate(config, data, { runs = 1000, seed = 1 } = {}) {
-  const wars = runMany(config, data, runs, seed);
+/** simulate() in batches: yields the fraction done, returns the result. */
+export function* simulateSteps(config, data, { runs = 1000, seed = 1 } = {}) {
+  const allies = allAllies(config, data.treaties);
+  const extra = allies.length ? Math.min(runs, 300) : 0;
+  const total = runs + extra;
+  const wars = yield* runMany(config, data, runs, seed, (i) => i / total);
   const { outcomes, ci, share } = summarise(wars);
 
   const lossSpread = {};
@@ -81,12 +88,12 @@ export function simulate(config, data, { runs = 1000, seed = 1 } = {}) {
     endings.set(cause, entry);
   }
 
-  const allies = allAllies(config, data.treaties);
   let withoutAllies = null;
   if (allies.length) {
+    yield runs / total;
     const excluded = [...(config.choices?.excluded ?? []), ...allies];
-    const alone = runMany({ ...config, choices: { ...config.choices, excluded } }, data,
-      Math.min(runs, 300), seed);
+    const alone = yield* runMany({ ...config, choices: { ...config.choices, excluded } }, data,
+      extra, seed, (i) => (runs + i) / total);
     const summary = summarise(alone);
     withoutAllies = { runs: alone.length, outcomes: summary.outcomes, ci: summary.ci };
   }
@@ -110,4 +117,11 @@ export function simulate(config, data, { runs = 1000, seed = 1 } = {}) {
     allies,
     withoutAllies,
   };
+}
+
+export function simulate(config, data, options) {
+  const steps = simulateSteps(config, data, options);
+  let step = steps.next();
+  while (!step.done) step = steps.next();
+  return step.value;
 }

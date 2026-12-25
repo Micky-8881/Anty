@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { wilson, percentile, simulate } from '../app/js/engine/montecarlo.js';
+import { wilson, percentile, simulate, simulateSteps } from '../app/js/engine/montecarlo.js';
 
 const load = (name) => JSON.parse(readFileSync(new URL(`../app/data/${name}.json`, import.meta.url), 'utf8'));
 const data = { countries: load('countries'), bases: load('bases'), points: load('points'), treaties: load('treaties') };
@@ -66,4 +66,19 @@ test('a thousand runs take less than three seconds', () => {
     const took = performance.now() - started;
     assert.ok(took < 3000, `${config.attacker}>${config.defender}: ${took.toFixed(0)} ms`);
   }
+});
+
+test('it can run in steps that report progress and end in the same result', () => {
+  const options = { runs: 120, seed: 3 };
+  const config = { attacker: 'CHN', defender: 'JPN' };
+  const steps = simulateSteps(config, data, options);
+  const progress = [];
+  let step = steps.next();
+  while (!step.done) {
+    progress.push(step.value);
+    step = steps.next();
+  }
+  assert.ok(progress.length >= 3, `${progress}`);
+  assert.ok(progress.every((p, i) => p > 0 && p <= 1 && (i === 0 || p >= progress[i - 1])));
+  assert.deepEqual(step.value, simulate(config, data, options));
 });

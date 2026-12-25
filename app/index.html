@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Simulador de guerra</title>
+<meta name="claude:search" content="Juego de simulación de una guerra entre dos países con cifras militares reales y su fuente. Eliges tu país y el rival, ves en un globo quién entra por tratado y mandas fuerzas semana a semana, o simulas mil guerras para ver las probabilidades. Es un modelo de juego, no una predicción.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="page">
+  <header class="masthead">
+    <h1>Simulador de guerra</h1>
+    <p>Cifras reales con su fuente y año. Es un modelo de juego, no una predicción.</p>
+  </header>
+
+  <form class="setup panel" id="setup">
+    <div class="pick">
+      <label for="me">Tu país</label>
+      <select id="me"></select>
+    </div>
+    <div class="pick">
+      <label for="rival">Rival</label>
+      <select id="rival"></select>
+    </div>
+    <fieldset>
+      <legend>¿Quién ataca?</legend>
+      <div class="segmented">
+        <label><input type="radio" name="who" id="who-me" value="me"> Tú</label>
+        <label><input type="radio" name="who" id="who-rival" value="rival" checked> El rival</label>
+      </div>
+    </fieldset>
+    <fieldset>
+      <legend>Modo</legend>
+      <div class="segmented">
+        <label><input type="radio" name="mode" id="mode-command" value="command" checked> Comandante</label>
+        <label><input type="radio" name="mode" id="mode-auto" value="auto"> Automático</label>
+      </div>
+    </fieldset>
+    <label class="toggle"><input type="checkbox" id="nuclear" checked> Permitir armas nucleares</label>
+    <p id="setup-error" class="error" role="alert" hidden></p>
+  </form>
+
+  <p id="loading" class="panel">Cargando datos de 197 países…</p>
+  <div id="warnings" class="warnings" aria-live="polite"></div>
+
+  <main class="board" id="board" hidden>
+    <div class="column">
+    <section class="theater panel" aria-label="Mapa del teatro de guerra">
+      <div class="map">
+        <canvas id="globe" role="img" aria-label="Globo con los países de cada bando"></canvas>
+        <div class="map-tip" id="map-tip" hidden></div>
+        <div class="map-buttons">
+          <button type="button" id="zoom-in" aria-label="Acercar">+</button>
+          <button type="button" id="zoom-out" aria-label="Alejar">−</button>
+          <button type="button" id="recentre">Centrar</button>
+        </div>
+      </div>
+      <ul class="map-legend">
+        <li><i class="attacker"></i>Bando atacante</li>
+        <li><i class="defender"></i>Bando defensor</li>
+        <li><i class="support"></i>Solo apoyo</li>
+        <li><i class="base"></i>Bases de EE. UU.</li>
+      </ul>
+    </section>
+
+    <section class="sides" aria-label="Bandos">
+      <article class="side attacker panel" id="side-attacker"></article>
+      <article class="side defender panel" id="side-defender"></article>
+    </section>
+
+    <section class="diplomacy panel" id="allies" aria-label="Diplomacia"></section>
+
+    <section class="chronicle panel">
+      <h2>Bitácora</h2>
+      <ol id="log" class="log" reversed></ol>
+    </section>
+    </div>
+
+    <div class="column">
+    <section class="play panel" aria-label="Partida">
+      <div id="command"></div>
+      <div id="auto" hidden></div>
+    </section>
+    <section class="compare panel" id="compare" aria-label="Cifra por cifra"></section>
+    </div>
+
+    <section class="about panel" id="about" aria-label="Fuentes y supuestos"></section>
+  </main>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/d3@7.9.0/dist/d3.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/topojson-client@3.1.0/dist/topojson-client.min.js"></script>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
