@@ -226,3 +226,12 @@ test('the globe turns when dragged with the mouse, or sideways with a finger', a
     await page.close();
   }
 });
+
+test('before any fighting, nobody is said to hold half the air and sea', async () => {
+  const { page } = await open();
+  assert.match(await text(page, '#meters'), /Dominio del aire\s+sin combates todavía/);
+  assert.doesNotMatch(await text(page, '#meters'), /50 %/);
+  await page.click('#advance');
+  assert.match(await text(page, '#meters'), /Dominio del aire\s+atacante \d+ % · defensor \d+ %/);
+  await page.close();
+});

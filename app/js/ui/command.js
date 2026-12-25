@@ -14,7 +14,12 @@ const POSTURES = [['ofensiva', 'Ofensiva'], ['equilibrada', 'Equilibrada'], ['de
 
 export const startingOrders = (war, side) => ({ ...aiOrders(war, side), sanctions: true });
 
+// `share` is null until there has been a week of fighting.
 function meter(label, share, left, right) {
+  if (share === null) {
+    return `<div class="meter"><div class="meter-label"><span>${label}</span><span>sin combates todavía</span></div>
+      <div class="track"></div></div>`;
+  }
   return `<div class="meter">
     <div class="meter-label"><span>${label}</span><span>${left} ${pct(share)} · ${right} ${pct(1 - share)}</span></div>
     <div class="track" role="img" aria-label="${label}: ${left} ${pct(share)}, ${right} ${pct(1 - share)}">
@@ -101,8 +106,8 @@ export function createCommand(root, { byId, apply, restart }) {
       $('#meters').innerHTML = [
         `<div class="meter"><div class="meter-label"><span>Territorio del defensor ocupado</span><span>${pct(war.control)}</span></div>
           <div class="track" role="img" aria-label="Ocupado ${pct(war.control)}"><span class="attacker" style="width:${100 * war.control}%"></span></div></div>`,
-        meter('Dominio del aire', war.airShare, 'atacante', 'defensor'),
-        meter('Dominio del mar', war.seaShare, 'atacante', 'defensor'),
+        meter('Dominio del aire', war.week ? war.airShare : null, 'atacante', 'defensor'),
+        meter('Dominio del mar', war.week ? war.seaShare : null, 'atacante', 'defensor'),
         `<div class="morale">${['attacker', 'defender'].map((s) => `<div><span>Moral ${s === 'attacker' ? 'del atacante' : 'del defensor'}</span>
           <strong>${Math.round(war.sides[s].morale)}</strong>
           <div class="track"><span class="${s}" style="width:${war.sides[s].morale}%"></span></div></div>`).join('')}</div>`,
