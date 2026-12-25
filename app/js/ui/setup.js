@@ -1,5 +1,8 @@
 // What is chosen before a war starts.
-export const freshChoices = () => ({ ambiguous: {}, excluded: [] });
+import { blocOf } from '../engine/blocs.js';
+
+/** `joined` holds the alliances (blocs.js) and countries that the player added to each side. */
+export const freshChoices = () => ({ ambiguous: {}, excluded: [], joined: { attacker: [], defender: [] } });
 export const newSetup = () => ({ me: 'JPN', rival: 'CHN', who: 'rival', mode: 'command', nuclear: true, seed: 1,
   choices: freshChoices(), scope: 'principal' });
 
@@ -18,7 +21,11 @@ export function checkedSetup(kept, countries) {
   if (!known.has(kept?.me) || !known.has(kept?.rival)) return null;
   const fresh = newSetup();
   const one = (key, values) => (values.includes(kept[key]) ? kept[key] : fresh[key]);
-  const { ambiguous, excluded } = kept.choices ?? {};
+  const { ambiguous, excluded, joined } = kept.choices ?? {};
+  // Each one once, on one side, and neither of the two countries at war.
+  const seen = new Set([kept.me, kept.rival]);
+  const joinedTo = (side) => (Array.isArray(joined?.[side]) ? joined[side] : [])
+    .filter((id) => (known.has(id) || blocOf(id)) && !seen.has(id) && seen.add(id));
   return {
     me: kept.me,
     rival: kept.rival,
@@ -30,6 +37,7 @@ export function checkedSetup(kept, countries) {
       ambiguous: Object.fromEntries(Object.entries(ambiguous ?? {})
         .filter(([id, choice]) => known.has(id) && ['azar', 'si', 'no'].includes(choice))),
       excluded: Array.isArray(excluded) ? excluded.filter((id) => known.has(id)) : [],
+      joined: { attacker: joinedTo('attacker'), defender: joinedTo('defender') },
     },
     scope: one('scope', ['principal', 'coalition']),
   };

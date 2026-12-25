@@ -1,5 +1,8 @@
 // Who joins a war, and why. Defence treaties act only for the country that is
-// attacked. Notes name countries as {ISO3} so the screen can show their names.
+// attacked; the player can join others to either side (blocs.js). Notes name
+// countries as {ISO3} so the screen can show their names.
+import { blocOf, membersOf } from './blocs.js';
+import { SIDES, other } from './roster.js';
 
 // Countries whose attack on the United States falls in the Pacific area.
 const PACIFIC = new Set(['CHN', 'PRK', 'RUS', 'JPN', 'KOR', 'TWN', 'VNM', 'PHL', 'IDN', 'MYS', 'THA', 'KHM',
@@ -9,8 +12,12 @@ const SMALL = 3; // treaties this small also bring the aggressor material suppor
 const inTreaty = (treaty, id) => treaty.protects.includes(id) || treaty.guarantors.includes(id);
 const size = (treaty) => new Set([...treaty.protects, ...treaty.guarantors]).size;
 
+/** Why a country is in the war when the player called it by its name. */
+export const CALLED = 'coalición';
+
 /**
- * config = { attacker, defender, choices: { ambiguous: { ID: 'si' | 'no' } } }
+ * config = { attacker, defender, choices: { ambiguous: { ID: 'si' | 'no' },
+ *   joined: { attacker, defender } } }, lists of alliances (blocs.js) and countries
  * → { attackers, defenders: [{id, role, via}], ambiguous: [{id, via, note}], notes }
  * role: 'principal' | 'aliado' (sends forces) | 'socio' (material support)
  */
@@ -65,6 +72,8 @@ export function coalitions({ attacker, defender, choices = {} }, treaties) {
       notes.push(`{${id}} tiene acuerdos con los dos bandos y se mantiene al margen.`);
     }
   }
+  gather(choices.joined, { attacker: attackers, defender: defenders }, { ambiguous, notes }, treaties);
+
   for (const [id, entry] of [...ambiguous]) {
     if (defenders.get(id)?.role === 'aliado' && defenders.get(id).via !== entry.via) ambiguous.delete(id);
   }
@@ -75,4 +84,42 @@ export function coalitions({ attacker, defender, choices = {} }, treaties) {
     ambiguous: [...ambiguous.values()],
     notes,
   };
+}
+
+// Puts on each side the countries and the alliances that the player joined to it.
+function gather(joined, sides, { ambiguous, notes }, treaties) {
+  if (!joined) return;
+  const called = { attacker: joined.attacker.filter((id) => !blocOf(id)), defender: joined.defender.filter((id) => !blocOf(id)) };
+  const principals = [...sides.attacker.values(), ...sides.defender.values()].filter((e) => e.role === 'principal').map((e) => e.id);
+  const byName = new Set([...principals, ...called.attacker, ...called.defender]);
+  const enter = (side, id, via) => {
+    sides[other(side)].delete(id);
+    ambiguous.delete(id);
+    sides[side].set(id, { id, role: 'aliado', via });
+  };
+  // By its name, a country leaves any other commitment.
+  for (const side of SIDES) {
+    for (const id of called[side]) if (!principals.includes(id)) enter(side, id, CALLED);
+  }
+  const blocs = Object.fromEntries(SIDES.map((side) => [side, joined[side].filter(blocOf)]));
+  const coming = Object.fromEntries(SIDES.map((side) => [side, new Set(blocs[side].flatMap((id) => membersOf(id, treaties)))]));
+  const torn = [];
+  for (const side of SIDES) {
+    for (const bloc of blocs[side]) {
+      for (const id of membersOf(bloc, treaties)) {
+        if (byName.has(id)) continue;
+        // With its alliance it does not fight whom it is bound to defend…
+        const bound = SIDES.find((s) => sides[s].get(id)?.role === 'aliado');
+        if (bound) continue;
+        // …and one with friends on both sides stays out.
+        if (coming[other(side)].has(id)) torn.push(id);
+        else enter(side, id, blocOf(bloc).name);
+      }
+    }
+  }
+  const out = [...new Set(torn)];
+  for (const id of out) for (const side of SIDES) sides[side].delete(id);
+  if (out.length) {
+    notes.push(`${out.map((id) => `{${id}}`).join(', ')}: ${out.length > 1 ? 'están' : 'está'} en dos alianzas de bandos opuestos y no ${out.length > 1 ? 'entran' : 'entra'}.`);
+  }
 }

@@ -9,6 +9,7 @@ import { distanceKm } from '../app/js/engine/geodesy.js';
 import { frontier } from '../app/js/anim/frontier.js';
 import { createLand } from '../app/js/anim/land.js';
 import { buildScene } from '../app/js/anim/scene.js';
+import { theatre } from '../app/js/anim/theatre.js';
 
 const load = (name) => JSON.parse(readFileSync(new URL(`../app/data/${name}.json`, import.meta.url), 'utf8'));
 const data = Object.fromEntries(['countries', 'bases', 'points', 'treaties', 'industry', 'sea', 'airbases', 'world']
@@ -79,4 +80,12 @@ test('once the peace is signed, the armies leave the land that is given back', (
   // A defender that wins gets back what was occupied of its country.
   const free = settling('RUS', 'UKR', { control: 0.05, result: 'defensor' });
   assert.equal(buildScene(negotiate(free, 'defender', { do: 'levantarse' }).state, data).occupied.km, 0);
+});
+
+test('with an ally at the border the front is there, not at the port of the principal', () => {
+  const start = (attacker) => createWar({ attacker: 'USA', defender: 'IRN', seed: 1, choices: { joined: { attacker, defender: [] } } }, data);
+  const turkey = data.land.border('IRN', ['TUR']);
+  const away = (war) => Math.min(...theatre(war, data).front.map((spot) => Math.min(...turkey.map((q) => km(spot, q)))));
+  assert.ok(away(start(['TUR'])) < 150, String(away(start(['TUR']))));
+  assert.ok(away(start([])) > 800, String(away(start([]))));
 });

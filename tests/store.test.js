@@ -10,11 +10,12 @@ import { newSetup, configOf, sideOf, checkedSetup } from '../app/js/ui/setup.js'
 const data = Object.fromEntries(['countries', 'bases', 'points', 'treaties', 'industry', 'sea']
   .map((name) => [name, JSON.parse(readFileSync(new URL(`../app/data/${name}.json`, import.meta.url), 'utf8'))]));
 const setup = { me: 'JPN', rival: 'CHN', who: 'rival', mode: 'command', nuclear: true, seed: 3,
-  choices: { ambiguous: {}, excluded: ['USA'] }, scope: 'principal' };
+  choices: { ambiguous: {}, excluded: ['USA'], joined: { attacker: ['PRK'], defender: ['PHL'] } }, scope: 'principal' };
 const config = { attacker: 'CHN', defender: 'JPN', seed: 3, choices: { ...setup.choices, nuclear: true } };
 const orders = (sea) => ({ land: 1, air: 0.8, sea, posture: 'defensiva', sanctions: sea > 0.5 });
 const moves = [{ do: 'week', orders: orders(0.4) }, { do: 'ayuda', target: 'AUS' }, { do: 'week', orders: orders(1) },
-  { do: 'alto' }, { do: 'mediacion', target: 'CHE' }, { do: 'week', orders: orders(0.2) }];
+  { do: 'alto' }, { do: 'mediacion', target: 'CHE' }, { do: 'alianza', target: 'nato' },
+  { do: 'week', orders: orders(0.2) }];
 
 // A browser's storage that lives in memory.
 function memory(start = {}) {
@@ -30,6 +31,7 @@ test('a war is played again from the decisions alone', () => {
   war = playWeek(war, { defender: orders(1) });
   war = proposeCeasefire(war, 'defender').state;
   war = act(war, 'defender', { kind: 'mediacion', target: 'CHE' }, data).state;
+  war = act(war, 'defender', { kind: 'alianza', target: 'nato' }, data).state;
   war = playWeek(war, { defender: orders(0.2) });
   assert.deepEqual(replay(config, 'defender', moves, data), war);
 });
@@ -98,7 +100,7 @@ test('the countries and options of a game that cannot go on are kept, without an
   assert.equal(checkedSetup({ ...setup, rival: '<b>' }, data.countries), null);
   assert.equal(checkedSetup(undefined, data.countries), null);
   assert.deepEqual(checkedSetup({ me: 'ESP', rival: 'MAR', who: 'x', mode: 9, seed: 'a', scope: 1, choices: { ambiguous: { USA: 'quizá', XXX: 'si', FRA: 'no' }, excluded: 'USA' } }, data.countries),
-    { ...newSetup(), me: 'ESP', rival: 'MAR', choices: { ambiguous: { FRA: 'no' }, excluded: [] } });
+    { ...newSetup(), me: 'ESP', rival: 'MAR', choices: { ambiguous: { FRA: 'no' }, excluded: [], joined: { attacker: [], defender: [] } } });
   assert.deepEqual(checkedSetup({ me: 'ESP', rival: 'MAR', nuclear: false, choices: null }, data.countries),
     { ...newSetup(), me: 'ESP', rival: 'MAR', nuclear: false });
 });

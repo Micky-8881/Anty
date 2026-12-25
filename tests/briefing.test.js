@@ -110,6 +110,15 @@ test('before the first week the report says who attacks, who joins and who helps
   const poland = start('RUS', 'POL');
   assert.ok(poland.length <= 5 && poland.some((l) => /^Entran en la guerra \{USA\}, .* países más por «/.test(l.text)), JSON.stringify(poland));
   assert.deepEqual(start('BOL', 'JPN'), [{ branch: 'start', text: '{BOL} no puede llegar a {JPN}: no hay guerra.' }]);
+  // Those the player joined are told by side.
+  const joined = (choice) => briefing(createWar({ attacker: 'USA', defender: 'IRN', seed: 1, choices: { joined: { attacker: choice, defender: ['BRA'] } } }, data))
+    .filter((l) => l.branch === 'allies').map((l) => l.text);
+  assert.match(joined(['nato'])[0], /^Entran en la guerra \{\w+\}, \{\w+\} y 29 países más por «OTAN», al lado de \{USA\}\.$/);
+  assert.equal(joined(['nato'])[1], '{BRA} se suma a {IRN}.');
+  const way = (choice) => briefing(createWar({ attacker: 'USA', defender: 'IRN', seed: 1, choices: { joined: { attacker: choice, defender: [] } } }, data))[0].text;
+  assert.equal(way(['TUR']), '{USA} ataca a {IRN} por tierra, mar y aire.');
+  assert.equal(way(['GBR']), '{USA} ataca a {IRN} por mar y aire.');
+  assert.ok(joined(['ISR', 'GBR']).includes('{ISR} y {GBR} se suman a {USA}.'), joined(['ISR', 'GBR']).join('\n'));
   // What is negotiated before the first week is told too.
   let state = createWar({ attacker: 'RUS', defender: 'UKR', seed: 1 }, data);
   state = act(state, 'defender', { kind: 'asamblea', target: 'RUS' }, data).state;

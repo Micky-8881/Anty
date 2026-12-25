@@ -1,11 +1,13 @@
-// Diplomacy the player can try during a war: material from a neutral country,
-// a mediator, sanctions by third countries, the United Nations and the red
+// Diplomacy the player can try during a war: a country or a whole alliance that
+// fights at its side, material from a neutral country, a mediator, sanctions by third countries, the United Nations and the red
 // telephone. Every action shows its odds first; the computer only uses the
 // telephone (escalation.js).
 import { R } from './params.js';
 import { makeRng } from './rng.js';
 import { cloneState, join, losses } from './campaign.js';
 import { answers, line, talk } from './escalation.js';
+import { BLOCS, blocOf, membersOf } from './blocs.js';
+import { CALLED } from './diplomacy.js';
 
 const other = (side) => (side === 'attacker' ? 'defender' : 'attacker');
 const odds = (x) => Math.min(0.9, Math.max(0.02, x));
@@ -58,10 +60,36 @@ function willingness(state, side, country, treaties) {
   return { odd, against };
 }
 
+// How likely `country` is to fight for `side`. A defence treaty binds it only if that side was attacked.
+function fightOdds(state, side, country, treaties, bordering) {
+  const enemy = other(side);
+  const accused = state[enemy];
+  const victim = side === 'defender';
+  let odd = R.fightBase;
+  if (['defense', 'ambiguous'].includes(bond(treaties, country.id, state[side]))) odd += victim ? R.askTreaty : R.fightTreaty;
+  const against = bond(treaties, country.id, accused);
+  if (against) odd -= against === 'defense' ? R.askEnemyDefense : R.askEnemyPartner;
+  if (victim) odd += R.fightVictim;
+  if (bordering) odd += R.fightThreatened;
+  if (state.resolution === accused) odd += R.fightResolution;
+  if (state.condemned.includes(accused)) odd += R.fightCondemned;
+  if (state.sides[enemy].members[0].nukes > 0) odd -= R.fightArmed;
+  return Math.min(0.9, Math.max(R.fightLeast, odd));
+}
+
+// Whether it has already said if it fights. A resolution passed later opens the question again.
+function answered(state, side, who) {
+  const when = state.asked[`combate-${who}-${side}`];
+  if (when === undefined) return false;
+  return !(state.resolution === state[other(side)] && when < state.asked[`consejo-${side}`]);
+}
+
 const asked = (state, side, kind) => state.asked[`${kind}-${side}`] === state.week;
 
 /**
- * What `side` can try this week: [{kind, target, probability, used, veto?}].
+ * What `side` can try this week: [{kind, target, probability, used, veto?}]. For
+ * an alliance the target is its id, `probability` that somebody comes, `members`
+ * how many could and `expected` how many would.
  * data = { countries, treaties }.
  */
 export function options(state, side, data) {
@@ -85,6 +113,18 @@ export function options(state, side, data) {
     if (state.hotline.left) list.at(-1).used = true;
     else if (state.hotline.ringing === enemy) list.at(-1).used = false;
   }
+  // Who has already answered for itself does not answer again with its alliance.
+  const near = new Set(byId.get(accused)?.borders ?? []);
+  const fights = new Map(outside.filter((c) => c.milex > 0)
+    .map((c) => [c.id, { odds: fightOdds(state, side, c, data.treaties, near.has(c.id)), used: answered(state, side, c.id) }]));
+  for (const { id } of BLOCS) {
+    const free = membersOf(id, data.treaties).filter((m) => fights.has(m));
+    const open = free.filter((m) => !fights.get(m).used).map((m) => fights.get(m).odds);
+    if (!free.length) continue;
+    list.push({ kind: 'alianza', target: id, members: open.length, expected: open.reduce((sum, p) => sum + p, 0),
+      probability: 1 - open.reduce((none, p) => none * (1 - p), 1), used: !open.length });
+  }
+  for (const [id, { odds: probability, used }] of fights) list.push({ kind: 'coalicion', target: id, probability, used });
   for (const c of outside) {
     if (!(c.milex > 0)) continue;
     const { odd, against } = willingness(state, side, c, data.treaties);
@@ -124,12 +164,34 @@ function draw(state, text) {
 
 const lower = (side, amount) => { side.morale = Math.max(0, side.morale - amount); };
 
+const all = (names) => (names.length > 1 ? `${names.slice(0, -1).join(', ')} y ${names.at(-1)}` : names[0]);
+
+// Calls to fight the countries of an alliance that have not answered yet, or a single one.
+function summon(next, side, { kind, target, probability }, state, data) {
+  const bloc = kind === 'alianza' && blocOf(target);
+  const offers = new Map(options(state, side, data).filter((o) => o.kind === 'coalicion' && !o.used).map((o) => [o.target, o.probability]));
+  const called = (bloc ? membersOf(target, data.treaties) : [target]).filter((id) => offers.has(id));
+  const came = [];
+  for (const id of called) {
+    next.asked[`combate-${id}-${side}`] = next.week;
+    if (draw(next, `combate:${id}:${side}`) >= offers.get(id)) continue;
+    join(next, side, id, data, { via: bloc ? bloc.name : CALLED, fights: true });
+    came.push(`{${id}}`);
+  }
+  const friend = `{${next[side]}}`;
+  next.log.push({ week: next.week, text: bloc
+    ? came.length ? `${bloc.name}: ${came.length > 1 ? 'entran' : 'entra'} en la guerra ${all(came)}.` : `${bloc.name}: nadie más entra en la guerra al lado de ${friend}.`
+    : came.length ? `${came[0]} entra en la guerra al lado de ${friend}.` : `{${target}} no entra en la guerra al lado de ${friend}.` });
+  return { state: next, accepted: came.length > 0, probability };
+}
+
 /** Try one action: { state, accepted, probability }. `state` is not changed. */
 export function act(state, side, { kind, target }, data) {
   const choice = options(state, side, data).find((o) => o.kind === kind && o.target === target);
   if (!choice || choice.used) return { state, accepted: false, probability: choice?.probability ?? 0 };
   const enemy = other(side);
   const next = cloneState(state);
+  if (kind === 'alianza' || kind === 'coalicion') return summon(next, side, choice, state, data);
   next.asked[`${kind}-${side}`] = next.week;
   const accepted = draw(next, `${kind}:${target}:${side}`) < choice.probability;
   const log = (text) => next.log.push({ week: next.week, text });

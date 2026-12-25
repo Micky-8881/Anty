@@ -5,7 +5,7 @@ import { R } from './params.js';
 import { makeRng, lognormal } from './rng.js';
 import { medianSpendPerSoldier } from './forces.js';
 import { access } from './geography.js';
-import { coalitions } from './diplomacy.js';
+import { CALLED, coalitions } from './diplomacy.js';
 import { aiOrders } from './ai.js';
 import { weeklyOutput, blockaded, sanctionWeight } from './industry.js';
 import { SIDES, other, sum, clamp, fighting, makeMember, losses } from './roster.js';
@@ -80,6 +80,8 @@ function stage(state) {
   present(state, { attacker: { air: 1, sea: 1 }, defender: { air: 1, sea: 1 } });
 }
 
+const stock = (member) => R.shellStockWeeks * R.shellsPerPoint * member.ground.initial;
+
 export function createWar({ attacker, defender, choices = {}, seed = 1 }, data) {
   if (attacker === defender) throw new Error('Elige dos países distintos');
   const { byId, median } = indexed(data);
@@ -95,7 +97,7 @@ export function createWar({ attacker, defender, choices = {}, seed = 1 }, data) 
       byChance.push(id);
     }
   }
-  const lineup = coalitions({ attacker, defender, choices: { ambiguous: decided } }, data.treaties);
+  const lineup = coalitions({ attacker, defender, choices: { ambiguous: decided, joined: choices.joined } }, data.treaties);
   const theater = byId[defender];
   // "What if they stay out?": allies the player removes from the war.
   const excluded = new Set((choices.excluded ?? []).filter((id) => id !== attacker && id !== defender));
@@ -109,8 +111,7 @@ export function createWar({ attacker, defender, choices = {}, seed = 1 }, data) 
     const members = entries.map((e) => makeMember(e, byId[e.id], median, access(byId[e.id], theater, world),
       data.industry ? data.industry[e.id] ?? {} : null, data.tech?.[e.id]));
     // A common reserve of shells: so many weeks of the whole army at war.
-    const shells = data.industry ? R.shellStockWeeks * R.shellsPerPoint
-      * sum(members.filter((m) => m.role !== 'socio'), (m) => m.ground.initial) : 0;
+    const shells = data.industry ? sum(members.filter((m) => m.role !== 'socio'), stock) : 0;
     return {
       morale: 100,
       sanctions: false,
@@ -156,7 +157,8 @@ export function createWar({ attacker, defender, choices = {}, seed = 1 }, data) 
   const log = (text) => state.log.push({ week: 0, text });
   for (const side of SIDES) {
     for (const member of state.sides[side].members.slice(1)) {
-      log(member.role === 'aliado' ? `{${member.id}} entra en la guerra por «${member.via}».`
+      log(member.via === CALLED ? `{${member.id}} se suma a la coalición.`
+        : member.role === 'aliado' ? `{${member.id}} entra en la guerra por «${member.via}».`
         : `{${member.id}} apoya con material («${member.via}»).`);
     }
   }
@@ -571,8 +573,7 @@ export function askPartner(state, side, id) {
   const accepted = makeRng(next.seed ^ mix ^ next.week)() < probability;
   if (accepted) {
     const member = next.sides[side].members.find((m) => m.id === id);
-    member.role = 'aliado';
-    member.joinWeek = next.week;
+    enlist(next, side, member);
     next.log.push({ week: next.week, text: `{${id}} acepta entrar en la guerra.` });
   } else {
     next.log.push({ week: next.week, text: `{${id}} no entra en la guerra.` });
@@ -580,14 +581,24 @@ export function askPartner(state, side, id) {
   return { state: next, probability, accepted };
 }
 
-/** A country outside the war joins `side` sending material (see statecraft.js). */
-export function join(state, side, id, data) {
+// From now on it fights, with the shells it had in store.
+function enlist(state, side, member) {
+  member.role = 'aliado';
+  member.joinWeek = state.week;
+  if (!state.ammo) return;
+  state.sides[side].shells += stock(member);
+  state.sides[side].shellsStart += stock(member);
+}
+
+/** A country outside the war joins `side` sending material or, if it `fights`, its forces (see statecraft.js). */
+export function join(state, side, id, data, { via = 'ayuda pedida', fights = false } = {}) {
   const { byId, median } = indexed(data);
   const friends = state.sides[side].members.map((m) => m.id);
   const way = access(byId[id], byId[state.defender],
     { byId, bases: data.bases, points: data.points, sea: data.sea, friends });
-  const member = makeMember({ id, role: 'socio', via: 'ayuda pedida' }, byId[id], median, way,
+  const member = makeMember({ id, role: 'socio', via }, byId[id], median, way,
     data.industry ? data.industry[id] ?? {} : null, data.tech?.[id]);
   member.joinWeek = state.week;
   state.sides[side].members.push(member);
+  if (fights) enlist(state, side, member);
 }

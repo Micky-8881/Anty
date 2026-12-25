@@ -180,9 +180,18 @@ function spendShells(state, orders, engaged) {
 }
 
 // Landing from the sea is hardest at first and eases as the beachhead grows.
+// Those who crossed a border, also that of an ally, do not suffer it.
 function landingPenalty(state, ashore) {
-  const principal = state.sides.attacker.members[0];
+  const { members } = state.sides.attacker;
+  const [principal] = members;
   if (principal.access.land) return 1;
+  let across = 0;
+  for (const m of members) if (m.access.land) across += m.ground.theater;
+  const share = ashore > 0 ? across / ashore : 0;
+  return share + (1 - share) * beachhead(state, principal, ashore);
+}
+
+function beachhead(state, principal, ashore) {
   if (ashore <= 0) {
     principal.ashoreSince = null;
     return R.amphibiousPenalty;

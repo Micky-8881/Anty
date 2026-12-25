@@ -1,8 +1,11 @@
 // What happened in a week of the war and why, and how it ended, in a few lines.
 // Pure: every figure comes from what the war recorded. Countries go as {ISO3}.
 import { losses } from '../engine/campaign.js';
+import { BLOCS } from '../engine/blocs.js';
+import { CALLED } from '../engine/diplomacy.js';
 import { garrison } from '../engine/occupation.js';
 import { R } from '../engine/params.js';
+import { fighting } from '../engine/roster.js';
 import { dead } from '../engine/tally.js';
 import { alert, drafted } from './facts.js';
 import { num, decimal, list, pct } from './format.js';
@@ -131,8 +134,10 @@ function civilians(war, before, now) {
     killed > 1 ? ` El modelo estima unos ${num(killed)} muertos.` : ''}` };
 }
 
-const REFUSED = /rechaza|no entra|no envía|prefiere no|no sanciona|no aprueba| veta /;
+const REFUSED = /rechaza|no entra|nadie más entra|no envía|prefiere no|no sanciona|no aprueba| veta /;
 const STRUCK = / da el primer golpe/;
+// A country or an alliance that starts to fight once the war is under way.
+const ENTERS = /acepta entrar en la guerra|^\{\w+\} entra en la guerra al lado de|: entran? en la guerra /;
 const HAPPENED = /ONU|condena a|acepta|^\{\w+\} impone sanciones/;
 
 // What the log says that the other lines do not, each with its place in the report.
@@ -145,7 +150,7 @@ function events(war, week) {
     ...of(STRUCK).map((text) => ({ rank: -1, branch: 'strike', text })),
     ...of(/teléfono rojo/).map((text) => ({ rank: 0.5, branch: 'hotline', text })),
     ...of(/ bloquea a /).map((text) => ({ rank: 2, branch: 'blockade', text })),
-    ...of(HAPPENED).filter((text) => !REFUSED.test(text)).map((text) => ({ rank: 3, branch: 'diplomacy', text })),
+    ...texts.filter((text) => ENTERS.test(text) || HAPPENED.test(text)).filter((text) => !REFUSED.test(text)).map((text) => ({ rank: 3, branch: 'diplomacy', text })),
     ...(arrived.length ? [{ rank: 8, branch: 'arrival', text: `Llegan al teatro las tropas de ${some(arrived)}.` }] : []),
     ...of(REFUSED).map((text) => ({ rank: 9, branch: 'diplomacy', text })),
     ...(sanctions.length > 1 ? ['Los dos bandos se imponen sanciones.'] : sanctions).map((text) => ({ rank: 9, branch: 'diplomacy', text })),
@@ -158,10 +163,12 @@ function opening(war) {
   if (war.over?.result === 'sin_alcance') return [{ rank: 0, branch: 'start', text: `${a} no puede llegar a ${d}: no hay guerra.` }];
   const { access, counts } = war.sides.attacker.members[0];
   const flies = counts.aircraft > 0 && (access.airHome || access.airNear || counts.carriers > 0);
-  const how = access.land ? ' por tierra' : access.sea ? ` por mar${flies ? ' y aire' : ''}`
+  // An ally with a border opens a way that the attacker does not have.
+  const across = fighting(war.sides.attacker).some((m) => m.access.land && m.ground.initial > 0);
+  const how = access.land ? ' por tierra' : across ? ` por tierra${access.sea ? flies ? ', mar y aire' : ' y mar' : flies ? ' y aire' : ''}` : access.sea ? ` por mar${flies ? ' y aire' : ''}`
     : flies ? ' solo desde el aire' : ', pero no tiene aviones ni paso por tierra o por mar';
   const lines = [{ rank: 0, branch: 'start', text: `${a} ataca a ${d}${how}.` },
-    ...joined(war).slice(0, 2).map(({ text }) => ({ rank: 1, branch: 'allies', text }))];
+    ...joined(war).slice(0, 3).map(({ text }) => ({ rank: 1, branch: 'allies', text }))];
   for (const side of SIDES) {
     const helpers = war.sides[side].members.filter((m) => m.role === 'socio').sort((x, y) => y.milex - x.milex).map((m) => `{${m.id}}`);
     if (!helpers.length) continue;
@@ -251,24 +258,33 @@ const HEADLINES = {
 };
 
 const KINDS = [ // of the log, by how much they changed the war
-  [STRUCK, 5], [/acepta entrar en la guerra/, 5], [/ bloquea a /, 4], [/ocupa el \d+ % del territorio\.$/, 4],
+  [STRUCK, 5], [ENTERS, 5], [/ bloquea a /, 4], [/ocupa el \d+ % del territorio\.$/, 4],
   [/contesta el teléfono rojo:|alerta nuclear sube a «(crisis|al borde)»/, 4], [/domina el aire/, 3], [/acepta mediar|condena a/, 2],
 ];
 const TOLLS = [['troops', 'militares'], ['aircraft', 'aviones'], ['ships', 'buques']];
 
-// The countries that joined by treaty before the first shot, all in one line per treaty.
+// The countries that joined before the first shot, by treaty or because the player
+// called them: all in one line per treaty, alliance or side.
 function joined(war) {
-  const treaties = new Map();
-  for (const { week, text } of war.log) {
-    const [, who, how] = (week === 0 && text.match(/^(\{\w+\}) entra en la guerra por (.*)\.$/)) || [];
-    if (who) treaties.set(how, [...(treaties.get(how) ?? []), who]);
+  const ways = new Map();
+  for (const { id, via, role, joinWeek } of SIDES.flatMap((side) => war.sides[side].members.slice(1))) {
+    if (role !== 'aliado' || joinWeek > 0) continue;
+    const mine = SIDES.find((side) => war.sides[side].members.some((m) => m.id === id));
+    // A treaty says whom it defends; an alliance that the player brought, only its name.
+    const key = via === CALLED || BLOCS.some((bloc) => bloc.name === via) ? `${via}|${mine}` : via;
+    if (!ways.has(key)) ways.set(key, { via, friend: key === via ? null : name(war, mine), who: [] });
+    ways.get(key).who.push(`{${id}}`);
   }
   const might = Object.fromEntries(SIDES.flatMap((side) => war.sides[side].members)
     .map((m) => [`{${m.id}}`, m.ground.initial + 100 * (m.air.initial + m.navy.initial)]));
-  return [...treaties].map(([how, who]) => ({ how, who: who.sort((x, y) => might[y] - might[x]) }))
+  const tell = ({ via, friend, who }) => {
+    if (via === CALLED) return `${some(who)} ${who.length > 1 ? 'se suman' : 'se suma'} a ${friend}.`;
+    const how = `por «${via}»${friend ? `, al lado de ${friend}` : ''}`;
+    return who.length > 1 ? `Entran en la guerra ${some(who)} ${how}.` : `${who[0]} entra en la guerra ${how}.`;
+  };
+  return [...ways.values()].map((way) => ({ ...way, who: way.who.sort((x, y) => might[y] - might[x]) }))
     .sort((x, y) => might[y.who[0]] - might[x.who[0]])
-    .map(({ how, who }, i) => ({ week: 0, weight: i ? 1 : 5,
-      text: who.length > 1 ? `Entran en la guerra ${some(who)} por ${how}.` : `${who[0]} entra en la guerra por ${how}.` }));
+    .map((way, i) => ({ week: 0, weight: i ? 1 : 5, text: tell(way) }));
 }
 
 // The weeks that changed the war, in order.

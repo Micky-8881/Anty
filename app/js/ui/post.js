@@ -72,6 +72,11 @@ export function createPost(root, { byId, data, advance, restart, ordered, call, 
     $('#statecraft').hidden = !playing || !talks;
     $('#auto').hidden = playing;
     $('#allies').hidden = playing && !talks;
+    // Who is with whom comes first until the war starts.
+    const [first, last] = !playing || war.week ? ['#statecraft', '#allies'] : ['#allies', '#statecraft'];
+    if ($(first).compareDocumentPosition($(last)) & Node.DOCUMENT_POSITION_PRECEDING) $(first).after($(last));
+    $(first).classList.remove('later');
+    $(last).classList.add('later');
     $('.post-foot').hidden = !playing;
     $('#advance').textContent = settling() ? 'Ir a la mesa de paz' : war.over ? 'Otra partida' : 'Dar órdenes y avanzar';
     const body = $('#station');
@@ -123,6 +128,10 @@ export function createPost(root, { byId, data, advance, restart, ordered, call, 
         break;
       case 'advance4':
         advance(4);
+        break;
+      case 'alliances':
+        $('#tab-diplomacy').click();
+        $(`#add-${side}`).focus({ preventScroll: true });
         break;
       case 'hotline':
         call();

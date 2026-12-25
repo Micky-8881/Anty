@@ -26,12 +26,13 @@ export function aiOrders(state, side) {
   }
 
   // An invasion by sea needs control of air and sea first, and enough ships.
-  // Once troops are ashore they are not called back.
+  // Once troops are ashore they are not called back. An ally with a border needs neither.
   const principal = own.members[0];
   const front = Math.min(state.frontCap, sum(fighting(state.sides.defender), (m) => m.ground.theater));
   const ashore = principal.ground.theater > 0 || principal.ground.transit.length > 0;
   const superior = air >= R.invasionControl && sea >= R.invasionControl;
-  const canLand = principal.access.land
+  const across = sum(fighting(own).filter((m) => m.access.land), (m) => m.ground.theater);
+  const canLand = principal.access.land || (across > 0 && across >= 0.3 * front)
     || (principal.access.sea && (ashore || superior)
       && principal.lift * R.stalledAfter >= 0.3 * front);
   return {

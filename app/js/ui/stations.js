@@ -6,9 +6,9 @@ import { LEVELS } from '../engine/escalation.js';
 import { garrison } from '../engine/occupation.js';
 import { occupiedNow } from '../engine/peace.js';
 import { R } from '../engine/params.js';
-import { fighting, other } from '../engine/roster.js';
+import { SIDES, fighting, other } from '../engine/roster.js';
 import { aircraftTypes, alert, arrivals, deployed, drafted, hold, hotline, submarines, warships } from './facts.js';
-import { big, chance, decimal, escapeHtml, num, pct, pct1 } from './format.js';
+import { big, chance, decimal, escapeHtml, list, num, pct, pct1 } from './format.js';
 import { UNITS } from './units.js';
 
 const MOST = 6; // allies named one by one
@@ -37,6 +37,17 @@ const slider = (key, label, { orders, war }) => `<fieldset class="orders" ${war.
 
 const inWords = (orders) => `postura ${orders.posture}, ejército al ${pct(orders.land)}, aviación al ${pct(orders.air)} y flota al ${pct(orders.sea)}`;
 
+// Who fights with each side before the first week, and the way to change it.
+function alliances(war, name) {
+  const said = SIDES.map((side) => {
+    const allies = fighting(war.sides[side]).slice(1).sort((x, y) => y.milex - x.milex).map((m) => name(m.id));
+    const some = allies.length > 3 ? [...allies.slice(0, 2), `${allies.length - 2} países más`] : allies;
+    return `<li>Combaten con ${name(war[side])}: <b>${some.length ? list(some) : 'nadie'}</b></li>`;
+  });
+  return `<div class="alliances"><h3>Alianzas</h3><ul>${said.join('')}</ul>
+    <button type="button" id="alliances">Sumar o quitar países</button></div>`;
+}
+
 function general({ war, orders, side, rival, me, foe, name, kept }) {
   const advice = aiOrders(war, side);
   const same = ['land', 'air', 'sea', 'posture'].every((key) => advice[key] === orders[key]);
@@ -46,7 +57,7 @@ function general({ war, orders, side, rival, me, foe, name, kept }) {
   const land = peace?.signed && peace.land > 0
     ? meter(`Territorio que cede ${name(war[other(peace.winner)])}`, pct1(peace.land), peace.land, peace.winner)
     : meter(`Territorio de ${name(war.defender)} ocupado`, pct1(held), held, 'attacker');
-  return `<h3>Cómo ${war.over ? 'terminó' : 'va'} la guerra</h3>
+  return `${war.week || war.over ? '' : alliances(war, name)}<h3>Cómo ${war.over ? 'terminó' : 'va'} la guerra</h3>
     ${land}
     ${morale(me, side)}${morale(foe, rival)}
     ${hint(`Pierde quien se queda sin moral. El atacante también gana si ocupa el ${pct(R.objective)} del territorio.`)}

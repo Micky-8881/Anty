@@ -108,6 +108,13 @@ test('land: what is occupied, who lives there and how many soldiers watch them',
   assert.doesNotMatch(text('land', war('RUS', 'UKR'), 'attacker'), /Vigilan lo ocupado/);
 });
 
+test('before the first week the general station says who fights with each side and leads to the alliances', () => {
+  const said = text('general', war('RUS', 'POL'), 'attacker');
+  assert.match(said, /Alianzas Combaten con Rusia: nadie Combaten con Polonia: Estados Unidos, Alemania y 30 países más Sumar o quitar países/);
+  assert.match(text('general', war('CHN', 'JPN'), 'defender'), /Combaten con China: nadie Combaten con Japón: Estados Unidos Sumar/);
+  assert.doesNotMatch(text('general', war('RUS', 'POL', 1), 'attacker'), /Alianzas/);
+});
+
 test('once the peace is signed the stations tell what is ceded, not what was occupied', () => {
   const over = Object.assign(cloneState(war('RUS', 'UKR', 1)), { control: 0.2, over: { result: 'agresor', cause: 'x', reason: '.' } });
   const settle = (peace) => ({ ...over, peace: { winner: 'attacker', victory: true, held: 0.2, most: 0.2, round: 1, limit: null, ask: null, closed: true, ...peace } });

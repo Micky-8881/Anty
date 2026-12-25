@@ -1,13 +1,18 @@
 // The diplomatic moves of the player: each one shows its odds before it is made.
 import { proposeCeasefire, askPartner } from '../engine/campaign.js';
 import { options } from '../engine/statecraft.js';
-import { escapeHtml, pct, withNames } from './format.js';
+import { blocOf } from '../engine/blocs.js';
+import { escapeHtml, num, pct, withNames } from './format.js';
 
 // kind → title, what it does and the word on its button. {rival} is the enemy.
 const MOVES = [
   { kind: 'alto', title: 'Proponer un alto el fuego', effect: 'Si aceptan, la guerra termina.', verb: 'Proponer' },
   { kind: 'combatir', title: 'Pedir a un socio que combata', effect: 'Entra en la guerra con sus fuerzas. Contesta una sola vez.',
     verb: 'Pedir' },
+  { kind: 'alianza', title: 'Llamar a una alianza a combatir', verb: 'Llamar',
+    effect: 'Cada miembro decide por su cuenta y contesta una sola vez. La lista dice cuántos entrarían.' },
+  { kind: 'coalicion', title: 'Pedir a un país que combata a tu lado', verb: 'Pedir',
+    effect: 'Entra en la guerra con sus fuerzas. Contesta una sola vez, salvo que el Consejo de Seguridad condene después a {rival}.' },
   { kind: 'telefono', title: 'Usar el teléfono rojo', verb: 'Llamar',
     effect: 'Si contestan, Estados Unidos y Rusia hablan: baja el riesgo nuclear y es más fácil un alto el fuego.' },
   { kind: 'ayuda', title: 'Pedir material a un país neutral', effect: 'Envía armas y parte de sus obuses cada semana.',
@@ -21,6 +26,9 @@ const MOVES = [
   { kind: 'asamblea', title: 'Ir a la Asamblea General', verb: 'Pedir condena',
     effect: 'No obliga a nadie, pero baja algo la moral de {rival} y facilita las sanciones.' },
 ];
+
+// How many would come, on average: "≈ 3", "< 1".
+const about = (n) => (n < 1 ? '< 1' : `≈ ${num(n)}`);
 
 /**
  * act(move) makes a move of engine/replay.js, puts the new state on the screen
@@ -56,11 +64,12 @@ export function createStatecraft(root, { byId, data, act, ordered }) {
     }
     for (const option of options(war, side, data)) found[option.kind].push(option);
     // What a yes is worth, by the size of who gives it.
-    const worth = { combatir: 'milex', ayuda: 'milex', sanciones: 'gdp' };
+    const worth = { combatir: 'milex', coalicion: 'milex', ayuda: 'milex', sanciones: 'gdp' };
     for (const [kind, key] of Object.entries(worth)) {
       const value = (offer) => offer.probability * (byId[offer.target][key] ?? 0);
       found[kind].sort((a, b) => a.used - b.used || value(b) - value(a));
     }
+    found.alianza.sort((a, b) => a.used - b.used || b.expected - a.expected);
     found.mediacion.sort((a, b) => b.probability - a.probability || name(a.target).localeCompare(name(b.target), 'es'));
     return found;
   }
@@ -75,8 +84,9 @@ export function createStatecraft(root, { byId, data, act, ordered }) {
     if (!offer) button.textContent = verb;
     else if (kind === 'telefono' && game.war.hotline.left) button.textContent = 'Hablando';
     else if (kind === 'telefono' && offer.probability === 1) button.textContent = 'Contestar';
-    else if (kind === 'combatir' && offer.used) button.textContent = 'Ya contestó';
+    else if (['combatir', 'coalicion', 'alianza'].includes(kind) && offer.used) button.textContent = 'Ya contestó';
     else if (offer.used) button.textContent = 'Hecho';
+    else if (kind === 'alianza') button.textContent = verb;
     else button.textContent = offer.veto ? `${verb} (0 %)` : `${verb} (${pct(offer.probability)})`;
   }
 
@@ -136,11 +146,12 @@ export function createStatecraft(root, { byId, data, act, ordered }) {
         row.querySelector('strong').innerHTML = say(title);
         row.querySelector('small').innerHTML = offer.veto ? `Lo vetaría ${name(offer.veto)}, miembro permanente.` : say(effect);
         const select = row.querySelector('select');
-        select.hidden = !['combatir', 'ayuda', 'mediacion', 'sanciones'].includes(kind);
+        select.hidden = !['combatir', 'alianza', 'coalicion', 'ayuda', 'mediacion', 'sanciones'].includes(kind);
         select.setAttribute('aria-label', `${say(title)}: a quién`);
         if (!select.hidden) {
-          select.replaceChildren(...offers[kind].map(({ target, probability }) => (
-            new Option(`${byId[target].flag} ${byId[target].name} · ${pct(probability)}`, target))));
+          select.replaceChildren(...offers[kind].map(({ target, probability, members, expected, used }) => new Option(kind === 'alianza'
+            ? `${blocOf(target).name} · ${used ? 'ya contestó' : `${about(expected)} de ${members}`}`
+            : `${byId[target].flag} ${byId[target].name} · ${used && kind === 'coalicion' ? 'ya contestó' : pct(probability)}`, target)));
           select.value = offer.target;
         }
         label(kind);

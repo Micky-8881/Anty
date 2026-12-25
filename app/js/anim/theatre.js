@@ -9,14 +9,22 @@ const MOST_UNITS = 40; // per army
 
 export const fighting = (side) => side.members.filter((m) => m.role !== 'socio');
 
+// Who opens the front: the attacker or, if it has no way by land, its strongest ally that does.
+function opener({ sides: { attacker } }) {
+  const [principal] = attacker.members;
+  if (principal.access.land) return principal;
+  const across = fighting(attacker).filter((m) => m.access.land && m.ground.initial > 0);
+  return across.reduce((best, m) => (m.ground.initial > best.ground.initial ? m : best), across[0] ?? principal);
+}
+
 // Where the attackers set out from and the outline of the invaded country, the nearest first.
 function approach(state, data) {
   const byId = new Map(data.countries.map((c) => [c.id, c]));
   const at = (id) => [byId.get(id).lng, byId.get(id).lat];
   const outline = (id) => (data.points?.[id]?.map(([lat, lng]) => [lng, lat])) ?? [at(id)];
-  const { access } = state.sides.attacker.members[0];
-  const from = access.land ? outline(access.via ?? state.attacker)
-    : [access.route ? access.route.path.at(-1) : at(state.attacker)];
+  const { id, access } = opener(state);
+  const from = access.land ? outline(access.via ?? id)
+    : [access.route ? access.route.path.at(-1) : at(id)];
   const reach = outline(state.defender)
     .map((point) => ({ point, km: Math.min(...from.map((q) => dist(point, q))) }))
     .sort((a, b) => a.km - b.km).map(({ point }) => point);
@@ -48,7 +56,7 @@ export function invaded(state, data, landing = null) {
   const { land } = data;
   if ((land?.patches(state.defender).length ?? 0) < 10) return null;
   const { borders } = data.countries.find((c) => c.id === state.defender);
-  const { access } = state.sides.attacker.members[0];
+  const { access } = opener(state);
   const neighbours = [...new Set([...fighting(state.sides.attacker).map((m) => m.id), access.via])]
     .filter((id) => borders.includes(id));
   const border = access.land || access.via ? land.border(state.defender, neighbours) : [];

@@ -333,11 +333,21 @@ progress { accent-color: var(--defender); }
 .move-do select { flex: 1 1 0; min-width: 0; }
 .move-do button { flex: none; }
 .moves .toggle { width: 100%; }
-#allies { margin-top: 20px; padding-top: 14px; border-top: 1px solid var(--edge); }
+#station .later { margin-top: 20px; padding-top: 14px; border-top: 1px solid var(--edge); }
 .bloc { border-left: 4px solid var(--attacker); padding-left: 10px; margin-top: 12px; }
 .bloc.defender { border-left-color: var(--defender); }
 .bloc h4 { margin-top: 0; }
 .pact { margin-top: 8px; font-size: 13px; }
+.pact .drop { min-height: 0; padding: 2px 9px; margin-left: 4px; font-size: 12.5px; }
+.pact summary { cursor: pointer; padding: 6px 0; }
+.called { padding-right: 4px; }
+.bloc .hint { margin-top: 8px; }
+.add { margin-top: 10px; font-size: 13px; }
+.add > div { display: flex; gap: 6px; margin-top: 4px; }
+.add select { flex: 1 1 0; min-width: 0; }
+.alliances { margin-bottom: 16px; padding: 10px 12px 12px; border: 1px solid var(--edge); border-radius: 8px; }
+.alliances ul { list-style: none; margin: 4px 0 10px; padding: 0; font-size: 14px; }
+.alliances button { width: 100%; }
 .chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 5px; }
 .chip { border: 1px solid var(--edge); border-radius: 99px; padding: 2px 10px; font-size: 13px; }
 .chip:has(input) { display: inline-flex; align-items: center; gap: 7px; min-height: 40px; cursor: pointer; }
@@ -491,7 +501,7 @@ thead th.defender { box-shadow: inset 0 -3px 0 var(--defender); }
   #sheet { grid-column: 1 / -1; columns: 2; column-gap: 28px; }
   #sheet > * { break-inside: avoid; }
   #sheet h3, #sheet h4 { break-after: avoid; }
-  #allies { margin-top: 0; padding-top: 0; border-top: 0; }
+  #station .later { margin-top: 0; padding-top: 0; border-top: 0; }
   /* The button that plays the week stays at hand while its panel is on the screen. */
   .post-foot { position: sticky; bottom: 0; z-index: 1; background: var(--panel); border-radius: 0 0 10px 10px; }
   .theater > .ending { position: absolute; left: 24px; right: 24px; top: 250px; max-height: 468px; border-color: var(--edge); }
@@ -545,7 +555,7 @@ thead th.defender { box-shadow: inset 0 -3px 0 var(--defender); }
   .stations { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .post-body { display: block; }
   #sheet { columns: auto; }
-  #allies { margin-top: 20px; padding-top: 14px; border-top: 1px solid var(--edge); }
+  #station .later { margin-top: 20px; padding-top: 14px; border-top: 1px solid var(--edge); }
 
   .below { grid-template-columns: minmax(0, 1fr); }
   .column { display: contents; }

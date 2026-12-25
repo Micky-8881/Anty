@@ -3,6 +3,7 @@
 import { LEVELS } from '../engine/escalation.js';
 import { alert, hold, scores } from './facts.js';
 import { escapeHtml, num, pct } from './format.js';
+import { fighting } from '../engine/roster.js';
 import { standing } from './settlement.js';
 
 const SIDES = ['attacker', 'defender'];
@@ -23,8 +24,14 @@ export function createDuel(root, banner, { byId }) {
     const country = byId[war[which]];
     return `<section class="duel-side ${which}" aria-label="${which === 'attacker' ? 'Atacante' : 'Defensor'}: ${escapeHtml(country.name)}">
       ${flag(country.id)}
-      <div class="duel-name"><strong${country.name.length > LONG ? ' class="long"' : ''}>${escapeHtml(country.name)}</strong><small>${which === 'attacker' ? 'Ataca' : 'Se defiende'}${mine ? ' · tú' : ''}</small></div>
+      <div class="duel-name"><strong${country.name.length > LONG ? ' class="long"' : ''}>${escapeHtml(country.name)}</strong><small>${which === 'attacker' ? 'Ataca' : 'Se defiende'}${mine ? ' · tú' : ''}${allies(which)}</small></div>
       <dl class="counters">${COUNTERS.map(([kind, label]) => `<div class="${kind}"><dt>${label}</dt><dd data-side="${which}" data-kind="${kind}">0</dd></div>`).join('')}</dl></section>`;
+  }
+
+  // How many countries fight next to it.
+  function allies(which) {
+    const n = fighting(war.sides[which]).length - 1;
+    return n ? ` · ${n}\u00a0${n > 1 ? 'aliados' : 'aliado'}` : '';
   }
 
   // The air or the sea, pulled from both ends by the two sides; the figure is that of the player.

@@ -163,6 +163,62 @@ test('an ally can be kept out of the war', async () => {
   await page.close();
 });
 
+test('an alliance can be joined to who attacks, member by member, and taken out again', async () => {
+  const { page, errors } = await open();
+  await page.selectOption('#me', 'USA');
+  await page.selectOption('#rival', 'IRN');
+  await page.check('#who-me');
+  await page.click('#alliances');
+  assert.equal(await page.getAttribute('#tab-diplomacy', 'aria-selected'), 'true');
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'add-attacker');
+  const joined = () => page.evaluate(() => JSON.parse(localStorage.getItem('simulador-de-guerra')).setup.choices.joined);
+  await page.click('[data-add="attacker"]'); // nobody chosen: nothing happens
+  assert.deepEqual(await joined(), { attacker: [], defender: [] });
+  await page.selectOption('#add-attacker', 'nato');
+  await page.click('[data-add="attacker"]');
+  assert.match(await text(page, '#state'), /Ataca · tú · 31\u00a0aliados/);
+  assert.match(await text(page, '#news'), /por «OTAN», al lado de Estados Unidos/);
+  await page.click('.bloc.attacker summary');
+  await page.uncheck('#ally-ESP');
+  assert.match(await text(page, '#state'), /30\u00a0aliados/);
+  assert.equal(await page.isVisible('#ally-ESP'), true, 'it stays unfolded');
+  await page.selectOption('#add-defender', 'RUS');
+  await page.click('[data-add="defender"]');
+  assert.match(await text(page, '#state'), /Se defiende · 1\u00a0aliado/);
+  assert.deepEqual(await joined(), { attacker: ['nato'], defender: ['RUS'] });
+  // On the other side it leaves the first one; and the automatic mode plays it too.
+  await page.selectOption('#add-defender', 'nato');
+  await page.click('[data-add="defender"]');
+  assert.deepEqual(await joined(), { attacker: [], defender: ['RUS', 'nato'] });
+  await page.check('#mode-auto');
+  assert.equal(await page.isVisible('#add-attacker'), true);
+  await page.click('[data-drop="nato"]');
+  await page.click('[data-drop="RUS"]');
+  assert.doesNotMatch(await text(page, '#state'), /aliado/);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('an alliance can be called during the war and each member answers', async () => {
+  const { page, errors } = await open(390, { isMobile: true, hasTouch: true });
+  await page.selectOption('#me', 'USA');
+  await page.selectOption('#rival', 'IRN');
+  await page.click('#options');
+  await page.check('#who-me');
+  await page.click('#tab-diplomacy');
+  await page.selectOption('#target-alianza', 'nato');
+  assert.match(await text(page, '#target-alianza option:checked'), /^OTAN · ≈ 3 de 30$/);
+  assert.match(await text(page, '[data-move="alianza"]'), /La lista dice cuántos entrarían/);
+  await page.click('[data-move="alianza"] button');
+  assert.match(await text(page, '#answer'), /^OTAN: (entran? en la guerra|nadie más entra)/);
+  await page.selectOption('#target-alianza', 'nato');
+  assert.equal(await page.isDisabled('[data-move="alianza"] button'), true);
+  assert.equal(await text(page, '[data-move="alianza"] button'), 'Ya contestó');
+  assert.equal(await sideways(page), 0);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
 test('every figure can show its source and year', async () => {
   const { page } = await open();
   await page.click('#compare .cell[data-side="defender"][data-key="tanks"]');
@@ -209,7 +265,9 @@ test('sanctions in force cannot be unticked, since they stay', async () => {
 test('the diplomacy panel warns that changing it restarts the war', async () => {
   const { page } = await open();
   await page.click('#tab-diplomacy');
-  assert.match(await text(page, '#allies'), /semana 0/);
+  assert.doesNotMatch(await text(page, '#allies'), /semana 0/, 'nothing is lost before it starts');
+  await page.click('#advance');
+  assert.match(await text(page, '#allies'), /vuelve la guerra a la semana 0/);
   await page.close();
 });
 
@@ -615,8 +673,8 @@ const kept = (page) => page.evaluate(() => JSON.parse(localStorage.getItem('simu
 
 test('the command post has eight stations and shows one at a time, also with the arrow keys', async () => {
   const { page } = await open();
-  const heading = { general: 'Cómo va la guerra', air: 'Aviación', sea: 'Flota', subs: 'Submarinos', land: 'Ejército',
-    nuclear: 'Armas nucleares', intel: 'Inteligencia sobre China', diplomacy: 'Diplomacia' };
+  const heading = { general: 'Alianzas', air: 'Aviación', sea: 'Flota', subs: 'Submarinos', land: 'Ejército',
+    nuclear: 'Armas nucleares', intel: 'Inteligencia sobre China', diplomacy: 'Quién está con quién' };
   for (const id of STATIONS) {
     await page.click(`#tab-${id}`);
     assert.equal(await page.getAttribute(`#tab-${id}`, 'aria-selected'), 'true');

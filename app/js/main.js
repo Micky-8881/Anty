@@ -2,6 +2,7 @@
 import { createWar, playWeek } from './engine/campaign.js';
 import { aiOrders } from './engine/ai.js';
 import { play } from './engine/replay.js';
+import { blocOf, membersOf } from './engine/blocs.js';
 import { createLand } from './anim/land.js';
 import { buildScene } from './anim/scene.js';
 import { frontier } from './anim/frontier.js';
@@ -381,9 +382,28 @@ async function main() {
       setup.choices.excluded = [...out];
     } else if (target.dataset.ambiguous) {
       setup.choices.ambiguous[target.dataset.ambiguous] = target.value;
-    }
+    } else return; // who is picked joins with its button
     newWar();
     document.getElementById(target.id)?.focus({ preventScroll: true });
+  });
+  $('#allies').addEventListener('click', ({ target }) => {
+    const { add: side, drop } = target.dataset;
+    if (!side && !drop) return;
+    const chosen = drop ?? $(`#add-${side}`).value;
+    if (!chosen) {
+      $(`#add-${side}`).focus();
+      return;
+    }
+    const { joined, excluded } = setup.choices;
+    // It leaves the other side; and who was kept out comes back with it.
+    const where = side ?? (joined.attacker.includes(drop) ? 'attacker' : 'defender');
+    const without = (list) => list.filter((id) => id !== chosen);
+    const back = blocOf(chosen) ? membersOf(chosen, data.treaties) : [chosen];
+    setup.choices = { ...setup.choices, excluded: excluded.filter((id) => !back.includes(id)),
+      joined: { attacker: without(joined.attacker), defender: without(joined.defender) } };
+    if (side) setup.choices.joined[side].push(chosen);
+    newWar();
+    $(`#add-${where}`).focus({ preventScroll: true });
   });
   $('#compare').addEventListener('click', (event) => {
     const scope = event.target.closest('[data-scope]')?.dataset.scope;
