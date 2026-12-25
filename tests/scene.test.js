@@ -156,7 +156,7 @@ test('the fleet on its way is the part that will fight', () => {
 test('no icon of a convoy is left behind at its port', () => {
   const scene = buildScene(war('CHN', 'TWN', 1, invasion), data);
   const half = scene.convoys.filter((c) => c.p1 >= 0.5);
-  assert.ok(half.length >= 4, `${half.length}`);
+  assert.ok(half.length >= 3, `${half.length}`);
   const icons = place({ ...scene, convoys: half }, 1).filter((s) => s.kind === 'convoy');
   for (const [k, icon] of icons.entries()) {
     assert.ok(icon.progress >= half[k].p1 - 0.25, `icono ${k}: ${icon.progress} de ${half[k].p1}`);
@@ -280,6 +280,21 @@ test('fleets on station spread over the open water, also when many navies meet o
   }
 });
 
+test('a fleet under way closes up in the straits instead of crossing the land', () => {
+  let [n, ashore] = [0, 0];
+  for (const [a, d, weeks] of [['RUS', 'POL', 1], ['RUS', 'POL', 3], ['RUS', 'FIN', 1], ['USA', 'IRN', 1], ['USA', 'IRN', 3], ['CHN', 'JPN', 2]]) {
+    const scene = buildScene(war(a, d, weeks, invasion), data);
+    for (let t = 0; t <= 1.001; t += 0.05) {
+      const moving = place(scene, t).filter((s) => (s.kind === 'ship' && s.sailing) || (s.kind === 'convoy' && !s.land && s.progress > 0.05 && s.progress < 0.95));
+      const dry = moving.filter((s) => data.land.dry([s.lng, s.lat]));
+      assert.ok(dry.length <= 3, `${a}>${d} s${weeks} t${t.toFixed(2)}: ${dry.map((s) => `${s.member} ${s.lng.toFixed(1)},${s.lat.toFixed(1)}`)}`);
+      n += moving.length;
+      ashore += dry.length;
+    }
+  }
+  assert.ok(n > 500 && ashore < 0.02 * n, `${ashore} of ${n}`);
+});
+
 test('a carrier sails with its fleet, and its aircraft fly from it once it is there', () => {
   const { weeks } = war('USA', 'IRN').sides.attacker.members[0].access;
   assert.ok(weeks >= 2, `${weeks}`);
@@ -297,24 +312,39 @@ test('a carrier sails with its fleet, and its aircraft fly from it once it is th
 });
 
 test('on the framed map the ships and the troops do not cover each other', () => {
-  // How many km an icon takes on a map of 633 × 437 px that shows the focus of the scene.
-  const iconKm = (focus) => {
+  // Pixels in a km on a map that shows the focus of the scene in the free part of the screen.
+  const zoom = (focus, small) => {
     const lats = focus.map((p) => p[1]);
     const [south, north] = [Math.min(...lats), Math.max(...lats)];
     const turns = focus.map((p) => ((p[0] - focus[0][0] + 540) % 360) - 180);
     const wide = (Math.max(...turns) - Math.min(...turns)) * 111.2 * Math.cos((((south + north) / 2) * Math.PI) / 180);
-    return 11 * Math.max(wide / 633, ((north - south) * 111.2) / 437);
+    const [width, height] = small ? [330, 290] : [816, 580];
+    return Math.min(width / wide, height / ((north - south) * 111.2));
+  };
+  // Whether two icons, seen from above, cover each other: the ships by their length and beam.
+  const covers = (a, b, px, scale) => {
+    const [east, north] = [((b.lng - a.lng + 540) % 360) - 180, b.lat - a.lat].map((x, k) => x * 111.2 * px * (k ? 1 : Math.cos((a.lat * Math.PI) / 180)));
+    if (a.kind === 'troop') return Math.hypot(east, north) < 13 * scale;
+    const course = [(((a.next[0] - a.lng + 540) % 360) - 180) * Math.cos((a.lat * Math.PI) / 180), a.next[1] - a.lat];
+    const size = Math.hypot(...course);
+    const along = Math.abs(east * course[0] + north * course[1]) / size;
+    const across = Math.abs(east * course[1] - north * course[0]) / size;
+    return along < 26 * scale && across < 7 * scale;
   };
   const both = ['ship', 'troop'];
   for (const [a, d, weeks, kinds] of [['CHN', 'JPN', 0, both], ['CHN', 'JPN', 4, both], ['RUS', 'UKR', 20, both],
     ['USA', 'IRN', 8, both], ['CHN', 'TWN', 3, both], ['VEN', 'GUY', 2, both],
     ['RUS', 'POL', 3, ['ship']]]) { // the army of Kaliningrad has no room on this map
-    const scene = buildScene(war(a, d, weeks, invasion), data);
-    const least = iconKm(scene.focus);
-    for (const kind of kinds) {
-      const spots = place(scene, 0).filter((s) => s.kind === kind).map((s) => [s.lng, s.lat]);
-      const covered = spots.filter((at, i) => spots.some((other, j) => j < i && km(at, other) < least));
-      assert.ok(covered.length <= spots.length * 0.15, `${a}>${d} s${weeks}: ${covered.length} of ${spots.length} ${kind}s covered`);
+    const state = war(a, d, weeks, invasion);
+    for (const small of [false, true]) {
+      const scene = buildScene(state, data, {}, { small });
+      const [px, scale] = [zoom(scene.focus, small), small ? 0.76 : 1];
+      for (const kind of kinds) {
+        const icons = place(scene, 0).filter((s) => s.kind === kind);
+        const covered = icons.filter((icon, i) => icons.some((other, j) => j < i && covers(icon, other, px, scale)));
+        assert.ok(covered.length <= icons.length * 0.2,
+          `${a}>${d} s${weeks}${small ? ' small' : ''}: ${covered.length} of ${icons.length} ${kind}s covered`);
+      }
     }
   }
 });

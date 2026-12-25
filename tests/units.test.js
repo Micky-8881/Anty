@@ -138,6 +138,25 @@ test('the submarines with nuclear missiles are told apart, counted, and only whe
   }
 });
 
+test('the ships of a fleet on station keep one course', () => {
+  for (const [a, d, weeks] of [['CHN', 'JPN', 4], ['USA', 'IRN', 8], ['RUS', 'POL', 4]]) {
+    const scene = buildScene(war(a, d, weeks), data);
+    const icons = place(scene, 0).filter((s) => s.kind === 'ship');
+    const courses = new Map();
+    for (const [i, { lng, lat, next }] of icons.entries()) {
+      const { member, spot } = scene.fleets[i];
+      if (!spot) continue;
+      const turn = Math.atan2(next[1] - lat, (next[0] - lng) * Math.cos((lat * Math.PI) / 180));
+      courses.set(member, [...(courses.get(member) ?? []), turn]);
+    }
+    assert.ok(courses.size > 0);
+    for (const [member, turns] of courses) {
+      const off = turns.map((turn) => Math.abs(Math.atan2(Math.sin(turn - turns[0]), Math.cos(turn - turns[0]))));
+      assert.ok(Math.max(...off) < 0.7, `${a}>${d} ${member}: ${off.map((x) => x.toFixed(1))}`);
+    }
+  }
+});
+
 test('submarines are at sea, away from the ships', () => {
   for (const [a, d, weeks] of [['CHN', 'JPN', 0], ['CHN', 'JPN', 4], ['GBR', 'ARG', 2], ['RUS', 'POL', 2]]) {
     const scene = buildScene(war(a, d, weeks), data);

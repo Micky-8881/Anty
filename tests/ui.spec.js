@@ -1,46 +1,14 @@
 // Browser checks. Run: node --test tests/ui.spec.js
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createServer } from 'node:http';
-import { readFile } from 'node:fs/promises';
-import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
 import { createWar, playWeek } from '../app/js/engine/campaign.js';
 import { startingOrders } from '../app/js/ui/command.js';
+import { start, offline, root } from './browser.js';
 
-const { chromium } = createRequire(import.meta.url)('playwright');
-const root = new URL('../', import.meta.url);
-const CDN = {
-  'https://cdn.jsdelivr.net/npm/d3@7.9.0/dist/d3.min.js': 'node_modules/d3/dist/d3.min.js',
-  'https://cdn.jsdelivr.net/npm/topojson-client@3.1.0/dist/topojson-client.min.js':
-    'node_modules/topojson-client/dist/topojson-client.min.js',
-};
-const TYPES = { html: 'text/html', js: 'text/javascript', css: 'text/css', json: 'application/json' };
-
-let server;
-let browser;
-let base;
-
-test.before(async () => {
-  server = createServer(async (request, response) => {
-    try {
-      const path = new URL(request.url, 'http://x').pathname;
-      const body = await readFile(new URL(`app${path === '/' ? '/index.html' : path}`, root));
-      response.writeHead(200, { 'content-type': TYPES[path.split('.').pop()] ?? 'text/html' });
-      response.end(body);
-    } catch {
-      response.writeHead(404).end();
-    }
-  });
-  await new Promise((done) => server.listen(0, '127.0.0.1', done));
-  base = `http://127.0.0.1:${server.address().port}/`;
-  browser = await chromium.launch();
-});
-
-test.after(async () => {
-  await browser.close();
-  server.close();
-});
+let app;
+test.before(async () => { app = await start(); });
+test.after(() => app.close());
 
 const data = Object.fromEntries(['countries', 'bases', 'points', 'treaties', 'industry', 'sea', 'airbases']
   .map((name) => [name, JSON.parse(readFileSync(new URL(`app/data/${name}.json`, root), 'utf8'))]));
@@ -54,7 +22,7 @@ function saved(attacker, defender, weeks, orders = { attacker: { land: 1, air: 1
 }
 
 async function open(width = 1280, { game, ...options } = {}) {
-  const page = await browser.newPage({ viewport: { width, height: 900 }, ...options });
+  const page = await app.browser.newPage({ viewport: { width, height: 900 }, ...options });
   const errors = [];
   if (game) {
     await page.addInitScript((kept) => {
@@ -63,12 +31,8 @@ async function open(width = 1280, { game, ...options } = {}) {
   }
   page.on('console', (message) => message.type() === 'error' && errors.push(message.text()));
   page.on('pageerror', (error) => errors.push(error.message));
-  await page.route('https://**/*', async (route) => {
-    const local = CDN[route.request().url()];
-    if (local) return route.fulfill({ contentType: 'text/javascript', body: await readFile(new URL(local, root)) });
-    return route.fulfill({ contentType: 'text/css', body: '' }); // fonts
-  });
-  await page.goto(base);
+  await offline(page);
+  await page.goto(app.base);
   await page.waitForSelector('html[data-ready]', { timeout: 15000 });
   return { page, errors };
 }
@@ -300,20 +264,28 @@ test('the legend says what each icon stands for', async () => {
   await page.close();
 });
 
-// Keeps the map as it is now under a name; changed() is the share of its pixels
-// that are clearly different by then (smoothed edges vary a little by themselves).
-const keep = (page, name) => page.evaluate((as) => {
-  const canvas = document.querySelector('#globe');
-  (window.kept ??= {})[as] = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
-}, name);
-const changed = (page, name) => page.evaluate((as) => {
-  const canvas = document.querySelector('#globe');
-  const [now, then] = [canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data, window.kept[as]];
-  if (now.length !== then.length) return 1;
-  let n = 0;
-  for (let i = 0; i < now.length; i += 4) n += [0, 1, 2].some((c) => Math.abs(now[i + c] - then[i + c]) > 32);
-  return n / (now.length / 4);
-}, name);
+// Keeps what stands still on the map under a name, once the map is at rest;
+// changed() is the share of its pixels that are clearly different by then
+// (smoothed edges vary a little by themselves).
+const settled = (page) => page.waitForTimeout(900); // the map travels from one view to another
+const keep = async (page, name) => {
+  await settled(page);
+  await page.evaluate((as) => {
+    const canvas = document.querySelector('#still');
+    (window.kept ??= {})[as] = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+  }, name);
+};
+const changed = async (page, name) => {
+  await settled(page);
+  return page.evaluate((as) => {
+    const canvas = document.querySelector('#still');
+    const [now, then] = [canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data, window.kept[as]];
+    if (now.length !== then.length) return 1;
+    let n = 0;
+    for (let i = 0; i < now.length; i += 4) n += [0, 1, 2, 3].some((c) => Math.abs(now[i + c] - then[i + c]) > 32);
+    return n / (now.length / 4);
+  }, name);
+};
 async function widths(page, ...list) {
   for (const width of list) {
     await page.setViewportSize({ width, height: 900 });
@@ -349,13 +321,13 @@ test('the part of the country painted as occupied is the share the war says', as
     const game = saved('VEN', 'GUY', weeks);
     const { page, errors } = await open(1280, { game });
     await page.click('#view-all');
+    await settled(page);
     const pixels = await page.evaluate(() => {
-      const canvas = document.querySelector('#globe');
-      const color = getComputedStyle(document.documentElement).getPropertyValue('--defender').trim();
-      const [r, g, b] = [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16));
+      // The tint of the defender's land, see-through and blue.
+      const canvas = document.querySelector('#still');
       const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
       let n = 0;
-      for (let i = 0; i < data.length; i += 4) n += data[i] === r && data[i + 1] === g && data[i + 2] === b;
+      for (let i = 0; i < data.length; i += 4) n += data[i + 3] > 56 && data[i + 3] < 66 && data[i + 2] > data[i] + 60;
       return n;
     });
     assert.deepEqual(errors, []);
@@ -379,22 +351,77 @@ test('the legend only has the bases of the United States when it fights', async 
   await page.close();
 });
 
-test('pointing at an icon gives the exact figure', async () => {
-  const { page } = await open();
-  const tip = await page.evaluate(() => {
-    const canvas = document.querySelector('#globe');
-    const tip = document.querySelector('#map-tip');
-    const box = canvas.getBoundingClientRect();
-    for (let y = 4; y < box.height; y += 7) {
-      for (let x = 4; x < box.width; x += 7) {
-        canvas.dispatchEvent(new PointerEvent('pointermove',
-          { clientX: box.left + x, clientY: box.top + y, bubbles: true }));
-        if (!tip.hidden && /cada icono/.test(tip.textContent)) return tip.textContent;
-      }
+// Everything the map says of its icons when the mouse goes over them.
+const tips = (page) => page.evaluate(() => {
+  const [canvas, tip] = ['#globe', '#map-tip'].map((id) => document.querySelector(id));
+  const box = canvas.getBoundingClientRect();
+  const said = new Set();
+  for (let y = 4; y < box.height; y += 7) {
+    for (let x = 4; x < box.width; x += 7) {
+      canvas.dispatchEvent(new PointerEvent('pointermove',
+        { clientX: box.left + x, clientY: box.top + y, pointerType: 'mouse', bubbles: true }));
+      if (!tip.hidden) said.add([...tip.children].map((line) => line.textContent).join(' | '));
     }
-    return null;
-  });
-  assert.match(tip ?? '', /(China|Japón|Estados Unidos).*[\d.]+ .*cada icono = [\d.]+/);
+  }
+  return [...said];
+});
+
+test('pointing at an icon says what it is, the models of the country and the exact figures', async () => {
+  const { page } = await open();
+  const said = await tips(page);
+  const has = (pattern) => assert.ok(said.some((line) => pattern.test(line)), `${pattern} in ${said.join('\n')}`);
+  has(/^China · caza pesado \| Tiene J-\d+\w* \([\d.]+\).* \| En el teatro, [\d.]+ aviones de combate\. Cada icono = \d+\.$/);
+  has(/^(China|Japón|Estados Unidos) · (fragata o corbeta|crucero o destructor) \| Tiene \d+ de este tipo\./);
+  has(/^Japón · tropas en el frente \| [\d.]+ soldados\. Cada icono = [\d.]+\.$/);
+  assert.ok(!said.some((line) => /undefined|NaN|null/.test(line)), said.join('\n'));
+  await page.close();
+});
+
+test('pointing at a headquarters gives its name and place; at a base, who uses it', async () => {
+  const { page } = await open();
+  await page.click('#view-all');
+  await settled(page);
+  const said = await tips(page);
+  assert.ok(said.some((line) => /^Flota del Mar Oriental · China \| Mando naval, en Ningbo\.$/.test(line)), said.join('\n'));
+  await page.click('#view-front');
+  await settled(page);
+  const near = await tips(page);
+  assert.ok(near.some((line) => /^\S.* \| Base aérea en uso por (China|Japón|Estados Unidos)\.$/.test(line)), near.join('\n'));
+  await page.close();
+});
+
+test('the wheel brings the map closer and back, and at its limit goes on to the page', async () => {
+  const { page } = await open();
+  const box = await page.locator('#globe').boundingBox();
+  await page.mouse.move(box.x + box.width / 3, box.y + box.height / 2);
+  await keep(page, 'front');
+  for (let i = 0; i < 4; i++) await page.mouse.wheel(0, -120);
+  assert.ok((await changed(page, 'front')) > 0.03);
+  assert.equal(await page.evaluate(() => window.scrollY), 0, 'the page stays');
+  for (let i = 0; i < 4; i++) await page.mouse.wheel(0, 120);
+  assert.ok((await changed(page, 'front')) < 0.01, `${await changed(page, 'front')}`);
+  for (let i = 0; i < 40; i++) await page.mouse.wheel(0, 200);
+  await settled(page);
+  assert.ok((await page.evaluate(() => window.scrollY)) > 100, 'the whole globe in view, the page scrolls');
+  await page.close();
+});
+
+test('two fingers zoom the map and neither zoom nor scroll the page', async () => {
+  const { page } = await open(390, { hasTouch: true, isMobile: true });
+  const box = await page.locator('#globe').boundingBox();
+  const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+  await keep(page, 'front');
+  const session = await page.context().newCDPSession(page);
+  const send = (type, apart) => session.send('Input.dispatchTouchEvent', { type,
+    touchPoints: type === 'touchEnd' ? [] : [{ x: x - apart, y, id: 0 }, { x: x + apart, y: y + 20, id: 1 }] });
+  await send('touchStart', 30);
+  for (let apart = 36; apart <= 120; apart += 12) {
+    await send('touchMove', apart);
+    await page.waitForTimeout(16);
+  }
+  await send('touchEnd');
+  assert.ok((await changed(page, 'front')) > 0.05);
+  assert.deepEqual(await page.evaluate(() => [window.scrollY, window.visualViewport.scale]), [0, 1]);
   await page.close();
 });
 
@@ -448,14 +475,10 @@ test('with reduced motion the icons stay still and there is no animation loop', 
 });
 
 test('a game saved by an earlier version of the page starts over', async () => {
-  const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  const page = await app.browser.newPage({ viewport: { width: 1280, height: 900 } });
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
-  await page.route('https://**/*', async (route) => {
-    const local = CDN[route.request().url()];
-    if (local) return route.fulfill({ contentType: 'text/javascript', body: await readFile(new URL(local, root)) });
-    return route.fulfill({ contentType: 'text/css', body: '' });
-  });
+  await offline(page);
   await page.addInitScript(() => {
     const saved = {
       setup: { me: 'JPN', rival: 'CHN', who: 'rival', mode: 'command', nuclear: true, seed: 1,
@@ -465,7 +488,7 @@ test('a game saved by an earlier version of the page starts over', async () => {
     };
     window.claude = { hot: { ready: (start) => start(saved), snapshot: () => {} } };
   });
-  await page.goto(base);
+  await page.goto(app.base);
   await page.waitForSelector('html[data-ready]', { timeout: 15000 });
   assert.match(await text(page, '#week'), /Semana 0/);
   assert.deepEqual(errors, []);

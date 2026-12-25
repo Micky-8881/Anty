@@ -4,6 +4,21 @@ import { vector } from './camera.js';
 
 const APART = 0.5; // px between two points of a line worth drawing
 
+/** The circle `degrees` around a place, as a line for ring(). */
+export function circle(place, degrees, steps = 48) {
+  const [lng, lat] = place.map((x) => (x * Math.PI) / 180);
+  const out = vector(place);
+  const east = [-Math.sin(lng), Math.cos(lng), 0];
+  const north = [-Math.sin(lat) * Math.cos(lng), -Math.sin(lat) * Math.sin(lng), Math.cos(lat)];
+  const [sin, cos] = [Math.sin((degrees * Math.PI) / 180), Math.cos((degrees * Math.PI) / 180)];
+  const points = new Float32Array((steps + 1) * 3);
+  for (let i = 0; i <= steps; i++) {
+    const turn = (2 * Math.PI * i) / steps;
+    points.set(out.map((x, k) => cos * x + sin * (Math.cos(turn) * east[k] + Math.sin(turn) * north[k])), i * 3);
+  }
+  return { points, middle: out, reach: (degrees * Math.PI) / 180 };
+}
+
 /** A line of places and the circle around it: { points: [x, y, z, …], middle, reach }. */
 export function pack(line) {
   const points = new Float32Array(line.length * 3);
@@ -69,8 +84,8 @@ export function ring(context, line, camera) {
   return true;
 }
 
-// An open line, broken where it goes behind the globe.
-function stroke(context, line, camera) {
+/** An open line, broken where it goes behind the globe. */
+export function stroke(context, line, camera) {
   if (!shows(line, camera)) return;
   const { points } = line;
   const { right, up, out, scale, x: cx, y: cy } = camera;

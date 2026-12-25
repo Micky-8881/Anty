@@ -1,0 +1,274 @@
+// What stands still on the map while the week goes by: who holds each country,
+// what is occupied, the sea lanes, the air bases, the headquarters and the names.
+import { place } from '../anim/scene.js';
+import { dist } from '../anim/paths.js';
+import { ring, stroke, pack, circle } from './outlines.js';
+import { drawPost, drawRunway, TINTS } from './sprites.js';
+import { placeNames, spread, over, around } from './labels.js';
+import { num } from './format.js';
+
+const KM_PER_DEGREE = 111.2;
+const FILL = { attacker: '224, 64, 47', defender: '47, 143, 232' };
+const EDGE = { attacker: '#ff8a7a', defender: '#8cc8ff' }; // of the countries of each side
+// How strong the colour of a country is, by its part in the war.
+const STRENGTH = { principal: { fill: 0.24, line: 1.4 }, aliado: { fill: 0.16, line: 1 }, socio: { fill: 0, line: 0.8 } };
+const NAMES = 12; // countries with their name on
+const LONG = 18; // letters of a place that is written up to its comma
+const LANE_STEP = 3; // degrees between the points of a sea lane
+export const DISPLAY = '"Barlow Condensed", "Arial Narrow", sans-serif';
+export const BODY = '"IBM Plex Sans", system-ui, sans-serif';
+
+// A name without accents or capitals, to compare it.
+const plainly = (name) => name.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+
+/** Text with a dark edge, to be read over the picture. */
+export function write(c, text, x, y, font, color) {
+  c.font = font;
+  c.textAlign = 'center';
+  c.lineJoin = 'round';
+  c.lineWidth = 3.5;
+  c.strokeStyle = 'rgba(5, 10, 16, 0.82)';
+  c.strokeText(text, x, y);
+  c.fillStyle = color;
+  c.fillText(text, x, y);
+}
+
+// The same line through points no more than a few degrees apart, as the ships sail it.
+function fine(points) {
+  const out = [points[0]];
+  for (let i = 1; i < points.length; i++) {
+    const [a, b] = [points[i - 1], points[i]];
+    const east = ((b[0] - a[0] + 540) % 360) - 180;
+    const steps = Math.max(1, Math.ceil(Math.max(Math.abs(east), Math.abs(b[1] - a[1])) / LANE_STEP));
+    for (let k = 1; k <= steps; k++) out.push([a[0] + (east * k) / steps, a[1] + ((b[1] - a[1]) * k) / steps]);
+  }
+  return out;
+}
+
+export function createStill({ byId, land, outlines, bases }) {
+  const lanes = new WeakMap(); // the points of a sea lane → its line
+  const fronts = new WeakMap(); // what is occupied → its circles
+  const patches = (id) => {
+    const spots = land.patches(id).filter((p) => p.weight >= 0.5).map((p) => p.at);
+    return spots.length ? spots : [[byId[id].lng, byId[id].lat]];
+  };
+
+  // The colour of a side over its country, stronger along the border.
+  function territory(c, camera, { id, role }, side, plain) {
+    const { fill, line } = STRENGTH[role];
+    c.beginPath();
+    if (!outlines.trace(c, id, camera)) return;
+    if (fill) {
+      c.fillStyle = `rgba(${FILL[side]}, ${fill})`;
+      c.fill();
+    }
+    if (fill && !plain) {
+      c.save();
+      c.clip();
+      c.lineWidth = 9;
+      c.strokeStyle = `rgba(${FILL[side]}, 0.45)`;
+      c.stroke();
+      c.restore();
+    }
+    c.lineWidth = line;
+    c.strokeStyle = EDGE[side];
+    if (role === 'socio') c.setLineDash([4, 4]);
+    c.stroke();
+    c.setLineDash([]);
+  }
+
+  // The land within so many km of where the attackers came in, in their colour,
+  // with a bright front line. Along a border, once they hold a strip of it.
+  function occupation(c, camera, id, occupied) {
+    const { km, entry: [first, second] } = occupied;
+    if (!(km > (second ? 0.6 * dist(first, second) : 0))) return;
+    if (!fronts.has(occupied)) {
+      fronts.set(occupied, occupied.entry.map((spot) => circle(spot, occupied.km / KM_PER_DEGREE)));
+    }
+    const circles = fronts.get(occupied);
+    c.save();
+    c.beginPath();
+    if (outlines.trace(c, id, camera)) {
+      c.clip();
+      const cover = () => {
+        c.beginPath();
+        for (const line of circles) ring(c, line, camera);
+      };
+      cover();
+      c.lineWidth = 4;
+      c.strokeStyle = '#ffd3c9';
+      c.stroke();
+      cover();
+      c.globalCompositeOperation = 'destination-out';
+      c.fillStyle = '#000';
+      c.fill();
+      c.globalCompositeOperation = 'source-over';
+      c.fillStyle = `rgba(${FILL.attacker}, 0.5)`;
+      c.fill();
+    }
+    c.restore();
+  }
+
+  // The countries too small for the map get a point.
+  function islet(c, camera, { id, role }, side) {
+    const spot = [byId[id].lng, byId[id].lat];
+    if ((land.shape(id) && byId[id].areaKm2 >= 2000) || role === 'socio' || !camera.visible(spot)) return;
+    c.beginPath();
+    c.arc(...camera.project(spot), role === 'principal' ? 6 : 4, 0, 2 * Math.PI);
+    [, c.fillStyle] = TINTS[side];
+    c.fill();
+    c.lineWidth = 2;
+    c.strokeStyle = '#0a1119';
+    c.stroke();
+  }
+
+  function sailed(c, camera, { side, points }) {
+    if (!lanes.has(points)) lanes.set(points, pack(fine(points)));
+    c.beginPath();
+    stroke(c, lanes.get(points), camera);
+    [c.strokeStyle] = TINTS[side];
+    c.stroke();
+  }
+
+  // Where the name of each country goes: over its land, covering as few of the
+  // `busy` places as it can.
+  function countryNames(c, camera, view, free, busy, shields) {
+    const names = [];
+    const inside = ({ x0, x1, y0, y1 }) => x0 >= free.x0 && x1 <= free.x1 && y0 >= free.y0 && y1 <= free.y1;
+    const members = [...view.attackers.map((m) => ({ ...m, side: 'attacker' })), ...view.defenders.map((m) => ({ ...m, side: 'defender' }))]
+      .filter((m) => m.role !== 'socio').sort((a, b) => (b.role === 'principal') - (a.role === 'principal')).slice(0, NAMES);
+    for (const { id, role, side } of members) {
+      const strong = role === 'principal';
+      const text = strong ? byId[id].name.toLocaleUpperCase('es') : byId[id].name;
+      const font = strong ? `700 26px ${DISPLAY}` : `600 16px ${DISPLAY}`;
+      c.font = font;
+      const half = Math.max(44, c.measureText(text).width / 2 + 4);
+      const box = ([x, y]) => ({ x0: x - half, x1: x + half, y0: y - (strong ? 24 : 16), y1: y + 20 });
+      const seen = [[byId[id].lng, byId[id].lat], ...patches(id)].filter((spot) => camera.visible(spot))
+        .map((spot) => camera.project(spot)).filter((at) => inside(box(at)));
+      if (!seen.length) continue;
+      // The middle of the country or, if that does not show, of the part that does.
+      const middle = camera.visible([byId[id].lng, byId[id].lat]) && inside(box(camera.project([byId[id].lng, byId[id].lat])))
+        ? seen[0] : [0, 1].map((k) => seen.reduce((sum, at) => sum + at[k], 0) / seen.length);
+      const spots = seen.map((at) => ({ at, box: box(at), far: Math.hypot(at[0] - middle[0], at[1] - middle[1]) }))
+        .map((spot) => {
+          const covered = (boxes) => boxes.filter((other) => over(spot.box, other)).length;
+          return { ...spot, covers: covered(busy) + 5 * covered(shields) + 9 * covered(names.map((n) => n.box)) };
+        });
+      const best = spots.reduce((a, b) => (b.covers < a.covers || (b.covers === a.covers && b.far < a.far) ? b : a));
+      names.push({ id, side, strong, text, font, x: best.at[0], y: best.at[1], box: best.box });
+    }
+    return names;
+  }
+
+  return {
+    /**
+     * Draws it all and returns what can be pointed at and the names of the
+     * countries, which go over the icons: { spots, names }. `plain` leaves out
+     * the details while the globe is moving.
+     */
+    paint(c, camera, view, { free, plain = false, small = false }) {
+      const { scene } = view;
+      c.lineJoin = 'round';
+      c.beginPath();
+      outlines.borders(c, camera);
+      c.lineWidth = 0.7;
+      c.strokeStyle = 'rgba(255, 255, 255, 0.3)';
+      c.stroke();
+      const sides = [['defender', view.defenders], ['attacker', view.attackers]];
+      for (const [side, members] of sides) {
+        for (const member of [...members].reverse()) territory(c, camera, member, side, plain);
+      }
+      occupation(c, camera, view.defenderId, scene.occupied);
+      for (const [side, members] of sides) for (const member of members) islet(c, camera, member, side);
+
+      c.save();
+      c.setLineDash([3, 6]);
+      c.lineCap = 'round';
+      c.lineWidth = 1.6;
+      c.globalAlpha = 0.6;
+      for (const lane of scene.routes) sailed(c, camera, lane);
+      c.restore();
+
+      const at = (place) => {
+        if (!camera.visible([place.lng, place.lat])) return null;
+        const [x, y] = camera.project([place.lng, place.lat]);
+        return x > -20 && y > -20 && x < camera.width + 20 && y < camera.height + 20 ? { ...place, x, y } : null;
+      };
+      // The bases of the United States, if it is fighting.
+      if ([...view.attackers, ...view.defenders].some((m) => m.id === 'USA' && m.role !== 'socio')) {
+        c.fillStyle = '#ffffff';
+        c.strokeStyle = '#0a1119';
+        c.lineWidth = 1.5;
+        for (const spot of bases.filter((b) => b.owner === 'USA' && b.troops >= 1000).map(at).filter(Boolean)) {
+          c.beginPath();
+          for (const [dx, dy] of [[0, -4], [4, 0], [0, 4], [-4, 0]]) c.lineTo(spot.x + dx, spot.y + dy);
+          c.closePath();
+          c.stroke();
+          c.fill();
+        }
+      }
+      const strips = scene.bases.map(at).filter(Boolean);
+      for (const strip of strips) drawRunway(c, strip.x, strip.y, strip.side, small ? 0.85 : 1);
+      const r = small ? 11 : 13;
+      const posts = spread(scene.posts.map(at).filter(Boolean).sort((a, b) => b.main - a.main), 2 * r + 2);
+      for (const post of posts) {
+        if (Math.hypot(post.px - post.x, post.py - post.y) > 2) {
+          // Moved to leave room: a line to where it is.
+          c.beginPath();
+          c.moveTo(post.x, post.y);
+          c.lineTo(post.px, post.py);
+          c.lineWidth = 1.2;
+          [c.strokeStyle] = TINTS[post.side];
+          c.stroke();
+        }
+      }
+      for (const post of posts) drawPost(c, post.branch, post.px, post.py, post.side, r);
+      const spots = [...strips.map((s) => ({ x: s.x, y: s.y, icon: { ...s, kind: 'base' } })),
+        ...posts.map((p) => ({ x: p.px, y: p.py, icon: { ...p, kind: 'post' } }))];
+      const shields = posts.map((p) => around(p.px, p.py, r));
+      const icons = place(scene, 0, true).map(at).filter(Boolean).map(({ x, y }) => around(x, y, 10));
+      const names = countryNames(c, camera, view, free, [...strips.map((s) => around(s.x, s.y, 6)), ...icons], shields);
+      if (plain) return { spots, names };
+
+      // The names of the headquarters and, where there is room left, of the bases.
+      const taken = [...names.map((n) => n.box), ...shields, ...strips.map((s) => around(s.x, s.y, 5))];
+      const [bold, thin] = [`600 15px ${DISPLAY}`, `500 12px ${BODY}`];
+      const measured = (text, font) => {
+        c.font = font;
+        return c.measureText(text).width / 2 + 3;
+      };
+      const room = { width: free.x1, height: free.y1, x0: free.x0, y0: free.y0 };
+      // One name for each place, with the first of its headquarters under it.
+      const seats = placeNames(posts.filter((p, i) => p.main && posts.findIndex((other) => other.place === p.place) === i).map((p) => {
+        const title = p.place.length > LONG ? p.place.split(',')[0] : p.place;
+        const below = p.capital ? 'Puesto de mando' : p.name;
+        // On a phone there is only room for the place.
+        return { title, below: small ? null : below, x: p.px, y: p.py, lines: small ? 1 : 2, clear: r + 2,
+          half: Math.max(measured(title, bold), small ? 0 : measured(below, thin)) };
+      }), taken, room);
+      for (const { title, below, x, y } of seats) {
+        write(c, title, x, y, bold, '#ffffff');
+        if (below) write(c, below, x, y + 13, thin, '#c9d6e2');
+      }
+      const called = strips.filter((s) => !seats.some((seat) => plainly(seat.title).startsWith(plainly(s.name))))
+        .map((s) => ({ name: s.name, x: s.x, y: s.y, half: measured(s.name, thin) }));
+      for (const { name, x, y } of placeNames(called, [...taken, ...seats.map((s) => s.box)], room)) {
+        write(c, name, x, y, thin, '#dbe5ee');
+      }
+      return { spots, names };
+    },
+
+    /** The names of the countries, and under them what each one has lost. */
+    paintNames(c, names, tolls) {
+      for (const { id, side, strong, text, font, x, y } of names) {
+        write(c, text, x, y, font, strong ? { attacker: '#ffd6ce', defender: '#d6ecff' }[side] : '#ffffff');
+        const toll = tolls.find((t) => t.id === id);
+        const [lost, what] = toll?.soldiers >= 1 ? [toll.soldiers, 'soldados']
+          : toll?.aircraft >= 1 ? [toll.aircraft, 'aviones'] : toll?.ships >= 1 ? [toll.ships, 'buques'] : [0];
+        if (lost) write(c, `−${num(lost)} ${what}`, x, y + 15, `600 13px ${BODY}`, '#ffe2a8');
+      }
+    },
+    patches,
+  };
+}

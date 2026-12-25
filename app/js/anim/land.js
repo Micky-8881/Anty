@@ -167,8 +167,11 @@ export function createLand({ countries, world }, topojson) {
   });
   // Every piece of land with the box around it, to discard most of them at once.
   const pieces = () => remember('pieces', () => topojson.feature(world, world.objects.countries).features
-    .flatMap(({ geometry: g }) => (g.type === 'Polygon' ? [g.coordinates] : g.coordinates))
-    .map((rings) => {
+    .flatMap((feature) => {
+      const { type, coordinates } = feature.geometry;
+      return (type === 'Polygon' ? [coordinates] : coordinates).map((rings) => ({ rings, id: idOf(feature) }));
+    })
+    .map(({ rings, id }) => {
       const box = [Infinity, Infinity, -Infinity, -Infinity];
       const middle = [0, 0, 0];
       for (const [x, y] of rings.flat()) {
@@ -181,11 +184,13 @@ export function createLand({ countries, world }, topojson) {
         middle[2] += Math.sin(y * RAD);
       }
       const jumps = rings.some((ring) => ring.some(([x], i) => i && Math.abs(x - ring[i - 1][0]) > 180));
-      if (!jumps) return { rings, box, flat: null };
+      if (!jumps) return { id, rings, box, flat: null };
       // Across the 180° meridian (or round the pole) longitudes jump: lay it flat first.
       const flat = flatten([Math.atan2(middle[1], middle[0]) / RAD, Math.atan2(middle[2], Math.hypot(middle[0], middle[1])) / RAD]);
-      return { rings: rings.map((ring) => ring.map(flat.to)), flat, box: [-180, box[1] > -60 ? box[1] : -90, 180, box[3]] };
+      return { id, rings: rings.map((ring) => ring.map(flat.to)), flat, box: [-180, box[1] > -60 ? box[1] : -90, 180, box[3]] };
     }));
+  const pieceAt = ([x, y]) => pieces().find(({ rings, box, flat }) => x >= box[0] && x <= box[2] && y >= box[1] && y <= box[3]
+    && within(rings, flat ? flat.to([x, y]) : [x, y]));
   return {
     /** The country a shape of the map belongs to, or null. */
     idOf,
@@ -196,8 +201,9 @@ export function createLand({ countries, world }, topojson) {
     /** Whether a point [lng, lat] is on the land of a country. */
     holds: (id, at) => within(plane(id).rings, plane(id).flat.to(at)),
     /** Whether a point is on land, of whatever country. */
-    dry: ([x, y]) => pieces().some(({ rings, box, flat }) => x >= box[0] && x <= box[2] && y >= box[1] && y <= box[3]
-      && within(rings, flat ? flat.to([x, y]) : [x, y])),
+    dry: (at) => Boolean(pieceAt(at)),
+    /** The country whose land a point is on, or null. */
+    owner: (at) => pieceAt(at)?.id ?? null,
     /** share → how many km from the nearest of the `entry` points that share of a country's land lies. */
     reach(id, entry) {
       const from = entry.map(vector);

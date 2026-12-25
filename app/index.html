@@ -51,7 +51,9 @@
     <div class="column">
     <section class="theater panel" aria-label="Mapa del teatro de guerra">
       <div class="map">
-        <canvas id="globe" role="img" aria-label="Globo con los países de cada bando"></canvas>
+        <canvas id="ground" aria-hidden="true"></canvas>
+        <canvas id="still" aria-hidden="true"></canvas>
+        <canvas id="globe" role="img" tabindex="0" aria-label="Globo con los países de cada bando"></canvas>
         <div class="map-tip" id="map-tip" hidden></div>
         <div class="map-buttons">
           <button type="button" id="zoom-in" aria-label="Acercar">+</button>

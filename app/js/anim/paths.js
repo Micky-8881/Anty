@@ -20,6 +20,14 @@ export function shifted([lng, lat], east, north) {
   return [wrap(lng + east / width), clamp(lat + north / KM_PER_DEGREE, -89, 89)];
 }
 
+/** The way from a to b, [east, north] of length 1; from a place to itself, east. */
+export function heading(a, b) {
+  const east = wrap(b[0] - a[0]) * Math.max(0.2, Math.cos(a[1] * RAD));
+  const north = b[1] - a[1];
+  const size = Math.hypot(east, north);
+  return size > 1e-9 ? [east / size, north / size] : [1, 0];
+}
+
 /** Width and height, in km, of the box that holds some points. */
 export function extent(points) {
   const turns = points.map((p) => wrap(p[0] - points[0][0]));

@@ -4,7 +4,7 @@ import { createLand } from './anim/land.js';
 import { buildScene } from './anim/scene.js';
 import { createGlobe } from './ui/globe.js';
 import { createPlayer } from './ui/player.js';
-import { iconSvg } from './ui/sprites.js';
+import { iconUrl } from './ui/sprites.js';
 import { renderSide, renderCompare, renderDiplomacy, renderWarnings } from './ui/cards.js';
 import { createCommand, startingOrders } from './ui/command.js';
 import { createAuto } from './ui/auto.js';
@@ -15,18 +15,19 @@ import { renderAbout } from './ui/about.js';
 import { RESULT_NAMES, escapeHtml, num, withIndustry, withNames } from './ui/format.js';
 
 const FILES = ['countries', 'bases', 'points', 'treaties', 'context', 'sources', 'world',
-  'industry', 'sea', 'airbases'];
-// What the icons of the map stand for: kind, unit of the scene, one, many.
-const ICONS = [['air', 'aircraft', 'avión', 'aviones'], ['ship', 'ships', 'buque', 'buques'],
-  ['troop', 'soldiers', 'soldado en el frente', 'soldados en el frente'],
-  ['convoy', 'soldiers', 'soldado en camino por mar', 'soldados en camino por mar'],
+  'industry', 'sea', 'airbases', 'air', 'posts'];
+// What the icons of the map stand for: silhouette, unit of the scene, one, many.
+const ICONS = [['light', 'aircraft', 'avión', 'aviones'], ['destroyer', 'ships', 'buque', 'buques'],
+  ['tank', 'soldiers', 'soldado en el frente', 'soldados en el frente'],
+  ['cargo', 'soldiers', 'soldado en camino por mar', 'soldados en camino por mar'],
   ['truck', 'soldiers', 'soldado en camino por tierra', 'soldados en camino por tierra']];
 const $ = (selector) => document.querySelector(selector);
 
 async function load() {
-  const entries = await Promise.all(FILES.map(async (name) => {
-    const response = await fetch(`data/${name}.json`);
-    if (!response.ok) throw new Error(`No se pudo leer data/${name}.json`);
+  const files = [...FILES.map((name) => [name, `data/${name}.json`]), ['ground', 'ground/index.json']];
+  const entries = await Promise.all(files.map(async ([name, path]) => {
+    const response = await fetch(path);
+    if (!response.ok) throw new Error(`No se pudo leer ${path}`);
     return [name, await response.json()];
   }));
   return Object.fromEntries(entries);
@@ -55,7 +56,7 @@ async function main() {
     select.append(...sorted.map((c) => new Option(`${c.flag} ${c.name}`, c.id)));
   }
 
-  const globe = createGlobe($('#globe'), $('#map-tip'), data);
+  const globe = createGlobe({ ground: $('#ground'), still: $('#still'), icons: $('#globe'), tip: $('#map-tip') }, data);
   const player = createPlayer($('#play'), {
     week() {
       if (setup.mode === 'command') {
@@ -143,7 +144,9 @@ async function main() {
 
   function renderMap({ recentre }) {
     const seen = shown();
-    const scene = buildScene(seen, data, setup.mode === 'command' ? { [mySide()]: orders } : {});
+    const mine = setup.mode === 'command';
+    const scene = buildScene(seen, data, mine ? { [mySide()]: orders } : {},
+      { viewer: mine ? mySide() : null, small: $('#globe').clientWidth < 700 });
     globe.show({
       attackerId: seen.attacker,
       defenderId: seen.defender,
@@ -164,11 +167,11 @@ async function main() {
       playable: !over || (auto && seen.week > 0),
       label: over && auto ? 'Ver otra guerra' : 'Reproducir',
     });
-    const present = { air: scene.air, ship: scene.fleets, troop: scene.troops,
-      convoy: scene.convoys.filter((c) => !c.land), truck: scene.convoys.filter((c) => c.land) };
+    const present = { light: scene.air, destroyer: scene.fleets, tank: scene.troops,
+      cargo: scene.convoys.filter((c) => !c.land), truck: scene.convoys.filter((c) => c.land) };
     $('#map-units').innerHTML = ICONS.filter(([kind]) => present[kind].length).map(([kind, unit, one, many]) => {
       const n = scene.unit[unit];
-      return `<li>${iconSvg(kind)}= ${num(n)} ${n === 1 ? one : many}</li>`;
+      return `<li><img src="${iconUrl(kind)}" width="30" height="24" alt="">= ${num(n)} ${n === 1 ? one : many}</li>`;
     }).join('');
   }
 

@@ -14,9 +14,9 @@ function lastWeek(state, key) {
 const nearest = (list, at) => list.reduce((best, x) => (!best || dist(x.at, at) < dist(best.at, at) ? x : best), null);
 
 /**
- * [{ side, member, kind, at, from, start, sub }] for a scene that already has
- * its icons: who lost, 'ground' | 'air' | 'sea', where, where the shot came
- * from (or null) and at what moment of the week. Of the ships lost, the enemy's
+ * [{ side, member, kind, lost, at, from, start, sub }] for a scene that already
+ * has its icons: who lost, 'ground' | 'air' | 'sea', how much in the week, where,
+ * where the shot came from (or null) and at what moment. Of the ships lost, the enemy's
  * submarines take the part they are of its vessels; `sub` is the one that
  * closes in to do it.
  */
@@ -35,7 +35,7 @@ export function hitsOf(state, scene, teams, stations, gap, dry = () => false) {
         // The hardest hit first; each one where it has something.
         const member = hurt[i % Math.min(hurt.length, n)].id;
         const spot = spots(member, i);
-        if (spot) hits.push({ side, member, kind, from: null, start: fract(0.15 + i * GOLDEN), ...spot });
+        if (spot) hits.push({ side, member, kind, lost: lost(member), from: null, start: fract(0.15 + i * GOLDEN), ...spot });
       }
     };
     const raids = scene.air.filter((f) => f.side === enemy && !f.lag);
