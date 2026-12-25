@@ -1,17 +1,12 @@
 // Who can reach whom: land and sea routes, travel time and forces already nearby.
 import { PARAMS } from './params.js';
+import { distanceKm } from './geodesy.js';
+import { seaRoute } from './sea.js';
+
+export { distanceKm };
 
 const v = (name) => PARAMS[name].value;
-const RAD = Math.PI / 180;
 const cache = new WeakMap(); // outline pair → distance, per data set
-
-export function distanceKm(a, b) {
-  const dLat = (b.lat - a.lat) * RAD;
-  const dLng = (b.lng - a.lng) * RAD;
-  const h = Math.sin(dLat / 2) ** 2
-    + Math.cos(a.lat * RAD) * Math.cos(b.lat * RAD) * Math.sin(dLng / 2) ** 2;
-  return 2 * 6371 * Math.asin(Math.sqrt(h));
-}
 
 // Outline of a place; a country the map does not draw is its centre point.
 function outline(id, data, fallback) {
@@ -59,8 +54,9 @@ function landSteps(from, to, byId, friends) {
 
 /**
  * How `country` gets to the war in `theater` (both country records).
- * data = { byId, bases, points, friends } — friends are the ids whose territory
- * may be crossed or whose ports may be used.
+ * data = { byId, bases, points, friends, sea } — friends are the ids whose
+ * territory may be crossed or whose ports may be used; with `sea` (the network
+ * of shipping lanes) the voyage is measured along it, else in a straight line.
  */
 export function access(country, theater, data) {
   const friends = new Set(data.friends ?? []);
@@ -71,11 +67,12 @@ export function access(country, theater, data) {
     : theater;
   const sea = !country.landlocked && Boolean(port);
 
+  const route = sea && data.sea ? seaRoute(data.sea, [country.id], port.id) : null;
+  const km = route?.km ?? Math.round(distanceKm(country, port ?? theater));
   let weeks = 0;
   if (land) weeks = steps;
   else if (sea) {
-    weeks = Math.max(1, Math.ceil(distanceKm(country, port) / v('seaKmPerWeek')))
-      + (port === theater ? 0 : 1);
+    weeks = Math.max(1, Math.ceil(km / v('seaKmPerWeek'))) + (port === theater ? 0 : 1);
   }
 
   const bases = (data.bases ?? []).filter((base) => base.owner === country.id);
@@ -85,5 +82,5 @@ export function access(country, theater, data) {
   const basedGround = inTheater.reduce((sum, base) => sum + base.army + base.marines, 0);
   const airHome = gapKm(country.id, theater.id, data) <= v('airRangeKm');
   const airNear = airHome || bases.some((base) => base.air > 0 && within(base, v('airRangeKm')));
-  return { land, sea, weeks, basedTroops, basedGround, airHome, airNear };
+  return { land, sea, weeks, km, route, port: port?.id ?? null, basedTroops, basedGround, airHome, airNear };
 }
