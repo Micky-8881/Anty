@@ -1,9 +1,11 @@
-"""Count combat aircraft and attack helicopters on Wikipedia air force pages."""
+"""Read the aircraft of Wikipedia air force pages: how many fight, and of what type."""
+import json
 import os
 import re
 
 from bs4 import BeautifulSoup
 
+from airtypes import COMBAT, SUPPORT, combat_type, support_type
 from wikitable import expand_table, parse_number
 
 COMBAT_ROLE = re.compile(r"fighter|multi-?role|strike|attack|bomber|interceptor|close air support"
@@ -11,7 +13,7 @@ COMBAT_ROLE = re.compile(r"fighter|multi-?role|strike|attack|bomber|interceptor|
 COMBAT_SECTION = re.compile(r"combat|fighter|bomber|attack|strike|multirole", re.I)
 NOT_COMBAT = re.compile(r"train|transport|tanker|refuel|awacs|aew|early warning|reconnaissance"
                         r"|surveillance|patrol|uav|ucav|unmanned|drone|liaison|vip|utility|rescue"
-                        r"|research|test|demonstrat|missile|satellite", re.I)
+                        r"|research|test|demonstrat|missile|satellite|water bomber|fire ?fight", re.I)
 HELICOPTER = re.compile(r"helicopter|rotorcraft|rotary", re.I)
 # Dedicated attack helicopters by name. Only checked on helicopter rows, because
 # "Cobra", "Viper" and "Tiger" also name aeroplanes.
@@ -44,24 +46,25 @@ def quantity_in(text):
     return parse_number(plain)
 
 
-def count_table(table, seen=None):
-    """(combat aircraft, attack helicopters) listed in one table.
+def fleets(table, seen):
+    """The fleets of one table: (what it is, name, role, section, quantity).
 
-    `seen` collects (name, quantity) pairs so that a fleet listed by two
+    What it is: "combat" aircraft, "attack" helicopter, "helicopter" or "other".
+    `seen` collects the fleets already counted, so that one listed by two
     services of the same page is counted once.
     """
-    before = set(seen or ())
+    before = set(seen)
     grid = expand_table(table, with_ids=True)
     if len(grid) < 2:
-        return 0, 0
+        return
     header = [text for text, _ in grid[0]]
     quantity = _column(header, "in service", "inventory", "quantity")
     if quantity is None:
-        return 0, 0
+        return
     role_column = _column(header, "role", "type", "class")
+    notes_column = _column(header, "notes")
     kind_columns = [i for i, title in enumerate(header)
                     if any(word in title.lower() for word in ("propulsion", "class", "type", "role"))]
-    combat = helicopters = 0
     section = ""
     counted = set()
     for row in grid[1:]:
@@ -80,63 +83,122 @@ def count_table(table, seen=None):
         name = " ".join(texts[:2] + texts[3:4])
         if any("total" in t.lower() for t in texts[:2]) or SKIP_HEADING.search(section):
             continue
-        if (any(t.strip().lower() == "unmanned" for t in texts)
-                or re.search(r"uav|ucav|unmanned|drone", section, re.I)):
-            continue
         fleet = (" ".join(texts[:1] + texts[3:4]), number)
         if fleet in before:
             continue
+        # The model is named in the cells before the quantity; the notes only talk about it.
+        model = " ".join(texts[i] for i in range(min(quantity, len(texts))) if i != role_column)
         kinds = [section] + [texts[i] for i in kind_columns if i < len(texts)]
-        if any(HELICOPTER.search(value) for value in kinds):
-            other_use = re.search(r"transport|utility|train", role, re.I) and "attack" not in role.lower()
-            if ATTACK_MODEL.search(name) and not other_use:
-                helicopters += number
-                counted.add(cell_id)
-                if seen is not None:
-                    seen.add(fleet)
-            continue
-        in_combat_section = bool(COMBAT_SECTION.search(section) and not NOT_COMBAT.search(section))
+        unmanned = (any(t.strip().lower() == "unmanned" for t in texts)
+                    or re.search(r"uav|ucav|unmanned|drone", section, re.I))
         # "Conversion trainer" in a combat section is a two-seat combat aircraft.
+        in_combat_section = bool(COMBAT_SECTION.search(section) and not NOT_COMBAT.search(section))
         excluded = NOT_COMBAT.search(role) and not (in_combat_section and "conversion" in role.lower())
-        if excluded or (NOT_COMBAT.search(section) and not COMBAT_SECTION.search(section)):
-            continue
-        if in_combat_section or COMBAT_ROLE.search(role):
-            combat += number
+        what = "other"
+        if unmanned:
+            pass
+        elif any(HELICOPTER.search(value) for value in kinds):
+            other_use = re.search(r"transport|utility|train", role, re.I) and "attack" not in role.lower()
+            what = "attack" if ATTACK_MODEL.search(name) and not other_use else "helicopter"
+        elif excluded or (NOT_COMBAT.search(section) and not COMBAT_SECTION.search(section)):
+            pass
+        elif in_combat_section or COMBAT_ROLE.search(role):
+            what = "combat"
+        if what in ("combat", "attack"):
             counted.add(cell_id)
-            if seen is not None:
-                seen.add(fleet)
-    return combat, helicopters
+            seen.add(fleet)
+        elif what == "other":
+            notes = texts[notes_column] if notes_column is not None and notes_column < len(texts) else ""
+            if re.match(r"(?:on )?order", notes, re.I) or ("other", *fleet) in seen:
+                continue
+            seen.add(("other", *fleet))
+        yield what, model, role, section, number
 
 
-def count_aircraft(html):
-    """Totals over every table of a page."""
+def inventory(html):
+    """Every fleet in service of a page."""
     soup = BeautifulSoup(html, "lxml")
-    combat = helicopters = 0
     seen = set()
     for table in soup.select("table.wikitable"):
         headings = [table.find_previous("h2"), table.find_previous(["h2", "h3", "h4", "h5"])]
         if any(h and SKIP_HEADING.search(h.get_text(" ", strip=True)) for h in headings):
             continue
-        c, h = count_table(table, seen)
-        combat += c
-        helicopters += h
-    return combat, helicopters
+        yield from fleets(table, seen)
+
+
+def count_aircraft(html):
+    """(combat aircraft, attack helicopters) over every table of a page."""
+    totals = {"combat": 0, "attack": 0}
+    for what, _, _, _, number in inventory(html):
+        if what in totals:
+            totals[what] += number
+    return totals["combat"], totals["attack"]
+
+
+def air_types(html):
+    """How many aircraft of each type, and the models behind each figure.
+
+    A combat aircraft whose model is not in the table is an error: every type of
+    the pages in use is classified by hand.
+    """
+    models = {}
+    for what, model, role, section, number in inventory(html):
+        if not number:
+            continue
+        if what == "combat":
+            found = combat_type(model)
+            if not found:
+                raise ValueError(f"unclassified combat aircraft: {model!r}")
+        elif what == "other":
+            found = support_type(model, role, section)
+            if found and not found[0]:
+                raise ValueError(f"unnamed support aircraft: {model!r}")
+        else:
+            found = None
+        if found:
+            models[found] = models.get(found, 0) + number
+    order = {kind: i for i, kind in enumerate(COMBAT + SUPPORT)}
+    listed = sorted(([name, kind, n] for (name, kind), n in models.items()), key=lambda m: (order[m[1]], -m[2], m[0]))
+    kinds = {}
+    for _, kind, n in listed:
+        kinds[kind] = kinds.get(kind, 0) + n
+    return {"kinds": kinds, "models": listed}
 
 
 # Pages that leave out part of the fleet (France: naval aviation).
 INCOMPLETE = {"FRA"}
 
 
-def load_air(raw, countries):
+def article(html):
+    """Address of the article a downloaded page came from."""
+    return BeautifulSoup(html, "lxml").select_one("link[rel=canonical]")["href"]
+
+
+def load_air(raw, countries, sources):
+    """Set the totals of each country and return its aircraft by type."""
+    types = {}
     for cid in AIR_PAGES:
         path = os.path.join(raw, f"w_air_{cid}.html")
         if not os.path.exists(path):
             continue
         with open(path, encoding="utf-8") as handle:
-            combat, helicopters = count_aircraft(handle.read())
+            html = handle.read()
+        combat, helicopters = count_aircraft(html)
+        if combat:
+            types[cid] = {"src": f"air-{cid}", **air_types(html)}
+            sources[f"air-{cid}"] = {"name": f"Wikipedia: aviones en servicio, por modelo ({cid})", "year": 2026,
+                                     "url": article(html)}
         # A page without a readable inventory keeps the older figure. Helicopters
         # come from the uniform table and the page only fills a missing figure.
         if combat >= 10 and cid not in INCOMPLETE:
             countries.set(cid, "aircraft", combat, "wiki-air")
         if helicopters >= 3 and countries.rows[cid]["attackHelis"] is None:
             countries.set(cid, "attackHelis", helicopters, "wiki-air")
+    return types
+
+
+def write_air(types, out):
+    with open(out, "w", encoding="utf-8") as handle:
+        handle.write("{\n" + ",\n".join(
+            f"{json.dumps(cid)}:{json.dumps(air, ensure_ascii=False, separators=(',', ':'))}"
+            for cid, air in types.items()) + "\n}\n")

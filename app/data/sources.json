@@ -73,6 +73,141 @@
   "url": "https://github.com/mledoze/countries",
   "license": "ODbL"
  },
+ "air-USA": {
+  "name": "Wikipedia: aviones en servicio, por modelo (USA)",
+  "year": 2026,
+  "url": "https://en.wikipedia.org/wiki/List_of_active_United_States_military_aircraft"
+ },
+ "air-CHN": {
+  "name": "Wikipedia: aviones en servicio, por modelo (CHN)",
+  "year": 2026,
+  "url": "https://en.wikipedia.org/wiki/List_of_active_People%27s_Liberation_Army_aircraft"
+ },
+ "air-RUS": {
+  "name": "Wikipedia: aviones en servicio, por modelo (RUS)",
+  "year": 2026,
+  "url": "https://en.wikipedia.org/wiki/List_of_active_Russian_military_aircraft"
+ },
+ "air-IND": {
+  "name": "Wikipedia: aviones en servicio, por modelo (IND)",
+  "year": 2026,
+  "url": "https://en.wikipedia.org/wiki/List_of_active_Indian_military_aircraft"
+ },
+ "air-JPN": {
+  "name": "Wikipedia: aviones en servicio, por modelo (JPN)",
+  "year": 2026,
+  "url": "https://en.wikipedia.org/wiki/Japan_Air_Self-Defense_Force#Aircraft"
+ },
+ "air-KOR": {
+  "name": "Wikipedia: aviones en servicio, por modelo (KOR)",
+  "year": 2026,
+  "url": "https://en.wikipedia.org/wiki/Republic_of_Korea_Air_Force"
+ },
+ "air-PRK": {
+  "name": "Wikipedia: aviones en servicio, por modelo (PRK)",
+  "year": 2026,
+  "url": "https://en.wikipedia.org/wiki/Korean_People%27s_Army_Air_Force"
+ },
+ "air-GBR": {
+  "name": "Wikipedia: aviones en servicio, por modelo (GBR)",
+  "year": 2026,
+  "url": "https://en.wikipedia.org/wiki/List_of_active_United_Kingdom_military_aircraft"
+ },
+ "air-FRA": {
+  "name": "Wikipedia: aviones en servicio, por modelo (FRA)",
+  "year": 2026,
+  "url": "https://en.wikipedia.org/wiki/French_Air_and_Space_Force"
+ },
+ "air-DEU": {
+  "name": "Wikipedia: aviones en servicio, por modelo (DEU)",
+  "year": 2026,
+  "url": "https://en.wikipedia.org/wiki/German_Air_and_Space_Force"
+ },
+ "air-ITA": {
+  "name": "Wikipedia: aviones en servicio, por modelo (ITA)",
+  "year": 2026,
+  "url": "https://en.wikipedia.org/wiki/List_of_active_Italian_military_aircraft"
+ },
+ "air-TUR": {
+  "name": "Wikipedia: aviones en servicio, por modelo (TUR)",
+  "year": 2026,
+  "url": "https://en.wikipedia.org/wiki/List_of_Turkish_Air_Force_aircraft"
+ },
+ "air-ISR": {
+  "name": "Wikipedia: aviones en servicio, por modelo (ISR)",
+  "year": 2026,
+  "url": "https://en.wikipedia.org/wiki/Israeli_Air_Force"
+ },
+ "air-SAU": {
+  "name": "Wikipedia: aviones en servicio, por modelo (SAU)",
+  "year": 2026,
+  "url": "https://en.wikipedia.org/wiki/Royal_Saudi_Air_Force"
+ },
+ "air-EGY": {
+  "name": "Wikipedia: aviones en servicio, por modelo (EGY)",
+  "year": 2026,
+  "url": "https://en.wikipedia.org/wiki/Egyptian_Air_Force#Aircraft"
+ },
+ "air-BRA": {
+  "name": "Wikipedia: aviones en servicio, por modelo (BRA)",
+  "year": 2026,
+  "url": "https://en.wikipedia.org/wiki/List_of_active_Brazilian_military_aircraft"
+ },
+ "air-ARG": {
+  "name": "Wikipedia: aviones en servicio, por modelo (ARG)",
+  "year": 2026,
+  "url": "https://en.wikipedia.org/wiki/Argentine_Air_Force#Aircraft"
+ },
+ "air-CHL": {
+  "name": "Wikipedia: aviones en servicio, por modelo (CHL)",
+  "year": 2026,
+  "url": "https://en.wikipedia.org/wiki/Chilean_Air_Force"
+ },
+ "air-PER": {
+  "name": "Wikipedia: aviones en servicio, por modelo (PER)",
+  "year": 2026,
+  "url": "https://en.wikipedia.org/wiki/Peruvian_Air_Force"
+ },
+ "air-COL": {
+  "name": "Wikipedia: aviones en servicio, por modelo (COL)",
+  "year": 2026,
+  "url": "https://en.wikipedia.org/wiki/Colombian_Aerospace_Force"
+ },
+ "air-MEX": {
+  "name": "Wikipedia: aviones en servicio, por modelo (MEX)",
+  "year": 2026,
+  "url": "https://en.wikipedia.org/wiki/Mexican_Air_Force"
+ },
+ "air-VEN": {
+  "name": "Wikipedia: aviones en servicio, por modelo (VEN)",
+  "year": 2026,
+  "url": "https://en.wikipedia.org/wiki/Bolivarian_Military_Aviation_of_Venezuela"
+ },
+ "air-UKR": {
+  "name": "Wikipedia: aviones en servicio, por modelo (UKR)",
+  "year": 2026,
+  "url": "https://en.wikipedia.org/wiki/Ukrainian_Air_Force#Aircraft"
+ },
+ "air-POL": {
+  "name": "Wikipedia: aviones en servicio, por modelo (POL)",
+  "year": 2026,
+  "url": "https://en.wikipedia.org/wiki/Polish_Air_Force"
+ },
+ "air-AUS": {
+  "name": "Wikipedia: aviones en servicio, por modelo (AUS)",
+  "year": 2026,
+  "url": "https://en.wikipedia.org/wiki/Royal_Australian_Air_Force"
+ },
+ "air-CAN": {
+  "name": "Wikipedia: aviones en servicio, por modelo (CAN)",
+  "year": 2026,
+  "url": "https://en.wikipedia.org/wiki/List_of_active_Canadian_military_aircraft"
+ },
+ "air-ESP": {
+  "name": "Wikipedia: aviones en servicio, por modelo (ESP)",
+  "year": 2026,
+  "url": "https://en.wikipedia.org/wiki/Spanish_Air_and_Space_Force"
+ },
  "wb-mva": {
   "name": "Banco Mundial (manufactura, valor agregado)",
   "year": 2025,
@@ -223,17 +358,5 @@
   "name": "Wikipedia: buques en servicio, altas de 2021 a 2025 (CHN)",
   "year": 2026,
   "url": "https://en.wikipedia.org/wiki/List_of_active_People%27s_Liberation_Army_Navy_ships"
- },
- "airbases": {
-  "name": "Wikipedia: listas de bases aéreas (China, EE. UU., India, Pakistán, Rusia —incluye las de Crimea ocupada— y Corea del Norte); en unos 80 países, bases elegidas a mano con las coordenadas de airportsdata y Wikipedia; en el resto, aeródromos militares de airportsdata (alguno puede estar cerrado) y aeropuertos civiles",
-  "year": 2026,
-  "url": "https://en.wikipedia.org/wiki/Lists_of_military_installations",
-  "license": "CC BY-SA 4.0 / MIT"
- },
- "searoute": {
-  "name": "searoute: red de rutas marítimas y puertos (para dibujar, no para navegar)",
-  "year": 2025,
-  "url": "https://pypi.org/project/searoute/",
-  "license": "Apache-2.0"
  }
 }

@@ -138,6 +138,112 @@ class AirForceEdgeTests(unittest.TestCase):
         self.assertEqual(self.count(rows, "Developmental aircraft"), (0, 0))
 
 
+class AirTypeTests(unittest.TestCase):
+    HEAD = "<tr><th>Aircraft</th><th>Origin</th><th>Type</th><th>Variant</th><th>In service</th></tr>"
+
+    def types(self, body, heading="Current inventory"):
+        from airforces import air_types
+        return air_types(f"<h2>{heading}</h2><table class='wikitable'>{self.HEAD}{body}</table>")
+
+    def test_every_shape_has_its_silhouette(self):
+        from airtypes import combat_type
+        wanted = {
+            "F-15J": "heavy", "F-15E Strike Eagle": "heavy", "F/A-18E/F Super Hornet": "heavy", "Shenyang J-16": "heavy",
+            "Sukhoi Su-30MKI": "heavy", "Mikoyan MiG-31": "heavy", "Sukhoi Su-34": "heavy",
+            "F-16C/D Fighting Falcon": "light", "F/A-18C Hornet": "light", "CF-18 Hornet (CF-188)": "light",
+            "Mikoyan MiG-29K": "light", "Mitsubishi F-2": "light", "KAI FA-50": "light",
+            "Dassault Rafale": "delta", "Eurofighter Typhoon": "delta", "Chengdu J-10": "delta", "Chengdu J-7": "delta",
+            "JAS 39 Gripen": "delta", "MiG-21": "delta", "IAI Kfir": "delta",
+            "F-22A Raptor": "stealth", "F-35B Lightning II": "stealth", "Chengdu J-20": "stealth", "Sukhoi Su-57": "stealth",
+            "B-52H Stratofortress": "bomber", "B-1 Lancer": "bomber", "Xian H-6": "bomber", "Tupolev Tu-95": "bomber",
+            "Ilyushin Il-28": "bomber", "B-2 Spirit": "wing", "B-21 Raider": "wing",
+            "A-10C Thunderbolt II": "attack", "Sukhoi Su-25": "attack", "Panavia Tornado": "attack", "Xian JH-7": "attack",
+            "EMB 314 Super Tucano": "attack", "AC-130J Ghostrider": "attack",
+        }
+        for name, kind in wanted.items():
+            found = combat_type(name)
+            self.assertIsNotNone(found, name)
+            self.assertEqual(found[1], kind, name)
+
+    def test_the_chinese_f5_of_north_korea_is_not_the_american_one(self):
+        from airtypes import combat_type
+        self.assertNotEqual(combat_type("Shenyang F-5")[0], combat_type("Northrop F-5")[0])
+
+    def test_support_aircraft_are_told_apart(self):
+        found = self.types("""
+          <tr><th colspan="5">AWACS</th></tr>
+          <tr><td>Boeing E-767</td><td>USA</td><td>AEW&amp;C</td><td></td><td>4</td></tr>
+          <tr><th colspan="5">Tanker</th></tr>
+          <tr><td>Boeing KC-767</td><td>USA</td><td>Aerial refueling</td><td>KC-767J</td><td>4</td></tr>
+          <tr><th colspan="5">Transport</th></tr>
+          <tr><td>Airbus A400M</td><td>Spain</td><td>Transport / Tanker</td><td></td><td>53</td></tr>
+          <tr><th colspan="5">Helicopters</th></tr>
+          <tr><td>Kamov Ka-31</td><td>Russia</td><td>AEW</td><td></td><td>9</td></tr>
+          <tr><th colspan="5">UAV</th></tr>
+          <tr><td>General Atomics MQ-9 Reaper</td><td>USA</td><td>Combat</td><td></td><td>20</td></tr>
+          <tr><td>RQ-4 Global Hawk</td><td>USA</td><td>Surveillance</td><td></td><td>1</td></tr>""")
+        self.assertEqual(found["kinds"], {"radar": 4, "tanker": 4, "drone": 20})
+        self.assertEqual(found["models"], [["E-767", "radar", 4], ["KC-767", "tanker", 4], ["MQ-9", "drone", 20]])
+
+    def test_variants_of_a_model_are_added_and_water_bombers_are_not_bombers(self):
+        found = self.types("""
+          <tr><th colspan="5">Combat aircraft</th></tr>
+          <tr><td>Chengdu J-10</td><td>China</td><td>Multirole</td><td>J-10A</td><td>236</td></tr>
+          <tr><td>Chengdu J-10</td><td>China</td><td>Multirole</td><td>J-10C</td><td>240</td></tr>
+          <tr><th colspan="5">Aerial firefighting</th></tr>
+          <tr><td>Bombardier CL-215</td><td>Canada</td><td>Water bomber</td><td></td><td>10</td></tr>""")
+        self.assertEqual(found["kinds"], {"delta": 476})
+        self.assertEqual(found["models"], [["J-10", "delta", 476]])
+
+    def test_the_name_is_read_beside_the_picture(self):
+        from airforces import air_types
+        html = """<h2>Current inventory</h2><table class='wikitable'>
+          <tr><th colspan="2">Aircraft</th><th>Origin</th><th>Type</th><th>Variant</th><th>In service</th></tr>
+          <tr><td></td><td>Sukhoi Su-57</td><td>Russia</td><td>stealth multirole</td><td></td><td>33</td></tr></table>"""
+        self.assertEqual(air_types(html)["models"], [["Su-57", "stealth", 33]])
+
+
+class AirDataTests(unittest.TestCase):
+    COMBAT = ("heavy", "light", "delta", "stealth", "bomber", "wing", "attack")
+
+    @classmethod
+    def setUpClass(cls):
+        with open(os.path.join(DATA, "air.json"), encoding="utf-8") as f:
+            cls.air = json.load(f)
+        with open(os.path.join(DATA, "countries.json"), encoding="utf-8") as f:
+            cls.rows = {c["id"]: c for c in json.load(f)}
+
+    def test_the_types_add_up_to_the_total_of_the_same_page(self):
+        self.assertEqual(len(self.air), 27)
+        for cid, air in self.air.items():
+            counted = sum(air["kinds"].get(kind, 0) for kind in self.COMBAT)
+            if self.rows[cid]["src"]["aircraft"] == "wiki-air":
+                self.assertEqual(counted, self.rows[cid]["aircraft"], cid)
+            self.assertEqual(sum(n for _, _, n in air["models"]), sum(air["kinds"].values()), cid)
+            self.assertTrue(all(n > 0 for n in air["kinds"].values()), cid)
+
+    def test_every_breakdown_links_to_the_page_it_comes_from(self):
+        with open(os.path.join(DATA, "sources.json"), encoding="utf-8") as f:
+            sources = json.load(f)
+        for cid, air in self.air.items():
+            self.assertRegex(sources[air["src"]]["url"], r"^https://en\.wikipedia\.org/wiki/\w", cid)
+
+    def test_known_fleets(self):
+        def fleet(cid):
+            return {(name, kind): n for name, kind, n in self.air[cid]["models"]}
+        usa = fleet("USA")
+        self.assertEqual(usa["B-52", "bomber"], 72)
+        self.assertEqual(usa["B-2", "wing"], 20)
+        self.assertEqual(usa["A-10", "attack"], 162)
+        self.assertEqual(usa["E-3", "radar"], 15)
+        self.assertEqual(usa["KC-135", "tanker"], 376)
+        self.assertEqual(fleet("CHN")["H-6", "bomber"], 219)
+        self.assertEqual(fleet("CHN")["J-20", "stealth"], 500)
+        self.assertEqual(fleet("RUS")["A-50", "radar"], 12)
+        self.assertNotIn("bomber", self.air["ESP"]["kinds"])
+        self.assertNotIn("IRN", self.air)  # its page has no readable inventory
+
+
 class BasesTests(unittest.TestCase):
     def test_reads_troops_by_host_and_branch_and_skips_home_totals_and_tiny_posts(self):
         from bases import parse_bases
@@ -215,10 +321,19 @@ class DataTests(unittest.TestCase):
         self.check("FRA", "aircraft", 250, 320)   # air page omits naval aviation
         self.check("RUS", "tanks", 2500, 3000)    # without tanks "not in service"
         self.check("GBR", "aircraft", 140, 180)   # shared F-35B counted once
+        self.check("ESP", "aircraft", 137, 137)   # 67 F/A-18 and 70 Eurofighter, without the water bombers
 
     def test_only_six_navies_have_nuclear_powered_submarines(self):
         operators = {c["id"] for c in self.rows.values() if c["subsNuclear"]}
         self.assertEqual(operators, {"USA", "RUS", "CHN", "GBR", "FRA", "IND"})
+
+    def test_missile_submarines_are_told_apart_from_attack_ones(self):
+        nuclear = {cid: (row["subsBallistic"], row["subsCruise"], row["subsNuclear"])
+                   for cid, row in self.rows.items() if row["subsNuclear"]}
+        self.assertEqual(nuclear, {"USA": (14, 4, 67), "RUS": (13, 12, 38), "CHN": (6, 1, 13),
+                                   "GBR": (4, 0, 10), "FRA": (4, 0, 9), "IND": (3, 0, 3)})
+        self.assertEqual(self.rows["PRK"]["subsBallistic"], 0)  # its missile submarine is diesel-electric
+        self.assertIsNone(self.rows["TUV"]["subsBallistic"])
 
     def test_helicopter_carriers_are_not_aircraft_carriers(self):
         self.assertEqual(self.rows["EGY"]["carriers"], 0)

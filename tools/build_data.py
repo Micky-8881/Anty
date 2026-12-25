@@ -88,7 +88,7 @@ NUCLEAR_POWERED = {"USA", "RUS", "CHN", "GBR", "FRA", "IND"}
 
 FIELDS = ["pop", "gdp", "milex", "active", "reserve", "paramilitary", "tanks", "aircraft",
           "attackHelis", "carriers", "amphib", "cruisers", "destroyers", "frigates", "corvettes",
-          "subsNuclear", "subsConv", "nukes"]
+          "subsNuclear", "subsBallistic", "subsCruise", "subsConv", "nukes"]
 
 
 def norm(name):
@@ -287,14 +287,15 @@ def load_submarines(raw, countries, navy_countries):
             countries.unknown.add(row[0])
             continue
         operators.add(cid)
-        missile_and_attack = sum(parse_number(v) or 0 for v in row[1:4])
-        diesel = parse_number(row[4]) or 0
-        nuclear = missile_and_attack if cid in NUCLEAR_POWERED else 0
-        countries.set(cid, "subsNuclear", nuclear, "wiki-subs")
-        countries.set(cid, "subsConv", diesel + missile_and_attack - nuclear, "wiki-subs")
+        ballistic, cruise, attack, diesel = (parse_number(v) or 0 for v in row[1:5])
+        if cid not in NUCLEAR_POWERED:
+            ballistic, cruise, attack, diesel = 0, 0, 0, ballistic + cruise + attack + diesel
+        for field, value in (("subsNuclear", ballistic + cruise + attack), ("subsBallistic", ballistic),
+                             ("subsCruise", cruise), ("subsConv", diesel)):
+            countries.set(cid, field, value, "wiki-subs")
     for cid in navy_countries - operators:
-        countries.set(cid, "subsNuclear", 0, "wiki-subs")
-        countries.set(cid, "subsConv", 0, "wiki-subs")
+        for field in ("subsNuclear", "subsBallistic", "subsCruise", "subsConv"):
+            countries.set(cid, field, 0, "wiki-subs")
 
 
 def load_nukes(raw, countries):
@@ -316,7 +317,7 @@ def write_json(name, rows):
 
 
 def main(raw):
-    from airforces import load_air
+    from airforces import load_air, write_air
     from bases import load_bases
     from outlines import outlines
 
@@ -331,7 +332,7 @@ def main(raw):
     load_tanks(raw, countries)
     load_carriers(raw, countries)
     load_submarines(raw, countries, listed)
-    load_air(raw, countries)
+    write_air(load_air(raw, countries, SOURCES), os.path.join(OUT, "air.json"))
     load_nukes(raw, countries)
 
     for record in countries.rows.values():

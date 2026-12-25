@@ -13,7 +13,7 @@ import urllib.parse
 
 import requests
 
-UA = "anty-war-sim/0.1 (data collection script; private non-commercial project)"
+UA = "data-collection-script/1.0 (non-commercial)"
 SIPRI_XLSX = "https://www.sipri.org/sites/default/files/SIPRI-Milex-data-1949-2025_v1.2.xlsx"
 SIPRI_TOP100 = "https://www.sipri.org/sites/default/files/SIPRI-Top-100-2002-2025.xlsx"
 WORLD_BANK = {"pop": "SP.POP.TOTL", "gdp": "NY.GDP.MKTP.CD", "manuf": "NV.IND.MANF.CD"}
