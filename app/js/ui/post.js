@@ -11,10 +11,10 @@ const ACROSS = 4; // stations in a row
 
 /**
  * data = { posts, air, … }. The rest is what the panel can ask for: advance(weeks),
- * restart(), ordered() after an order changes, and diplomacy(), which draws the
- * two elements of that station.
+ * restart(), ordered() after an order changes, call() for the red telephone, and
+ * diplomacy(), which draws the two elements of that station.
  */
-export function createPost(root, { byId, data, advance, restart, ordered, diplomacy }) {
+export function createPost(root, { byId, data, advance, restart, ordered, call, diplomacy }) {
   root.innerHTML = `
     <header class="post-head">
       <h2 id="post-title"></h2>
@@ -121,6 +121,9 @@ export function createPost(root, { byId, data, advance, restart, ordered, diplom
         break;
       case 'advance4':
         advance(4);
+        break;
+      case 'hotline':
+        call();
         break;
       case 'advice':
         Object.assign(orders, aiOrders(war, side));

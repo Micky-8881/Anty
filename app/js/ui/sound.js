@@ -45,7 +45,27 @@ export function createSound(button) {
   });
   paint();
 
+  // A bell: two tones that beat against each other, twice.
+  function bell(now) {
+    const gain = new GainNode(context, { gain: 0 });
+    gain.connect(master);
+    for (const start of [0, 0.7]) {
+      gain.gain.setValueAtTime(0.35, now + start);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + start + 0.6);
+    }
+    for (const frequency of [880, 1108]) {
+      const tone = new OscillatorNode(context, { type: 'triangle', frequency });
+      tone.connect(gain);
+      tone.start(now);
+      tone.stop(now + 1.4);
+    }
+  }
+
   return {
+    /** The red telephone. */
+    ring() {
+      if (on && context.state === 'running') bell(context.currentTime);
+    },
     /** The explosion of a hit on the 'ground', in the 'air' or at 'sea'. */
     hit(kind) {
       if (!on) return;

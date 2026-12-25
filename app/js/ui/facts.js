@@ -1,7 +1,8 @@
 // The figures that the stations of the command post show. Pure: they come from
 // the state of the war and the data of each country.
 import { losses, nuclearAlert } from '../engine/campaign.js';
-import { SIDES, fighting } from '../engine/roster.js';
+import { answers, danger, line, rung } from '../engine/escalation.js';
+import { SIDES, fighting, groundAlive, other } from '../engine/roster.js';
 import { strength } from '../engine/tally.js';
 
 const n = (country, ...keys) => keys.reduce((sum, key) => sum + (country[key] ?? 0), 0);
@@ -19,12 +20,22 @@ export function aircraftTypes(id, { byId, air }) {
   return attackHelis > 0 ? [...kinds, { kind: 'heli', n: attackHelis, models: '' }] : kinds;
 }
 
+// The tanks of a country go with its troops: those of so many of its points of land.
+const tanksOf = (member, { tanks }) => (points) => {
+  const all = groundAlive(member);
+  return all > 0 ? tanks * (points / all) : 0;
+};
+
 /** What a side has now, where it is, and what it has lost. */
 export function deployed(state, side) {
-  const out = { front: 0, coming: 0, home: 0, tanks: 0, aircraft: 0, allAircraft: 0, ships: 0, allShips: 0 };
+  const out = { front: 0, coming: 0, home: 0, tanks: 0, tanksFront: 0, tanksComing: 0, aircraft: 0, allAircraft: 0, ships: 0, allShips: 0 };
   for (const member of fighting(state.sides[side])) {
     const force = strength(member);
-    const coming = member.ground.transit.reduce((sum, t) => sum + t.pts, 0) * force.perPoint;
+    const points = member.ground.transit.reduce((sum, t) => sum + t.pts, 0);
+    const coming = points * force.perPoint;
+    const rolling = tanksOf(member, force);
+    out.tanksFront += rolling(member.ground.theater);
+    out.tanksComing += rolling(points);
     out.front += force.front;
     out.coming += coming;
     out.home += force.soldiers - force.front - coming;
@@ -34,7 +45,19 @@ export function deployed(state, side) {
     out.ships += force.sailing;
     out.allShips += force.ships;
   }
-  return { ...out, lost: losses(state, side) };
+  return { ...out, tanksHome: out.tanks - out.tanksFront - out.tanksComing, lost: losses(state, side) };
+}
+
+/** What a side called up in the last week and sent to the front: { called, sent, tanks }, people and tanks. */
+export function drafted(state, side) {
+  const out = { called: 0, sent: 0, tanks: 0 };
+  for (const member of fighting(state.sides[side])) {
+    const force = strength(member);
+    out.called += member.ground.called * force.perPoint;
+    out.sent += member.ground.sent * force.perPoint;
+    out.tanks += tanksOf(member, force)(member.ground.sent);
+  }
+  return out;
 }
 
 const TROOPS = ['soldiers', 'sailors', 'airmen'];
@@ -94,14 +117,35 @@ export function hold(state, side, domain) {
   return side === 'attacker' ? state[share] : 1 - state[share];
 }
 
+const SOON = 10; // weeks
+
 /**
- * How close the war is to nuclear weapons: 'off' (not allowed), 'none' (neither
- * of the two countries has them), 'low' or 'high', with the risk of each side
- * in the coming week.
+ * How close the war is to nuclear weapons. `level` is 'off' (not allowed),
+ * 'none' (neither of the two countries has them) or 'on'; then `step` is an
+ * index of the LEVELS of escalation.js and `steps` that of each side, `risk` the
+ * chance of each side in the coming week and `soon` that of any of them in ten
+ * weeks like it.
  */
 export function alert(state) {
-  const risk = Object.fromEntries(SIDES.map((side) => [side, nuclearAlert(state, side)]));
+  const each = (of) => Object.fromEntries(SIDES.map((side) => [side, of(side)]));
+  const risk = each((side) => nuclearAlert(state, side));
+  const steps = each((side) => rung(danger(state, side)));
   const armed = SIDES.some((side) => state.sides[side].members[0].nukes > 0);
-  const level = !state.nuclear ? 'off' : !armed ? 'none' : risk.attacker + risk.defender > 0 ? 'high' : 'low';
-  return { level, risk };
+  return { level: !state.nuclear ? 'off' : armed ? 'on' : 'none', step: Math.max(steps.attacker, steps.defender), steps, risk,
+    soon: 1 - ((1 - risk.attacker) * (1 - risk.defender)) ** SOON };
+}
+
+/**
+ * The red telephone seen from `side`, or null if there is none in this war:
+ * who holds it on each side (`mine`, `theirs`), the `odds` of an answer, the
+ * weeks of talks `left` and its `status`: 'talking', 'ringing' (the other one is
+ * calling), 'silent' (nobody answered this week) or 'ready'.
+ */
+export function hotline(state, side) {
+  const ends = state.over ? null : line(state);
+  if (!ends) return null;
+  const rival = other(side);
+  const { left, ringing } = state.hotline;
+  return { mine: ends[side], theirs: ends[rival], left, odds: answers(state, side),
+    status: left ? 'talking' : ringing === rival ? 'ringing' : state.asked[`telefono-${side}`] === state.week ? 'silent' : 'ready' };
 }

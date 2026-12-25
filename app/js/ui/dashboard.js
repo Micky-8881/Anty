@@ -8,7 +8,7 @@ import { TELLING, UNITS } from './units.js';
 
 // The word that opens each line of the report.
 const LEADS = { strike: 'Primer golpe', civil: 'Civiles', start: 'Inicio', allies: 'Alianzas', support: 'Apoyo', nuclear: 'Nuclear',
-  land: 'Tierra', blockade: 'Bloqueo',
+  hotline: 'Teléfono rojo', land: 'Tierra', muster: 'Movilización', blockade: 'Bloqueo',
   diplomacy: 'Diplomacia', air: 'Aire', sea: 'Mar', morale: 'Moral', arrival: 'Refuerzos', quiet: 'Frente' };
 
 /** What happened in the week, or how the war starts. */
@@ -58,7 +58,7 @@ export function renderLegend(root, scene, { icon, usa }) {
 
 /** How a war that is over ended, and what it cost; `again` is what its first button says. */
 export function renderEnding(root, war, byId, { again }) {
-  const { headline, why, turning, cost } = epilogue(war);
+  const { headline, why, turning, cost, study } = epilogue(war);
   const say = (text) => escapeHtml(withNames(text, byId));
   const name = (side) => `<span aria-hidden="true">${byId[war[side]].flag}</span> ${escapeHtml(byId[war[side]].name)}`;
   const bled = SIDES.some((side) => LOSSES.some(([key]) => cost[side][key] >= 0.5));
@@ -75,6 +75,7 @@ export function renderEnding(root, war, byId, { again }) {
       <span class="flags" aria-hidden="true">${winner.map((side) => byId[war[side]].flag).join(' ')}</span>
       <div><small>${war.week ? `Fin de la guerra · semana ${war.week}` : 'No hay guerra'}</small><h2>${say(headline)}</h2></div></header>
     <p>${say(why)}</p>
+    ${study ? `<p class="study">${escapeHtml(study.text)} <a href="${study.url}" target="_blank" rel="noopener">Ver el estudio</a></p>` : ''}
     ${turning.length ? `<h3>Lo que cambió la guerra</h3><ol class="turning">${turning.map(({ week, text }) => (
     `<li><span>${week ? `Semana ${week}` : 'Al empezar'}</span>${say(text)}</li>`)).join('')}</ol>` : ''}
     ${bled ? table() : ''}

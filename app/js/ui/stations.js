@@ -2,10 +2,12 @@
 // branch and the orders it gives. The panel around them is post.js.
 import { aiOrders } from '../engine/ai.js';
 import { blockaded, shellWeeks } from '../engine/industry.js';
+import { LEVELS } from '../engine/escalation.js';
+import { garrison } from '../engine/occupation.js';
 import { R } from '../engine/params.js';
 import { fighting, other } from '../engine/roster.js';
-import { aircraftTypes, alert, arrivals, deployed, hold, submarines, warships } from './facts.js';
-import { decimal, escapeHtml, num, pct, pct1 } from './format.js';
+import { aircraftTypes, alert, arrivals, deployed, drafted, hold, hotline, submarines, warships } from './facts.js';
+import { big, chance, decimal, escapeHtml, num, pct, pct1 } from './format.js';
 import { UNITS } from './units.js';
 
 const MOST = 6; // allies named one by one
@@ -118,8 +120,20 @@ function subs(b) {
       + hint('En el mapa no los ves hasta que atacan.') : hint('No tienen submarinos.')}`;
 }
 
+// The land occupied, who lives there and the soldiers it takes to watch them.
+function occupation(war, name) {
+  if (!(war.control > 0)) return '';
+  const { people, needed, soldiers } = garrison(war);
+  return `<h4>Ocupación</h4>
+    ${meter(`Ocupado de ${name(war.defender)}`, `${pct1(war.control)} · ${big(people)} ${people >= 1e6 ? 'de ' : ''}habitantes`, war.control, 'attacker')}
+    ${rows([['Vigilan lo ocupado', `${num(soldiers)} de ${num(needed)} necesarios`]])}
+    ${hint(`Hacen falta ${R.garrisonPer1000} soldados por cada 1.000 habitantes. ${name(war.attacker)} dedica a eso como mucho el ${pct(R.garrisonMax)
+    } de los que tiene allí, y esos no pelean en el frente.`)}`;
+}
+
 function land(b) {
   const { war, side, mine, name } = b;
+  const { called, sent } = drafted(war, side);
   const { access, expeditionary } = war.sides[side].members[0];
   const { supply } = war.sides[side];
   const weeks = shellWeeks(war, side);
@@ -136,13 +150,37 @@ function land(b) {
   return `<h3>Ejército</h3>
     ${slider('land', 'Ejército en el frente', b)}
     ${rows([['Soldados en el frente', num(mine.front)], ['En camino', num(mine.coming)], ['En casa y en reserva', num(mine.home)],
-    ['Tanques', num(mine.tanks)], ['Soldados perdidos', num(mine.lost.soldiers)],
+    ...(war.week ? [['Llamados a filas esta semana', num(called)], ['Enviados al frente esta semana', num(sent)]] : []),
+    ['Tanques en el frente', num(mine.tanksFront)], ['Tanques en camino', num(mine.tanksComing)], ['Tanques en casa', num(mine.tanksHome)],
+    ['Soldados perdidos', num(mine.lost.soldiers)], ['Tanques perdidos', num(mine.lost.tanks)],
     ['Reserva de obuses', weeks === null ? 'sin dato' : `${decimal(weeks)} semanas`]])}
-    ${notes.map(hint).join('')}`;
+    ${notes.map(hint).join('')}
+    ${occupation(war, name)}`;
 }
 
-function nuclear({ war, side, rival, byId, name, me, foe }) {
-  const { level, risk } = alert(war);
+const capital = (word) => word[0].toUpperCase() + word.slice(1);
+const ladder = (step) => `<ol class="ladder" aria-label="Alerta nuclear">${LEVELS.map((level, i) => (
+  `<li class="rung${i}"${i === step ? ' aria-current="true"' : ''}>${capital(level)}</li>`)).join('')}</ol>`;
+
+// The direct line between the United States and Russia, to draw the war back.
+function telephone({ war, side, name }) {
+  const line = hotline(war, side);
+  const said = {
+    talking: () => `<p>${name('USA')} y ${name('RUS')} están hablando: ${line.left === 1 ? 'queda 1 semana' : `quedan ${line.left} semanas`}. El riesgo nuclear entre los dos baja al ${
+      pct(R.hotlineCalm)} y es más fácil un alto el fuego.</p>`,
+    ringing: () => `<p class="ringing">${name(line.theirs)} está llamando.</p><button type="button" class="phone" id="hotline">Contestar</button>`,
+    silent: () => `<p>${name(line.theirs)} no contestó. Puedes volver a llamar la semana que viene.</p>`,
+    ready: () => `<button type="button" class="phone" id="hotline">${war[side] === line.mine ? `Llamar a ${name(line.theirs)}`
+      : `Pedir a ${name(line.mine)} que llame a ${name(line.theirs)}`} (${pct(line.odds)})</button>
+      ${hint(`Si contestan, el riesgo nuclear entre los dos baja al ${pct(R.hotlineCalm)} durante ${R.hotlineWeeks} semanas y es más fácil un alto el fuego.`)}`,
+  };
+  return `<h4>Teléfono rojo</h4>
+    ${line ? said[line.status]() : hint(war.over ? 'La guerra terminó.' : 'Existe desde 1963 y solo une a Estados Unidos y Rusia: sirve si están en bandos contrarios.')}`;
+}
+
+function nuclear(b) {
+  const { war, side, rival, byId, name, me, foe } = b;
+  const { level, step, risk, soon } = alert(war);
   const heads = (s) => fighting(war.sides[s]).filter((m) => m.nukes > 0).map((m) => [name(m.id), num(m.nukes)]);
   const hidden = (s) => submarines(war, s, byId).reduce((sum, c) => sum + c.ballistic, 0);
   const own = heads(side);
@@ -150,11 +188,14 @@ function nuclear({ war, side, rival, byId, name, me, foe }) {
   const block = (title, arms, s) => `<h4>${title}</h4>${arms.length ? rows([...arms.map(([who, n]) => [`Ojivas de ${who}`, n]),
     ['Submarinos con misiles nucleares', num(hidden(s))]]) : hint('Sin armas nucleares.')}`;
   const why = level === 'off' ? 'En esta guerra las armas nucleares están desactivadas. Puedes permitirlas en las opciones de la partida.'
-    : `En el modelo solo las usa uno de los dos países en guerra cuando está al borde: el defensor, con el ${pct(R.existentialControl)} de su territorio ocupado o la moral por debajo de ${
-      R.existentialMorale}; el atacante, con la moral por debajo de ${R.existentialMorale}. Si el otro bando también las tiene, ese riesgo baja al ${pct(R.deterrence)}.`;
+    : `En el modelo solo puede usarlas uno de los dos países en guerra. El peligro crece con la moral que pierde, hasta el máximo con ${
+      R.existentialMorale}, y con el territorio que le ocupan al defensor, hasta el máximo con el ${pct(R.existentialControl)}. Si el otro bando también las tiene, el riesgo baja al ${pct(R.deterrence)}.`;
   return `<h3>Armas nucleares</h3>
-    ${level === 'off' ? '' : rows([[`Riesgo de que ${me} las use esta semana`, pct1(risk[side])], [`Riesgo de que ${foe} las use esta semana`, pct1(risk[rival])]])}
+    ${level === 'on' ? ladder(step) : ''}
+    ${level === 'off' ? '' : rows([[`Riesgo de que ${me} las use esta semana`, chance(risk[side])], [`Riesgo de que ${foe} las use esta semana`, chance(risk[rival])],
+    ['En 10 semanas así, de que las use alguno', chance(soon)]])}
     ${hint(why)}
+    ${level === 'off' ? '' : telephone(b)}
     ${block('Tu bando', own, side)}${block('El rival', enemy, rival)}
     ${level === 'off' ? '' : hint('No hay una orden para usarlas: si alguien las usa, pierden todos.')}`;
 }
@@ -171,7 +212,9 @@ function intel({ war, rival, theirs, foe, name }) {
     ${rows([['Postura', plan.posture], ['Ejército en el frente', pct(plan.land)], ['Aviación en combate', pct(plan.air)], ['Flota en combate', pct(plan.sea)]])}`}
     <h4>Qué tiene su bando</h4>
     ${rows([['Moral', Math.round(war.sides[rival].morale)], ['Soldados en el frente', num(theirs.front)],
-    ['Soldados en casa y en reserva', num(theirs.home)], ['Tanques', num(theirs.tanks)],
+    ['Soldados en casa y en reserva', num(theirs.home)],
+    ...(war.week ? [['Llamados a filas esta semana', num(drafted(war, rival).called)]] : []),
+    ['Tanques en el frente', some(theirs.tanksFront, theirs.tanks)],
     ['Aviones en el teatro', some(theirs.aircraft, theirs.allAircraft)], ['Buques en el teatro', some(theirs.ships, theirs.allShips)],
     ['Reserva de obuses', weeks === null ? 'sin dato' : `${decimal(weeks)} semanas`]])}
     <h4>Refuerzos en camino</h4>

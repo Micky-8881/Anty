@@ -1,12 +1,14 @@
 // What happened in a week of the war and why, and how it ended, in a few lines.
 // Pure: every figure comes from what the war recorded. Countries go as {ISO3}.
-import { losses, nuclearAlert } from '../engine/campaign.js';
+import { losses } from '../engine/campaign.js';
+import { garrison } from '../engine/occupation.js';
 import { R } from '../engine/params.js';
 import { dead } from '../engine/tally.js';
+import { alert, drafted } from './facts.js';
 import { num, decimal, list, pct } from './format.js';
 
 const SIDES = ['attacker', 'defender'];
-const MOST = 6; // lines of a report
+const MOST = 7; // lines of a report
 const MOMENTS = 4; // turning points of a war
 const EVEN = 0.55; // of the air or the sea: less than this is nobody's
 const BRANCHES = [
@@ -27,6 +29,11 @@ const capital = (text) => text[0].toUpperCase() + text.slice(1);
 const some = (words) => list(words.length > 3 ? [...words.slice(0, 2), `${words.length - 2} países más`] : words);
 /** A share that is not zero is never written as zero: "el 4,1 %", "menos del 0,1 %". */
 const small = (x, article) => (x > 0 && x < 0.0005 ? 'menos del 0,1 %' : `${article} ${decimal(100 * x)} %`);
+
+// How a country is with each level of the nuclear alert that the report tells.
+const TENSE = [null, null, 'en tensión', 'en crisis', 'al borde'];
+const STUDY = { text: 'Un estudio de 2022 calcula que una guerra nuclear entre Estados Unidos y Rusia podría matar de hambre a más de 5000 millones de personas.',
+  url: 'https://pubmed.ncbi.nlm.nih.gov/37118594/' };
 
 const TROOPS = ['soldiers', 'sailors', 'airmen'];
 const total = (entry, war, side, kind) => (kind === 'troops'
@@ -83,7 +90,22 @@ function ground(war, before, now) {
   const toll = lost[0] || lost[1] ? ` Bajas: ${count(war, lost, ['soldado', 'soldados'])}.` : '';
   const short = SIDES.filter((side) => war.week === now.week && war.sides[side].supply < 0.95)
     .map((side) => ` A ${name(war, side)} le faltan obuses y pelea al ${pct(war.sides[side].supply)}.`).join('');
-  return { branch: 'land', text: `${front}${toll}${short}`.trim(), moved: Math.abs(moved) };
+  const { soldiers } = war.week === now.week ? garrison(war) : { soldiers: 0 };
+  const watch = soldiers >= 1 ? ` ${num(soldiers)} ${soldiers < 1.5 ? 'soldado' : 'soldados'} de ${a} ${soldiers < 1.5 ? 'vigila' : 'vigilan'} lo ocupado.` : '';
+  return { branch: 'land', text: `${front}${watch}${toll}${short}`.trim(), moved: Math.abs(moved) };
+}
+
+const FEW = 1000; // people on the move that are worth a line
+// Who was called up in the week and what left for the front.
+function muster(war) {
+  const moving = SIDES.map((side) => ({ side, ...drafted(war, side) })).filter(({ called, sent }) => called >= FEW || sent >= FEW);
+  if (!moving.length) return null;
+  const said = moving.map(({ side, called, sent, tanks }, i) => {
+    const parts = [...(called >= FEW ? [`llama a filas a ${num(called)}${i ? '' : ' personas'}`] : []),
+      ...(sent >= FEW ? [`envía ${i ? '' : 'al frente '}${num(sent)} soldados${tanks >= 1.5 ? ` y ${num(tanks)} tanques` : ''}`] : [])];
+    return `${i ? `el de ${name(war, side)}` : camp(war, side)} ${parts.join(' y ')}`;
+  });
+  return { branch: 'muster', text: `${capital(said.join('; '))}.` };
 }
 
 function spirits(war, before, now) {
@@ -121,6 +143,7 @@ function events(war, week) {
   const sanctions = of(/^El bando de .* impone sanciones/);
   return [
     ...of(STRUCK).map((text) => ({ rank: -1, branch: 'strike', text })),
+    ...of(/teléfono rojo/).map((text) => ({ rank: 0.5, branch: 'hotline', text })),
     ...of(/ bloquea a /).map((text) => ({ rank: 2, branch: 'blockade', text })),
     ...of(HAPPENED).filter((text) => !REFUSED.test(text)).map((text) => ({ rank: 3, branch: 'diplomacy', text })),
     ...(arrived.length ? [{ rank: 8, branch: 'arrival', text: `Llegan al teatro las tropas de ${some(arrived)}.` }] : []),
@@ -148,16 +171,17 @@ function opening(war) {
   return lines;
 }
 
-/** The report of the last week of `war`, or of how it starts: up to six { branch, text }, the most important first. */
+/** The report of the last week of `war`, or of how it starts: up to seven { branch, text }, the most important first. */
 export function briefing(war) {
   const { week, history } = war;
   const [before, now] = [history[week - 1], history[week]];
   const lines = [...(week ? [] : opening(war)), ...events(war, week)];
+  const { risk, steps } = alert(war);
   for (const side of SIDES) {
-    const risk = nuclearAlert(war, side);
-    if (risk > 0) {
+    const state = TENSE[steps[side]];
+    if (state) {
       lines.push({ rank: 0, branch: 'nuclear',
-        text: `${name(war, side)} está al borde: cada semana así hay ${small(risk, 'un')} de probabilidad de que use armas nucleares.` });
+        text: `${name(war, side)} está ${state}: cada semana así hay ${small(risk[side], 'un')} de probabilidad de que use armas nucleares.` });
     }
   }
   if (before && now) {
@@ -170,6 +194,8 @@ export function briefing(war) {
       lines.push({ rank: 1, branch: 'quiet',
         text: `Semana sin combates.${coming.length ? ` Siguen en camino las tropas de ${some(coming)}.` : ''}` });
     }
+    const called = muster(war);
+    if (called) lines.push({ ...called, rank: 4.2 });
     const people = civilians(war, before, now);
     if (people) lines.push({ ...people, rank: 4.5 });
     const morale = spirits(war, before, now);
@@ -226,7 +252,7 @@ const HEADLINES = {
 
 const KINDS = [ // of the log, by how much they changed the war
   [STRUCK, 5], [/acepta entrar en la guerra/, 5], [/ bloquea a /, 4], [/ocupa el \d+ % del territorio\.$/, 4],
-  [/domina el aire/, 3], [/acepta mediar|condena a/, 2],
+  [/contesta el teléfono rojo:|alerta nuclear sube a «(crisis|al borde)»/, 4], [/domina el aire/, 3], [/acepta mediar|condena a/, 2],
 ];
 const TOLLS = [['troops', 'militares'], ['aircraft', 'aviones'], ['ships', 'buques']];
 
@@ -269,12 +295,17 @@ function moments(war) {
     .sort((x, y) => x.week - y.week).map(({ week, text }) => ({ week, text }));
 }
 
-/** How a war that is over ended: { headline, why, turning: [{ week, text }], cost: { attacker, defender } }. */
+/**
+ * How a war that is over ended: { headline, why, turning: [{ week, text }],
+ * cost: { attacker, defender } } and, if it was with nuclear weapons, a `study`
+ * { text, url } on what that would mean.
+ */
 export function epilogue(war) {
   return {
     headline: HEADLINES[war.over.result](war),
     why: reason(war),
     turning: moments(war),
     cost: Object.fromEntries(SIDES.map((side) => [side, losses(war, side)])),
+    ...(war.over.result === 'nuclear' ? { study: STUDY } : {}),
   };
 }

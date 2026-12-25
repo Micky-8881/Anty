@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createWar, playWeek, losses } from '../app/js/engine/campaign.js';
 import { casualties, population } from '../app/js/engine/tally.js';
-import { techIndex } from '../app/js/engine/technology.js';
+import { techIndex, techLevels } from '../app/js/engine/technology.js';
 import { scores } from '../app/js/ui/facts.js';
 import { technologyHtml } from '../app/js/ui/technology.js';
 import { peopleHtml, branchesHtml } from '../app/js/ui/report.js';
@@ -65,13 +65,25 @@ test('the people of the country attacked: hurt, under occupation and displaced',
 test('the technology of a country: what it publishes, what it changes and what it makes', () => {
   const html = technologyHtml(['CHN', 'JPN'], { byId, data });
   const said = plain(html);
-  assert.ok(said.includes(`${Math.round(100 * techIndex(data.tech.CHN))}`), said);
+  assert.ok(said.includes(`${Math.round(100 * techIndex(data.tech.CHN, data.industry.CHN.makes))}`), said);
   assert.match(said, /561/);
   assert.match(said, /47/);
   assert.match(said, /No hay cifra oficial del J-20/);
   for (const made of ['J-20', 'Type 055', 'HQ-9', 'Larga Marcha 5', 'Mogami', 'Taigei']) assert.ok(said.includes(made), made);
   for (const [, url] of html.matchAll(/href="([^"]*)"/g)) assert.match(url, /^https:\/\//);
   assert.doesNotMatch(said, /NaN|undefined|null/);
+});
+
+test('the weapons of its own are part of the level, and the most advanced ones are named', () => {
+  const said = plain(technologyHtml(['RUS', 'USA'], { byId, data }));
+  assert.match(said, /13 de 13 Armamento propio, por tipos 13 de 13/);
+  for (const made of ['Su-57', 'Tu-160', '3M22 Zircon', 'GLONASS', 'Yasen', 'F-22 Raptor', 'GPS']) assert.ok(said.includes(made), made);
+  const { civil } = techLevels(data.tech.RUS);
+  assert.ok(said.includes(`${Math.round(100 * civil)} Ciencia e industria civil`), said);
+  // It makes weapons, but what it spends on research is not known.
+  const korea = plain(technologyHtml(['PRK', 'KOR'], { byId, data }));
+  assert.match(korea, /sin dato Nivel tecnológico/);
+  assert.match(korea, /\d+ de 13 Armamento propio/);
 });
 
 test('every pair of countries has its technology panel, with what is not known said', () => {

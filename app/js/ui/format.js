@@ -17,6 +17,8 @@ export const exact = (x) => precise.format(x);
 // A figure and its sign stay on the same line: the space between them does not break.
 export const pct = (x) => `${whole.format(rounded(100 * x))}\u00a0%`;
 export const pct1 = (x) => `${tenths(100 * x)}\u00a0%`;
+/** The same for a chance: one that is not zero is never written as zero. */
+export const chance = (x) => (x > 0 && x < 0.0005 ? 'menos del 0,1\u00a0%' : pct1(x));
 
 /** Large figures in words: 1,4 millones, 788.452 millones, 4,4 billones (10¹²). */
 export function big(x) {

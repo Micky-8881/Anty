@@ -1,12 +1,14 @@
 // How advanced each country is and what it makes with it: the figures it
 // publishes, what they change in the war and its weapons, by name.
 import { R } from '../engine/params.js';
-import { techFactor, techIndex } from '../engine/technology.js';
+import { KINDS, techFactor, techLevels } from '../engine/technology.js';
 import { fighting } from '../engine/roster.js';
 import { NO_DATA, big, decimal, escapeHtml, num, pct } from './format.js';
 
 const MAKES = [['aircraft', 'Aviones de combate'], ['tanks', 'Tanques'], ['ship', 'Buques'], ['submarine', 'Submarinos'],
-  ['missile', 'Misiles'], ['defence', 'Defensa aérea'], ['drone', 'Drones'], ['space', 'Cohetes al espacio']];
+  ['missile', 'Misiles'], ['defence', 'Defensa aérea'], ['drone', 'Drones'], ['space', 'Cohetes al espacio'],
+  ['stealth', 'Cazas de quinta generación'], ['bomber', 'Bombarderos estratégicos'], ['nuclearSub', 'Submarinos nucleares'],
+  ['hypersonic', 'Misiles hipersónicos'], ['satnav', 'Navegación por satélite']];
 const SIDES = ['attacker', 'defender'];
 const link = (url, name) => `<a href="${url}" target="_blank" rel="noopener">${escapeHtml(name)}</a>`;
 
@@ -20,12 +22,15 @@ const FIGURES = [
 export function technologyHtml(ids, { byId, data }) {
   const rows = ids.map((id) => data.tech?.[id] ?? {});
   const line = (label, cells) => `<tr><td class="attacker">${cells[0]}</td><th scope="row">${label}</th><td class="defender">${cells[1]}</td></tr>`;
-  const index = rows.map((row) => {
-    const level = techIndex(row);
+  const levels = rows.map((row, i) => techLevels(row, data.industry[ids[i]]?.makes));
+  const index = rows.map((row, i) => {
+    const { index: level } = levels[i];
     if (level === null) return NO_DATA;
     return `<strong class="level">${Math.round(100 * level)}</strong><span class="bar" style="width:${Math.round(100 * level)}%"></span>`
-      + `<small>${effect(techFactor(row))}</small>`;
+      + `<small>${effect(techFactor(row, data.industry[ids[i]]?.makes))}</small>`;
   });
+  const civil = levels.map((level) => (level.civil === null ? NO_DATA : `<strong>${Math.round(100 * level.civil)}</strong>`));
+  const arms = levels.map((level) => `<strong>${Math.round(level.arms * KINDS.length)} de ${KINDS.length}</strong>`);
   const figures = FIGURES.map(({ key, label, say }) => line(label, rows.map((row) => (
     row[key] ? `<strong>${say(row[key][0])}</strong><small>${row[key][1]}</small>` : NO_DATA))));
   const stealth = ids.map((id) => {
@@ -40,7 +45,7 @@ export function technologyHtml(ids, { byId, data }) {
   const notes = ids.map((id) => data.air[id]?.note).filter((note) => note?.kind === 'stealth');
 
   return `<table class="butterfly tech"><thead><tr><th class="attacker">${flagged(byId[ids[0]])}</th><th></th><th class="defender">${flagged(byId[ids[1]])}</th></tr></thead>
-      <tbody>${line('Nivel tecnológico, de 0 a 100', index)}${figures.join('')}${line('Cazas de quinta generación', stealth)}</tbody>
+      <tbody>${line('Nivel tecnológico, de 0 a 100', index)}${line('Armamento propio, por tipos', arms)}${line('Ciencia e industria civil, de 0 a 100', civil)}${figures.join('')}${line('Cazas de quinta generación en servicio', stealth)}</tbody>
       ${known.length ? `<tbody class="makes"><tr><th colspan="3" scope="colgroup">Lo que fabrica</th></tr>${makes.join('')}</tbody>` : ''}</table>
     ${known.length ? '' : '<p class="hint">No consta que ninguno de los dos fabrique armamento pesado propio.</p>'}
     ${notes.map(({ text, links }) => `<p class="hint">${escapeHtml(text)} ${links.map(([name, url]) => link(url, name)).join(' · ')}</p>`).join('')}

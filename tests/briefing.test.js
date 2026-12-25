@@ -129,7 +129,7 @@ test('a gain or a risk too small to round is not written as zero', () => {
   assert.match(line(altered(war, { control: 0.0002, edge: 0.2 }), 'land'), /ocupa menos del 0,1 % del territorio/);
   const edge = states('RUS', 'POL').findLast((w) => !w.over);
   assert.ok(nuclearAlert(edge, 'attacker') > 0);
-  assert.match(line(edge, 'nuclear'), /^\{RUS\} está al borde: cada semana así hay (un|menos del) [\d,]+ % de probabilidad/);
+  assert.match(line(edge, 'nuclear'), /^\{RUS\} está (en tensión|en crisis|al borde): cada semana así hay (un|menos del) [\d,]+ % de probabilidad/);
 });
 
 test('a week without fighting says so', () => {
@@ -145,7 +145,7 @@ test('the report is short, starts with the most important and has nothing broken
     ['VEN', 'GUY'], ['CHN', 'IND'], ['TUV', 'VAT']]) {
     for (const war of states(a, d)) {
       const report = briefing(war);
-      assert.ok(report.length <= 6, `${a}>${d} s${war.week}: ${report.length}`);
+      assert.ok(report.length <= 7, `${a}>${d} s${war.week}: ${report.length}`);
       assert.ok(report.length >= 1 || war.week === 0, `${a}>${d} s${war.week}`);
       for (const { branch, text } of report) {
         assert.ok(branch && text, `${a}>${d} s${war.week}`);
@@ -243,4 +243,41 @@ test('a war that is agreed to stop says so', () => {
   const end = epilogue(stopped);
   assert.match(end.headline, /[Aa]lto el fuego/);
   assert.match(end.why, /\{PAK\} acepta el alto el fuego/);
+});
+
+test('the report tells the mobilisation: who is called up and the troops and tanks sent to the front', () => {
+  const report = briefing(states('RUS', 'UKR', 1).at(-1));
+  const { text } = report.find(({ branch }) => branch === 'muster');
+  assert.match(text, /^El bando de \{RUS\} llama a filas a [\d.]+ personas y envía al frente [\d.]+ soldados y [\d.]+ tanques; el de \{UKR\} llama a filas a [\d.]+ y envía [\d.]+ soldados y \d+ tanques\.$/);
+  // Two tiny countries move nobody.
+  assert.ok(!briefing(states('TUV', 'VAT', 1).at(-1)).some(({ branch }) => branch === 'muster'));
+});
+
+test('the soldiers who watch the land occupied are told with it', () => {
+  const war = states('RUS', 'UKR').findLast((w) => !w.over && w.control > 0.02);
+  assert.match(line(war, 'land'), /[\d.]+ soldados de \{RUS\} vigilan lo ocupado\./);
+});
+
+test('a calm war says nothing of nuclear weapons; a call of the red telephone is always told', () => {
+  const calm = states('USA', 'RUS', 1).at(-1);
+  assert.ok(!briefing(calm).some(({ branch }) => branch === 'nuclear'));
+  const near = altered(calm, {});
+  near.control = 0.3;
+  const { text } = briefing(near).find(({ branch }) => branch === 'nuclear');
+  assert.match(text, /^\{RUS\} está en crisis: /);
+  for (const said of ['{RUS} no contesta el teléfono rojo.', '{RUS} llama por el teléfono rojo.',
+    '{RUS} contesta el teléfono rojo: {USA} y {RUS} hablan durante 4 semanas y baja el riesgo nuclear.']) {
+    const told = briefing({ ...calm, log: [...calm.log, { week: calm.week, text: said }] });
+    assert.ok(told.some((l) => l.branch === 'hotline' && l.text === said), said);
+  }
+});
+
+test('the end of a nuclear war has no winner and says what a study expects', () => {
+  const war = states('USA', 'RUS', 2).at(-1);
+  const over = { ...war, over: { result: 'nuclear', cause: 'nuclear', reason: '{RUS} usa armas nucleares: pierden todos.' } };
+  const end = epilogue(over);
+  assert.equal(end.headline, 'Guerra nuclear: pierden todos');
+  assert.match(end.study.text, /más de 5000 millones de personas/);
+  assert.match(end.study.url, /^https:\/\/pubmed/);
+  assert.equal(epilogue(states('RUS', 'UKR').at(-1)).study, undefined);
 });

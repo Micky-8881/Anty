@@ -1,8 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createWar, playWeek, losses, nuclearAlert } from '../app/js/engine/campaign.js';
-import { aircraftTypes, deployed, arrivals, submarines, warships, alert, hold } from '../app/js/ui/facts.js';
+import { createWar, playWeek, cloneState, losses, nuclearAlert } from '../app/js/engine/campaign.js';
+import { act } from '../app/js/engine/statecraft.js';
+import { R } from '../app/js/engine/params.js';
+import { aircraftTypes, deployed, drafted, arrivals, submarines, warships, alert, hold, hotline } from '../app/js/ui/facts.js';
 
 const data = Object.fromEntries(['countries', 'bases', 'points', 'treaties', 'industry', 'sea', 'air']
   .map((name) => [name, JSON.parse(readFileSync(new URL(`../app/data/${name}.json`, import.meta.url), 'utf8'))]));
@@ -84,14 +86,61 @@ test('nobody holds the air or the sea before the first week, nor where nobody is
   assert.equal(hold(inland, 'attacker', 'sea'), null);
 });
 
-test('the nuclear alert follows the risk of the calculation', () => {
+// A war as it stands, with more of the country occupied.
+const occupied = (state, control) => Object.assign(cloneState(state), { control });
+
+test('the nuclear alert follows the danger of the calculation', () => {
   assert.equal(alert(war('ESP', 'MAR', 3)).level, 'none');
-  assert.equal(alert(war('CHN', 'JPN', 3)).level, 'low');
   assert.equal(alert(war('CHN', 'JPN', 3, undefined, { nuclear: false })).level, 'off');
-  let state = war('RUS', 'POL', 1);
-  while (!state.over && !nuclearAlert(state, 'attacker')) state = playWeek(state);
-  assert.equal(alert(state).level, 'high');
-  assert.equal(alert(state).risk.attacker, nuclearAlert(state, 'attacker'));
+  assert.deepEqual([alert(war('USA', 'RUS', 0)).level, alert(war('USA', 'RUS', 0)).step], ['on', 0]);
+  const tense = occupied(war('USA', 'RUS', 0), 0.2);
+  const { step, steps, risk, soon } = alert(tense);
+  assert.deepEqual([step, steps], [2, { attacker: 0, defender: 2 }]);
+  near(risk.defender, nuclearAlert(tense, 'defender'));
+  // Of ten weeks like this one, in some of them.
+  near(soon, 1 - (1 - risk.defender) ** 10);
+});
+
+test('the red telephone says who is at each end and how it is', () => {
+  assert.equal(hotline(war('CHN', 'JPN', 0), 'attacker'), null);
+  const state = occupied(war('USA', 'RUS', 0), 0.3);
+  const ready = hotline(state, 'defender');
+  assert.deepEqual([ready.mine, ready.theirs, ready.status], ['RUS', 'USA', 'ready']);
+  near(ready.odds, R.hotlineAnswer + 0.75 * R.hotlineUrgency);
+  const move = { kind: 'telefono', target: 'USA' };
+  const seen = new Set();
+  for (let seed = 1; seed <= 30; seed++) {
+    const { state: after, accepted } = act({ ...state, seed }, 'defender', move, data);
+    const { status, left } = hotline(after, 'defender');
+    assert.deepEqual([status, left], accepted ? ['talking', R.hotlineWeeks] : ['silent', 0]);
+    seen.add(status);
+  }
+  assert.equal(seen.size, 2);
+  const ringing = Object.assign(cloneState(state), { hotline: { left: 0, ringing: 'attacker' } });
+  assert.deepEqual([hotline(ringing, 'defender').status, hotline(ringing, 'defender').odds], ['ringing', 1]);
+  assert.equal(hotline({ ...state, over: { result: 'nuclear' } }, 'defender'), null);
+});
+
+test('the tanks of a side are at the front, on their way or at home', () => {
+  const state = war('RUS', 'UKR', 2);
+  for (const side of ['attacker', 'defender']) {
+    const { tanks, tanksFront, tanksComing, tanksHome } = deployed(state, side);
+    near(tanksFront + tanksComing + tanksHome, tanks);
+    assert.ok(tanksFront > 0 && tanksHome >= 0);
+  }
+  const abroad = deployed(war('USA', 'IRN', 2), 'attacker');
+  assert.ok(abroad.tanksComing > 0, `${abroad.tanksComing}`);
+});
+
+test('what each side calls up and sends to the front in a week', () => {
+  const before = drafted(war('RUS', 'UKR', 0), 'attacker');
+  assert.deepEqual(before, { called: 0, sent: 0, tanks: 0 });
+  const state = war('RUS', 'UKR', 1);
+  const { called, sent, tanks } = drafted(state, 'attacker');
+  assert.ok(called > 1000 && sent > 1000 && tanks > 10, JSON.stringify({ called, sent, tanks }));
+  // The tanks go with the troops: the same part of what the country has.
+  const [russia] = state.sides.attacker.members;
+  assert.ok(tanks < russia.counts.tanks && sent < russia.counts.soldiers);
 });
 
 test('nothing breaks with the smallest countries', () => {

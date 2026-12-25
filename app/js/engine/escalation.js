@@ -33,8 +33,10 @@ export function nuclearRisk(state, side) {
 
 const worst = (state) => Math.max(danger(state, 'attacker'), danger(state, 'defender'));
 
-/** The level of the alert, an index of LEVELS. */
-export const ladder = (state) => Math.min(LEVELS.length - 1, Math.floor(worst(state) * (LEVELS.length - 1) + 1e-9));
+/** The level of the alert with so much danger, an index of LEVELS. */
+export const rung = (near) => Math.min(LEVELS.length - 1, Math.floor(near * (LEVELS.length - 1) + 1e-9));
+/** The level of the alert of the war: that of the side in more danger. */
+export const ladder = (state) => rung(worst(state));
 
 /**
  * Who picks up the red telephone on each side, { attacker, defender }, or null:

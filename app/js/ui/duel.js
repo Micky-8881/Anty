@@ -1,11 +1,12 @@
 // The scoreboard over the map: who fights whom, what the war has cost each side
 // so far, who holds the air and the sea, and the banner of the first strike.
+import { LEVELS } from '../engine/escalation.js';
 import { alert, hold, scores } from './facts.js';
 import { escapeHtml, num, pct, pct1 } from './format.js';
 
 const SIDES = ['attacker', 'defender'];
 const COUNTERS = [['troops', 'militares'], ['civilians', 'civiles'], ['aircraft', 'aviones'], ['ships', 'buques']];
-const LEVELS = { off: 'no permitida', none: 'sin armas', low: 'alerta baja', high: 'alerta alta' };
+const UNARMED = { off: 'no permitida', none: 'sin armas' };
 const LONG = 11; // letters of a name that needs a smaller size
 const BANNER_MS = 4200; // that the banner of the first strike stays
 
@@ -48,11 +49,11 @@ export function createDuel(root, banner, { byId }) {
     /** The state of the war, for the player of `mine`. */
     render(next, mine) {
       war = next;
-      const { level } = alert(war);
+      const { level, step } = alert(war);
       root.innerHTML = `${side('attacker', mine === 'attacker')}
         <div class="duel-middle"><strong id="week">Semana ${war.week}</strong>
           <div class="holds">${domain('air', 'Aire', mine)}${domain('sea', 'Mar', mine)}</div>
-          <small>Ocupado ${pct1(war.control)} · <span class="alert ${level}">Nuclear: ${LEVELS[level]}</span></small></div>
+          <small>Ocupado ${pct1(war.control)} · <span class="alert${level === 'on' ? ` rung${step}` : ''}">Nuclear: ${UNARMED[level] ?? LEVELS[step]}</span></small></div>
         ${side('defender', mine === 'defender')}`;
       nodes = [...root.querySelectorAll('[data-kind]')];
       to = scores(war);

@@ -11,6 +11,7 @@ import { iconUrl } from './ui/sprites.js';
 import { renderSide, renderCompare, renderDiplomacy, renderWarnings } from './ui/cards.js';
 import { renderNews, renderPresent, renderLegend, renderEnding } from './ui/dashboard.js';
 import { createDuel } from './ui/duel.js';
+import { createRing } from './ui/ring.js';
 import { createTechnology } from './ui/technology.js';
 import { createPost } from './ui/post.js';
 import { createStatecraft } from './ui/statecraft.js';
@@ -18,6 +19,7 @@ import { createAuto } from './ui/auto.js';
 import { createReport } from './ui/report.js';
 import { createEvolution } from './ui/evolution.js';
 import { renderAbout } from './ui/about.js';
+import { hotline } from './ui/facts.js';
 import { checkedSetup, configOf, freshChoices, newSetup, sideOf } from './ui/setup.js';
 import { createStore, pack, unpack } from './ui/store.js';
 import { escapeHtml, withIndustry, withNames } from './ui/format.js';
@@ -118,7 +120,7 @@ async function main() {
       $('#notice').hidden = true;
       render();
       duel.announce();
-      return !shown().over;
+      return !shown().over && !shown().hotline.ringing; // it waits for the player to answer
     },
     frame(t) {
       globe.frame(t);
@@ -145,6 +147,7 @@ async function main() {
     data,
     restart,
     ordered: save,
+    call: () => call(),
     advance(weeks) {
       reveal();
       if (weeks === 1) {
@@ -152,7 +155,7 @@ async function main() {
         return;
       }
       player.stop();
-      for (let i = 0; i < weeks && !war.over; i++) week();
+      for (let i = 0; i < weeks && !war.over && !(i && war.hotline.ringing); i++) week();
       closed = false;
       $('#notice').hidden = true;
       player.show(render); // the last of those weeks
@@ -163,18 +166,17 @@ async function main() {
       renderDiplomacy($('#allies'), configOf(setup), shown(), { byId, treaties: data.treaties });
     },
   });
-  const statecraft = createStatecraft($('#statecraft'), {
-    byId,
-    data,
-    ordered: save,
-    act(move) {
-      player.stop();
-      duel.hush();
-      decide(move);
-      render();
-      return war;
-    },
-  });
+  // A diplomatic move of the player.
+  function act(move) {
+    player.stop();
+    duel.hush();
+    decide(move);
+    render();
+    return war;
+  }
+  const call = () => act({ do: 'telefono', target: hotline(war, mySide()).theirs });
+  const statecraft = createStatecraft($('#statecraft'), { byId, data, ordered: save, act });
+  const ring = createRing($('#ring'), { byId, answer: call, sound });
   const auto = createAuto($('#auto'), { byId, data });
   const report = createReport($('#toll'), $('#factories'), { byId, data });
   const technology = createTechnology($('#technology'), { byId, data });
@@ -285,9 +287,11 @@ async function main() {
     renderEnd();
   }
 
-  // The card of the ending waits until the map is at rest.
+  // The card of the ending, and a call of the other side, wait until the map is at rest.
   function renderEnd() {
     const seen = shown();
+    ring.render(commanding() && !player.busy() ? hotline(war, mySide()) : null, war);
+    $('#map').classList.toggle('lost', seen.over?.result === 'nuclear' && !player.busy());
     const card = $('#ending');
     const visible = Boolean(seen.over) && !closed && !player.busy();
     if (visible && told !== seen) {

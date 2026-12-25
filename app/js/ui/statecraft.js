@@ -8,6 +8,8 @@ const MOVES = [
   { kind: 'alto', title: 'Proponer un alto el fuego', effect: 'Si aceptan, la guerra termina.', verb: 'Proponer' },
   { kind: 'combatir', title: 'Pedir a un socio que combata', effect: 'Entra en la guerra con sus fuerzas. Contesta una sola vez.',
     verb: 'Pedir' },
+  { kind: 'telefono', title: 'Usar el teléfono rojo', verb: 'Llamar',
+    effect: 'Si contestan, Estados Unidos y Rusia hablan: baja el riesgo nuclear y es más fácil un alto el fuego.' },
   { kind: 'ayuda', title: 'Pedir material a un país neutral', effect: 'Envía armas y parte de sus obuses cada semana.',
     verb: 'Pedir' },
   { kind: 'mediacion', title: 'Pedir una mediación', effect: 'Con un mediador es más fácil acordar un alto el fuego.',
@@ -71,6 +73,8 @@ export function createStatecraft(root, { byId, data, act, ordered }) {
     const { verb } = MOVES.find((move) => move.kind === kind);
     button.disabled = !offer || offer.used;
     if (!offer) button.textContent = verb;
+    else if (kind === 'telefono' && game.war.hotline.left) button.textContent = 'Hablando';
+    else if (kind === 'telefono' && offer.probability === 1) button.textContent = 'Contestar';
     else if (kind === 'combatir' && offer.used) button.textContent = 'Ya contestó';
     else if (offer.used) button.textContent = 'Hecho';
     else button.textContent = offer.veto ? `${verb} (0 %)` : `${verb} (${pct(offer.probability)})`;
@@ -100,6 +104,7 @@ export function createStatecraft(root, { byId, data, act, ordered }) {
     const { war, side } = game;
     const rival = war[side === 'attacker' ? 'defender' : 'attacker'];
     const lines = [];
+    if (war.hotline.left) lines.push(`${name('USA')} y ${name('RUS')} hablan por el teléfono rojo.`);
     if (war.mediator) lines.push(`${name(war.mediator)} media entre las partes.`);
     if (war.resolution) lines.push(`El Consejo de Seguridad condenó a ${name(war.resolution)}.`);
     for (const id of war.condemned) lines.push(`La Asamblea General condenó a ${name(id)}.`);

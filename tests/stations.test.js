@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createWar, playWeek } from '../app/js/engine/campaign.js';
+import { createWar, playWeek, cloneState } from '../app/js/engine/campaign.js';
+import { act } from '../app/js/engine/statecraft.js';
 import { aiOrders } from '../app/js/engine/ai.js';
 import { STATIONS, survey } from '../app/js/ui/stations.js';
 
@@ -92,6 +93,19 @@ test('land: the front, what is on the way and what limits an attacker', () => {
   const neighbour = text('land', war('RUS', 'UKR', 2), 'attacker');
   assert.doesNotMatch(neighbour, /desembarcar/);
   assert.match(neighbour, /Soldados en el frente [\d.]+ .*Reserva de obuses [\d,]+ semanas/);
+  assert.match(neighbour, /Llamados a filas esta semana [\d.]+ .*Tanques en el frente [\d.]+ .*Tanques en casa [\d.]+/);
+});
+
+test('land: what is occupied, who lives there and how many soldiers watch them', () => {
+  let state = war('RUS', 'UKR', 1);
+  while (state.control < 0.05) state = playWeek(state);
+  for (const side of ['attacker', 'defender']) {
+    const said = text('land', state, side);
+    assert.match(said, /Ocupado de Ucrania \d+(,\d)? % · [\d,]+ millones de habitantes/);
+    assert.match(said, /Vigilan lo ocupado [\d.]+ de [\d.]+ necesarios/);
+    assert.match(said, /20 soldados por cada 1\.000 habitantes/);
+  }
+  assert.doesNotMatch(text('land', war('RUS', 'UKR'), 'attacker'), /Vigilan lo ocupado/);
 });
 
 test('nuclear: the risk of the coming week, who has them and the rule', () => {
@@ -102,10 +116,34 @@ test('nuclear: the risk of the coming week, who has them and the rule', () => {
   const state = war('RUS', 'POL');
   const worn = { ...state, sides: { ...state.sides, attacker: { ...state.sides.attacker, morale: 10 } } };
   assert.match(text('nuclear', worn, 'attacker'), /Riesgo de que Rusia las use esta semana 0,1 %/); // 0.4 % × 0.3
+  assert.match(text('nuclear', worn, 'attacker'), /En 10 semanas así, de que las use alguno 1,2 %/);
+  const drop = { ...state, sides: { ...state.sides, attacker: { ...state.sides.attacker, morale: 80 } } };
+  assert.match(text('nuclear', drop, 'attacker'), /Riesgo de que Rusia las use esta semana menos del 0,1 %/);
   const off = text('nuclear', war('CHN', 'JPN', 0, { choices: { nuclear: false } }), 'defender');
   assert.match(off, /están desactivadas/);
   assert.doesNotMatch(off, /Riesgo/);
   assert.match(text('nuclear', war('BRA', 'ARG'), 'attacker'), /Tu bando Sin armas nucleares\. El rival Sin armas nucleares\./);
+});
+
+test('nuclear: the alert is a ladder with the level of now marked', () => {
+  const at = (control) => html('nuclear', Object.assign(cloneState(war('USA', 'RUS')), { control }), 'attacker');
+  const marked = (page) => page.match(/<li[^>]*aria-current="true"[^>]*>([^<]+)</)[1];
+  assert.deepEqual([0, 0.1, 0.2, 0.3, 0.4].map((c) => marked(at(c))), ['Calma', 'Vigilancia', 'Tensión', 'Crisis', 'Al borde']);
+});
+
+test('nuclear: the red telephone, with the odds of an answer, only between the two that have it', () => {
+  const crisis = Object.assign(cloneState(war('USA', 'RUS')), { control: 0.3 });
+  assert.match(text('nuclear', crisis, 'attacker'), /Teléfono rojo .*Llamar a Rusia \(80 %\)/);
+  assert.match(html('nuclear', crisis, 'attacker'), /<button[^>]*id="hotline"/);
+  // Ukraine has no line of its own: it asks the United States.
+  assert.match(text('nuclear', war('RUS', 'UKR'), 'defender'), /Pedir a Estados Unidos que llame a Rusia/);
+  assert.doesNotMatch(html('nuclear', war('CHN', 'JPN'), 'attacker'), /id="hotline"/);
+  assert.match(text('nuclear', war('CHN', 'JPN'), 'attacker'), /solo une a Estados Unidos y Rusia/);
+  const ringing = Object.assign(cloneState(crisis), { hotline: { left: 0, ringing: 'defender' } });
+  assert.match(text('nuclear', ringing, 'attacker'), /Rusia está llamando\. Contestar/);
+  const { state: talking } = act(ringing, 'attacker', { kind: 'telefono', target: 'RUS' }, data);
+  assert.match(text('nuclear', talking, 'attacker'), /están hablando: quedan 4 semanas/);
+  assert.doesNotMatch(html('nuclear', talking, 'attacker'), /id="hotline"/);
 });
 
 test('intelligence: what the rival has, what is on its way and the orders it will give', () => {
