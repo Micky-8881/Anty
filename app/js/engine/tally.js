@@ -1,4 +1,6 @@
-// The losses of a war, country by country and week by week. Pure.
+// What each country has left in a war and what it has lost. Pure.
+import { groundAlive } from './roster.js';
+
 const KINDS = ['soldiers', 'tanks', 'aircraft', 'ships'];
 
 // Whole numbers that add up to the total as it is rounded: the amounts with the
@@ -26,6 +28,29 @@ export function casualties(war) {
     return [first, ...allies.sort((a, b) => b.soldiers - a.soldiers || b.aircraft - a.aircraft || b.ships - a.ships)];
   };
   return { attacker: rows('attacker'), defender: rows('defender') };
+}
+
+/**
+ * What a member of a coalition has now, in people and equipment: all of it, and
+ * the part at the front, flying and sailing. `perPoint` is soldiers per point of land.
+ */
+export function strength(member) {
+  const { ground, air, navy, counts, built, toll } = member;
+  const points = groundAlive(member);
+  const soldiers = counts.soldiers + member.recruits - toll.soldiers;
+  const perPoint = points > 0 ? soldiers / points : 0;
+  const aircraft = counts.aircraft + built.aircraft - toll.aircraft;
+  const ships = counts.ships + built.ships - toll.ships;
+  return {
+    perPoint,
+    soldiers,
+    front: ground.theater * perPoint,
+    tanks: counts.tanks + built.tanks - toll.tanks,
+    aircraft,
+    flying: air.pts > 0 ? aircraft * (member.airNow / air.pts) : 0,
+    ships,
+    sailing: navy.pts > 0 ? ships * (member.seaNow / navy.pts) : 0,
+  };
 }
 
 /** What a country lost in each week, from the running totals of the history. */

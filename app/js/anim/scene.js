@@ -3,7 +3,7 @@
 // Pure: no DOM, no randomness.
 import { R } from '../engine/params.js';
 import { seaRoute } from '../engine/sea.js';
-import { casualties } from '../engine/tally.js';
+import { casualties, strength } from '../engine/tally.js';
 import { clamp, fract, dist, between, shifted, heading, extent, track, along, beside } from './paths.js';
 import { seaward, offing, berths, columns } from './afloat.js';
 import { theatre, fighting, FRAME_KM } from './theatre.js';
@@ -49,23 +49,6 @@ function allot(groups, unit, most) {
   const spare = n - parts.reduce((sum, p) => sum + Math.floor(p.exact), 0);
   return parts.sort((a, b) => (b.exact % 1) - (a.exact % 1))
     .map((p, i) => ({ ...p.group, icons: Math.floor(p.exact) + (i < spare ? 1 : 0) }));
-}
-
-// People and equipment of a member, from its points.
-function strength(member) {
-  const g = member.ground;
-  const points = g.home + g.theater + g.reserve + g.transit.reduce((sum, t) => sum + t.pts, 0);
-  const soldiers = member.counts.soldiers + member.recruits - member.toll.soldiers;
-  const perPoint = points > 0 ? soldiers / points : 0;
-  const aircraft = member.counts.aircraft + member.built.aircraft - member.toll.aircraft;
-  const ships = member.counts.ships + member.built.ships - member.toll.ships;
-  return {
-    perPoint,
-    theater: g.theater * perPoint,
-    aircraft: member.air.pts > 0 ? aircraft * (member.airNow / member.air.pts) : 0,
-    ships,
-    present: member.navy.pts > 0 ? ships * (member.seaNow / member.navy.pts) : 0,
-  };
 }
 
 const fields = (data, id) => (data.airbases?.[id] ?? [])
@@ -141,16 +124,16 @@ export function buildScene(state, data, orders = {}, { viewer = null, small = fa
       const force = strength(member);
       const fleet = patrol(member, side, state, geo, gap, data);
       entry.fleet = fleet;
-      if (force.aircraft >= 0.5) groups.aircraft[side].push({ member: member.id, count: force.aircraft, bases, fleet,
+      if (force.flying >= 0.5) groups.aircraft[side].push({ member: member.id, count: force.flying, bases, fleet,
         carriers: member.counts.carriers });
       const part = (ships) => ships / (member.counts.ships + member.built.ships || 1);
-      if (fleet && force.present >= 0.5) groups.ships[side].push({ member: member.id, count: force.present,
-        part: part(force.present), fleet, sailing: null });
+      if (fleet && force.sailing >= 0.5) groups.ships[side].push({ member: member.id, count: force.sailing,
+        part: part(force.sailing), fleet, sailing: null });
       // The rest of the fleet on its way to the theater.
       if (fleet && !fleet.there && member.access.sea) {
         const most = Math.min(side === 'attacker' ? R.attackCommit : 1,
           member.expeditionary ? R.expeditionNavy : 1) * (orders[side]?.sea ?? 1);
-        const coming = force.ships * most - force.present;
+        const coming = force.ships * most - force.sailing;
         const share = (week) => clamp((week - member.joinWeek) / Math.max(1, member.access.weeks));
         if (coming >= 0.5) {
           const sailing = { from: share(state.week) * fleet.stationKm, to: share(state.week + 1) * fleet.stationKm };
@@ -160,7 +143,7 @@ export function buildScene(state, data, orders = {}, { viewer = null, small = fa
           }
         }
       }
-      if (force.theater >= 0.5) groups.soldiers[side].push({ member: member.id, count: force.theater });
+      if (force.front >= 0.5) groups.soldiers[side].push({ member: member.id, count: force.front });
       for (const convoy of member.ground.transit) {
         const count = convoy.pts * force.perPoint;
         if (count < 0.5) continue;
