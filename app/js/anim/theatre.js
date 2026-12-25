@@ -51,8 +51,8 @@ function spread(list, apart, others = []) {
 
 /**
  * Where the war is: `occupied` is the land of the invaded country within `km`
- * of the `entry` points, as much of it as the war says, and `label` a place in
- * the middle of it (null without any); `front`, 8 points of the
+ * of the `entry` points, as much of it as the war says, `label` a place in
+ * the middle of it (null without any) and `spots` more of them; `front`, 8 points of the
  * land still free next to it; `near`, the land the map shows; target[side](i),
  * what its aircraft attack. `deploy(apart)` gives stand[side](i), where the units
  * of each army are, `apart` km from each other, and how many attackers fit on the
@@ -77,7 +77,7 @@ export function theatre(state, data) {
     const deep = clamp(state.control * 0.9, 0, 0.95);
     const line = (side) => (i) => between(reach[i % Math.min(8, reach.length)], centre,
       clamp(deep + (side === 'attacker' ? -0.02 : 0.15) + Math.floor(i / 8) * 0.04, 0, 0.98));
-    return { ...base, occupied: { km: 0, entry: [], label: null }, front: reach.slice(0, 8), near: [...reach.slice(0, 8), centre],
+    return { ...base, occupied: { km: 0, entry: [], label: null, spots: [] }, front: reach.slice(0, 8), near: [...reach.slice(0, 8), centre],
       target: { attacker: line('defender'), defender: line('attacker') },
       deploy: () => ({ held: Infinity, stand: { attacker: line('attacker'), defender: line('defender') } }) };
   }
@@ -132,7 +132,7 @@ export function theatre(state, data) {
   const near = patches.filter((p) => p.km <= Math.min(FRAME_KM, soil.reach(FRAME_SHARE))).map((p) => p.at);
   return {
     ...base,
-    occupied: { km, entry, label: ours[Math.floor(ours.length / 2)] ?? null },
+    occupied: { km, entry, label: ours[Math.floor(ours.length / 2)] ?? null, spots: ours },
     front: Array.from({ length: 8 }, (_, i) => line[Math.floor((i * line.length) / 8)]),
     near: near.length ? near : [beach],
     target: { attacker: strike(theirs, 0.35), defender: strike(ours.length ? ours : theirs, ours.length ? 0.35 : 0.1) },

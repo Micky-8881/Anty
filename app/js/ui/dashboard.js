@@ -49,6 +49,9 @@ export function renderLegend(root, scene, { icon, usa }) {
     <ul class="colours">
       <li><i class="attacker"></i>Bando atacante</li><li><i class="defender"></i>Bando defensor</li>
       <li><i class="support"></i>Borde a trazos: solo envía material</li>
+      ${scene.occupied.share[1] >= 0.005 ? '<li><i class="held"></i>Zona ocupada</li>' : ''}
+      ${scene.roads.length ? '<li><i class="road"></i>Columna hacia el frente</li>' : ''}
+      ${scene.subs.some((sub) => sub.contact === undefined) ? '<li><i class="sonar"></i>Submarino que solo ve su bando</li>' : ''}
       <li><img src="${icon('post-chief')}" width="30" height="24" alt="">Puesto de mando</li>
       <li><img src="${icon('runway')}" width="30" height="24" alt="">Base aérea en uso</li>
       ${usa ? '<li id="legend-usa"><i class="base"></i>Bases de EE. UU.</li>' : ''}

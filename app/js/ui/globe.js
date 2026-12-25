@@ -2,15 +2,17 @@
 // forces move. Three canvases, one over the other: the picture, what stands
 // still and the icons, which are the only thing drawn in each frame.
 import { place } from '../anim/scene.js';
+import { dist, ease } from '../anim/paths.js';
 import { createCamera, mix } from './camera.js';
 import { createOutlines } from './outlines.js';
 import { createGround } from './ground.js';
 import { createStill, write, BODY } from './still.js';
 import { createSprites } from './sprites.js';
 import { createBlasts } from './blast.js';
-import { drawHit, drawFigure, drawContact } from './effects.js';
+import { drawHit, drawFigure, drawContact, drawSonar } from './effects.js';
 import { listen } from './gestures.js';
 import { describe } from './tips.js';
+import { pct1 } from './format.js';
 
 const LAYERS = ['troop', 'convoy', 'sub', 'ship', 'carrier', 'air']; // from the ground up
 const REACH = { mouse: 14, touch: 24 }; // px around an icon that count as touching it
@@ -49,7 +51,7 @@ export function createGlobe(elements, { countries, world, bases, land, ground: i
   let resting = true; // between weeks
   let touchable = []; // icons on screen: { x, y, icon }
   let spots = []; // the same, of what stands still
-  let names = [];
+  let written = { names: [], held: null }; // over the icons
   let due = 0; // the next drawing of the whole map
   let moving = false;
   let slow = false; // this machine cannot redraw the whole map in every frame
@@ -76,7 +78,7 @@ export function createGlobe(elements, { countries, world, bases, land, ground: i
   // Go to another view; without animations, at once.
   function travel(next) {
     cancelAnimationFrame(trip);
-    if (calm.matches || document.hidden || !names.length) {
+    if (calm.matches || document.hidden || !written.names.length) {
       camera = next;
       moving = false;
       draw();
@@ -87,7 +89,7 @@ export function createGlobe(elements, { countries, world, bases, land, ground: i
     moving = true;
     const step = (now) => {
       const part = clamp((now - start) / TRAVEL, 0, 1);
-      camera = mix(from, next, part * part * (3 - 2 * part));
+      camera = mix(from, next, ease(part));
       moving = part < 1;
       draw();
       if (moving) trip = requestAnimationFrame(step);
@@ -150,11 +152,19 @@ export function createGlobe(elements, { countries, world, bases, land, ground: i
       Object.assign(elements.ground, { width: wide, height: tall });
     }
     picture.draw(camera, fine);
-    under.setTransform(size.ratio, 0, 0, size.ratio, 0, 0);
-    under.clearRect(0, 0, size.width, size.height);
-    ({ spots, names } = still.paint(under, camera, view, { free: free(), plain: moving && slow, small: size.width < PHONE }));
+    settleStill();
     compose();
   }
+
+  // What stands still, for the moment that the map shows.
+  function settleStill() {
+    under.setTransform(size.ratio, 0, 0, size.ratio, 0, 0);
+    under.clearRect(0, 0, size.width, size.height);
+    ({ spots, ...written } = still.paint(under, camera, view,
+      { free: free(), plain: moving && slow, small: size.width < PHONE, playing: !resting }));
+  }
+  // Whether the front moves in the week being shown.
+  const advancing = () => view.scene.occupied.before !== view.scene.occupied.km;
 
   const project = (at) => (camera.visible(at) ? camera.project(at) : null);
 
@@ -167,6 +177,7 @@ export function createGlobe(elements, { countries, world, bases, land, ground: i
     top.clearRect(0, 0, width, height);
     touchable = [];
     const scale = clamp(width / 1000, 0.76, 1);
+    if (!resting && advancing()) still.advance(top, camera, view, moment);
     const paint = (icon) => {
       const at = project([icon.lng, icon.lat]);
       if (!at || at[0] < -60 || at[1] < -60 || at[0] > width + 60 || at[1] > height + 60) return;
@@ -174,6 +185,7 @@ export function createGlobe(elements, { countries, world, bases, land, ground: i
       const [nx, ny] = camera.project(icon.next);
       const angle = nx === x && ny === y ? 0 : Math.atan2(ny - y, nx - x);
       if (icon.contact) drawContact(top, x, y, scale);
+      else if (icon.kind === 'sub') drawSonar(top, x, y, icon.side, moment, scale);
       sprites.draw(top, icon.shape, icon.side, x, y, angle, { scale, ratio, height: icon.height,
         deep: icon.kind === 'sub' && !icon.contact,
         moving: icon.kind === 'air' ? !icon.waiting : icon.kind !== 'sub' && icon.kind !== 'troop' && !icon.land });
@@ -192,7 +204,7 @@ export function createGlobe(elements, { countries, world, bases, land, ground: i
     hits(['ground', 'sea']);
     for (const icon of icons.filter((i) => i.kind === 'air')) paint(icon);
     hits(['air']);
-    still.paintNames(top, names, scene.tolls);
+    still.paintNames(top, written, scene, moment);
     if (!resting) {
       const taken = [];
       const said = scene.hits.filter((hit) => hit.says).sort((a, b) => a.start - b.start);
@@ -212,6 +224,10 @@ export function createGlobe(elements, { countries, world, bases, land, ground: i
     if (!country) return null;
     for (const [side, members] of [['atacante', view.attackers], ['defensor', view.defenders]]) {
       const member = members.find((m) => m.id === country.id);
+      const { km, entry, share } = view.scene.occupied;
+      if (country.id === view.defenderId && entry.some((spot) => dist(spot, at) <= km)) {
+        return [country.name, `Zona ocupada por ${byId[view.attackerId].name}: ${pct1(share[1])} del país.`];
+      }
       if (member) return [country.name, member.role === 'principal' ? `Es el ${side}.` : `Del lado ${side}, como ${member.role}.`];
     }
     return [country.name];
@@ -293,14 +309,17 @@ export function createGlobe(elements, { countries, world, bases, land, ground: i
     },
     /** Move the icons to moment `t` (0 to 1) of the week. */
     frame(t) {
+      const starts = resting;
       moment = t;
       resting = false;
+      if (starts && advancing()) settleStill();
       compose();
     },
     /** The week is over: everything at its place, with what was hit. */
     rest() {
       moment = 1;
       resting = true;
+      if (advancing()) settleStill();
       compose();
     },
     /** The size of the part where the map frames the war, in px; null while it has none. */

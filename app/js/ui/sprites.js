@@ -12,8 +12,8 @@ export const TINTS = {
 };
 // Wing span of an aircraft and length of the others, in px.
 export const SIZE = { heavy: 25, stealth: 22, delta: 21, light: 20, bomber: 40, wing: 42, attack: 23, radar: 37, tanker: 41,
-  drone: 26, heli: 21, carrier: 54, destroyer: 33, frigate: 27, amphib: 33, cargo: 33, sub: 33, missileSub: 44,
-  tank: 19, truck: 17 };
+  drone: 26, heli: 21, carrier: 54, destroyer: 33, frigate: 27, amphib: 33, cargo: 33, sub: 42, missileSub: 54,
+  tank: 24, truck: 21 };
 const FULL = 2 * Math.PI;
 const TRAIL = 1.7; // from the middle of an icon to the end of what it leaves behind, in sizes
 
@@ -124,7 +124,7 @@ function vessel(c, shape, size, tint, { deep, moving }) {
   const s = size / long;
   c.lineJoin = 'round';
   if (moving && !deep) wake(c, size, Math.max(...body.map((p) => p[1])) * s);
-  if (deep) c.globalAlpha = 0.8;
+  if (deep) c.globalAlpha = 0.95;
   outline(c, body, s);
   if (!deep) {
     c.lineWidth = 2;

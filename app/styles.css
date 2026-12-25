@@ -170,6 +170,9 @@ progress { accent-color: var(--defender); }
 .legend-card i.attacker { background: var(--attacker); }
 .legend-card i.defender { background: var(--defender); }
 .legend-card i.support { background: none; border: 2px dashed var(--soft); }
+.legend-card i.held { background: repeating-linear-gradient(-45deg, #ffb3a6 0 1.5px, #a83a30 1.5px 5px); box-shadow: 0 0 0 1.5px #ffd3c9; }
+.legend-card i.road { width: 22px; height: 0; margin: 0 4px; border-radius: 0; border-top: 3px dashed #ffb3a6; }
+.legend-card i.sonar { border: 2px solid #c4e4ff; border-radius: 50%; box-shadow: 0 0 0 3px rgba(196, 228, 255, 0.3); }
 .legend-card i.base { width: 9px; height: 9px; margin: 0 10.5px; border-radius: 0; background: #fff; transform: rotate(45deg); }
 .legend-card i.fire { border-radius: 50%; background: radial-gradient(#ffecaa, #ffb040 45%, #ec6024 75%, transparent); }
 

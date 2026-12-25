@@ -5,7 +5,7 @@ import { R } from '../engine/params.js';
 import { seaRoute } from '../engine/sea.js';
 import { groundAlive } from '../engine/roster.js';
 import { casualties, strength } from '../engine/tally.js';
-import { clamp, fract, dist, between, shifted, heading, extent, track, along, beside } from './paths.js';
+import { clamp, ease, fract, dist, between, shifted, heading, extent, track, along, beside } from './paths.js';
 import { seaward, offing, berths, columns } from './afloat.js';
 import { theatre, fighting, FRAME_KM } from './theatre.js';
 import { columnsOf, depots } from './roads.js';
@@ -26,7 +26,9 @@ const SIDES = ['attacker', 'defender'];
 const GOLDEN = 0.618034;
 const OFFSHORE = { attacker: 4, defender: 1.5 }; // from the port to the station, in gaps between ships
 const LANES = { warships: 3, transports: 4 }; // columns of a fleet under way
+const APART = 0.74; // from one unit of an army to the next, in gaps
 const ROW = 1.3; // from one ship to the next of its column, in gaps
+const PLACES = 24; // of an army, among which a column picks where to go
 const CONTACT = 0.1; // part of the week before it attacks when a submarine of the enemy comes in sight
 
 // Kilometres between ships so that they do not cover each other on a map that
@@ -125,11 +127,11 @@ export function buildScene(state, data, orders = {}, { viewer = null, small = fa
   const close = (spot) => geo.front.some((point) => dist(point, spot) < FRAME_KM);
   const shown = [...geo.near, ...members.flatMap((m) => m.bases.map((b) => [b.lng, b.lat])).filter(close)];
   const gap = spacing(shown, screen);
-  const { held, stand } = geo.deploy(0.62 * gap);
+  const { held, stand } = geo.deploy(APART * gap);
   // Where the war was a week before: the troops and the front move from there.
   const since = state.history?.[state.week - 1]?.control ?? state.control;
   const past = since === state.control ? null : theatre({ ...state, control: since }, data);
-  const stood = past?.deploy(0.62 * gap).stand;
+  const stood = past?.deploy(APART * gap).stand;
   const carriers = [];
   for (const side of SIDES) {
     for (const kind of Object.keys(groups)) groups[kind][side] = [];
@@ -279,11 +281,9 @@ export function buildScene(state, data, orders = {}, { viewer = null, small = fa
       const convoy = { side, member: group.member, count: group.count, tanks: group.tanks, land: group.land, shape: 'cargo' };
       if (!group.path) {
         if (!group.icons) continue;
-        const first = n;
         const columns = columnsOf({ from: depots(data.posts?.[group.member], geo.front, gap, geo.at(group.member)),
-          via: group.via && geo.at(group.via), target: (k) => stand[side](first + 2 * k), icons: group.icons,
+          via: group.via && geo.at(group.via), spots: Array.from({ length: PLACES }, (_, i) => stand[side](i, side === 'defender' ? contested : 0)), icons: group.icons,
           main: group.member === state[side], armoured: byId.get(group.member).tanks > 0, gap, dry: data.land?.dry });
-        n += 2;
         for (const { way, ...vehicle } of columns) {
           scene.convoys.push({ ...convoy, ...vehicle, path: way.points, way, p0: group.p0, p1: group.p1 });
         }
@@ -452,7 +452,7 @@ export function place(scene, t = 0, resting = false) {
     out.push(sprite('convoy', convoy, beside(way, km, aside, wide), beside(way, km + 40, aside, wide),
       { progress, land: convoy.land, tanks: convoy.tanks }));
   }
-  const moved = week * week * (3 - 2 * week);
+  const moved = ease(week);
   for (const troop of scene.troops) {
     const { from, at } = troop;
     out.push(sprite('troop', troop, from === at || moved === 1 ? at : between(from, at, moved), troop.facing));

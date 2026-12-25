@@ -2,6 +2,7 @@
 // keeps burning and how much was lost. The scene says where and when
 // (anim/hits.js), and the explosions themselves are in blast.js.
 import { num } from './format.js';
+import { TINTS } from './sprites.js';
 import { write, BODY } from './still.js';
 
 const FULL = 2 * Math.PI;
@@ -84,6 +85,21 @@ export function drawFigure(c, { kind, start, lost }, { at: [x, y], t, scale = 1 
   c.save();
   c.globalAlpha = Math.min(1, part / 0.08, (1 - part) / 0.25);
   write(c, text, x, top, `600 15px ${BODY}`, '#ffe2a8');
+  c.restore();
+}
+
+/** The rings that go out from a submarine that its own side sees, at moment `t`. */
+export function drawSonar(c, x, y, side, t, scale = 1) {
+  c.save();
+  [c.strokeStyle] = TINTS[side];
+  c.lineWidth = 1.5;
+  for (const late of [0, 0.5]) {
+    const part = (2 * t + late) % 1;
+    c.globalAlpha = 0.6 * (1 - part);
+    c.beginPath();
+    c.arc(x, y, (18 + 22 * part) * scale, 0, FULL);
+    c.stroke();
+  }
   c.restore();
 }
 

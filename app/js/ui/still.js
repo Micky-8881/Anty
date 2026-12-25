@@ -1,11 +1,11 @@
 // What stands still on the map while the week goes by: who holds each country,
 // what is occupied, the sea lanes, the air bases, the headquarters and the names.
 import { place } from '../anim/scene.js';
-import { dist } from '../anim/paths.js';
+import { dist, ease } from '../anim/paths.js';
 import { ring, stroke, pack, circle } from './outlines.js';
 import { drawPost, drawRunway, TINTS } from './sprites.js';
 import { placeNames, spread, over, around } from './labels.js';
-import { num } from './format.js';
+import { num, pct, pct1 } from './format.js';
 
 const KM_PER_DEGREE = 111.2;
 const FILL = { attacker: '224, 64, 47', defender: '47, 143, 232' };
@@ -14,6 +14,8 @@ const EDGE = { attacker: '#ff8a7a', defender: '#8cc8ff' }; // of the countries o
 const STRENGTH = { principal: { fill: 0.24, line: 1.4 }, aliado: { fill: 0.16, line: 1 }, socio: { fill: 0, line: 0.8 } };
 const NAMES = 12; // countries with their name on
 const LONG = 18; // letters of a place that is written up to its comma
+const FRONT_STEPS = 24; // places the front goes through in a week
+const EARTH_KM = 6371;
 const LANE_STEP = 3; // degrees between the points of a sea lane
 export const DISPLAY = '"Barlow Condensed", "Arial Narrow", sans-serif';
 export const BODY = '"IBM Plex Sans", system-ui, sans-serif';
@@ -45,9 +47,25 @@ function fine(points) {
   return out;
 }
 
+// Thin slanted lines, to tell occupied land from the country of the attacker.
+function stripes() {
+  const image = Object.assign(document.createElement('canvas'), { width: 16, height: 16 });
+  const c = image.getContext('2d');
+  c.strokeStyle = 'rgba(255, 214, 204, 0.34)';
+  c.lineWidth = 2.6;
+  for (const x of [-16, -8, 0, 8, 16]) {
+    c.beginPath();
+    c.moveTo(x - 2, 18);
+    c.lineTo(x + 18, -2);
+    c.stroke();
+  }
+  return image;
+}
+
 export function createStill({ byId, land, outlines, bases }) {
   const lanes = new WeakMap(); // the points of a sea lane → its line
-  const fronts = new WeakMap(); // what is occupied → its circles
+  const fronts = new WeakMap(); // what is occupied → how far → its circles
+  let hatch = null; // the pattern of the occupied land
   const patches = (id) => {
     const spots = land.patches(id).filter((p) => p.weight >= 0.5).map((p) => p.at);
     return spots.length ? spots : [[byId[id].lng, byId[id].lat]];
@@ -77,36 +95,75 @@ export function createStill({ byId, land, outlines, bases }) {
     c.setLineDash([]);
   }
 
-  // The land within so many km of where the attackers came in, in their colour,
-  // with a bright front line. Along a border, once they hold a strip of it.
-  function occupation(c, camera, id, occupied) {
-    const { km, entry: [first, second] } = occupied;
-    if (!(km > (second ? 0.6 * dist(first, second) : 0))) return;
-    if (!fronts.has(occupied)) {
-      fronts.set(occupied, occupied.entry.map((spot) => circle(spot, occupied.km / KM_PER_DEGREE)));
-    }
-    const circles = fronts.get(occupied);
-    c.save();
-    c.beginPath();
-    if (outlines.trace(c, id, camera)) {
-      c.clip();
-      const cover = () => {
-        c.beginPath();
-        for (const line of circles) ring(c, line, camera);
-      };
-      cover();
-      c.lineWidth = 4;
-      c.strokeStyle = '#ffd3c9';
-      c.stroke();
-      cover();
+  // Along a border an advance shows once it makes a strip.
+  const shows = ({ entry: [first, second] }, km) => km > (second ? 0.6 * dist(first, second) : 0);
+
+  // The land within `km` of where the attackers came in, in their colour, with
+  // a bright front line if `edge`; only what is `beyond` so many km.
+  function occupation(c, camera, id, occupied, km, { edge = true, beyond = 0 } = {}) {
+    if (!shows(occupied, km)) return;
+    if (!fronts.has(occupied)) fronts.set(occupied, new Map());
+    const known = fronts.get(occupied);
+    const cover = (far) => {
+      if (!known.has(far)) known.set(far, occupied.entry.map((spot) => circle(spot, far / KM_PER_DEGREE)));
+      c.beginPath();
+      for (const line of known.get(far)) ring(c, line, camera);
+    };
+    const clear = (far) => {
+      cover(far);
       c.globalCompositeOperation = 'destination-out';
       c.fillStyle = '#000';
       c.fill();
       c.globalCompositeOperation = 'source-over';
+    };
+    c.save();
+    c.beginPath();
+    if (outlines.trace(c, id, camera)) {
+      c.clip();
+      if (edge) {
+        cover(km);
+        c.lineWidth = 5;
+        c.strokeStyle = '#ffd3c9';
+        c.stroke();
+      }
+      clear(km);
       c.fillStyle = `rgba(${FILL.attacker}, 0.5)`;
       c.fill();
+      hatch ??= c.createPattern(stripes(), 'repeat');
+      c.fillStyle = hatch;
+      c.fill();
+      if (shows(occupied, beyond)) clear(beyond);
     }
     c.restore();
+  }
+
+  // How much is occupied, in the middle of it, where it covers the least.
+  function share(c, camera, { occupied }, free, covered) {
+    const [, now] = occupied.share;
+    if (!(now >= 0.005) || (camera.scale * occupied.km) / EARTH_KM < 16) return null;
+    c.font = `600 19px ${DISPLAY}`;
+    const half = c.measureText('Ocupado 00,0 %').width / 2 + 4;
+    const box = ([x, y]) => ({ x0: x - half, x1: x + half, y0: y - 9, y1: y + 9 });
+    const middle = camera.project(occupied.label);
+    const best = occupied.spots.filter((spot) => camera.visible(spot)).map((spot) => camera.project(spot))
+      .filter((at) => box(at).x0 >= free.x0 && box(at).x1 <= free.x1 && box(at).y0 >= free.y0 && box(at).y1 <= free.y1)
+      .map((at) => ({ at, covers: covered(box(at)), far: Math.hypot(at[0] - middle[0], at[1] - middle[1]) }))
+      .reduce((a, b) => (!a || b.covers < a.covers || (b.covers === a.covers && b.far < a.far) ? b : a), null);
+    return best && { x: best.at[0], y: best.at[1] + 6, box: box(best.at) };
+  }
+
+  // The road of a column: a dashed line over a dark one.
+  function road(c, camera, { side, points }) {
+    if (!lanes.has(points)) lanes.set(points, pack(fine(points)));
+    for (const [width, color, dash] of [[6, 'rgba(8, 14, 21, 0.55)', []], [2.6, TINTS[side][0], [9, 6]]]) {
+      c.beginPath();
+      stroke(c, lanes.get(points), camera);
+      c.setLineDash(dash);
+      c.lineWidth = width;
+      c.strokeStyle = color;
+      c.stroke();
+    }
+    c.setLineDash([]);
   }
 
   // The countries too small for the map get a point.
@@ -164,12 +221,13 @@ export function createStill({ byId, land, outlines, bases }) {
 
   return {
     /**
-     * Draws it all and returns what can be pointed at and the names of the
-     * countries, which go over the icons: { spots, names }. `free` is the part
-     * without panels, less the `boxes` of the ones inside it; `plain` leaves
-     * out the details while the globe is moving.
+     * Draws it all and returns what can be pointed at and what goes over the
+     * icons: { spots, names, held }, the names of the countries and where to
+     * say how much is occupied. `free` is the part without panels, less the
+     * `boxes` of the ones inside it; `plain` leaves out the details while the
+     * globe is moving, and `playing` what advance() draws while a week goes by.
      */
-    paint(c, camera, view, { free, plain = false, small = false }) {
+    paint(c, camera, view, { free, plain = false, small = false, playing = false }) {
       const { scene } = view;
       c.lineJoin = 'round';
       c.beginPath();
@@ -181,7 +239,9 @@ export function createStill({ byId, land, outlines, bases }) {
       for (const [side, members] of sides) {
         for (const member of [...members].reverse()) territory(c, camera, member, side, plain);
       }
-      occupation(c, camera, view.defenderId, scene.occupied);
+      const { km, before } = scene.occupied;
+      if (playing && km !== before) occupation(c, camera, view.defenderId, scene.occupied, Math.min(km, before), { edge: false });
+      else occupation(c, camera, view.defenderId, scene.occupied, km);
       for (const [side, members] of sides) for (const member of members) islet(c, camera, member, side);
 
       c.save();
@@ -190,6 +250,9 @@ export function createStill({ byId, land, outlines, bases }) {
       c.lineWidth = 1.6;
       c.globalAlpha = 0.6;
       for (const lane of scene.routes) sailed(c, camera, lane);
+      c.lineCap = 'butt';
+      c.globalAlpha = 0.85;
+      for (const way of scene.roads) road(c, camera, way);
       c.restore();
 
       const at = (place) => {
@@ -231,11 +294,15 @@ export function createStill({ byId, land, outlines, bases }) {
       const shields = posts.map((p) => around(p.px, p.py, r));
       const icons = place(scene, 1, true).map(at).filter(Boolean).map(({ x, y }) => around(x, y, 10));
       const names = countryNames(c, camera, view, free, [...strips.map((s) => around(s.x, s.y, 6)), ...icons], shields);
-      if (plain) return { spots, names };
+      const held = share(c, camera, scene, free, (box) => {
+        const covered = (boxes) => boxes.filter((other) => over(box, other)).length;
+        return covered(icons) + 5 * covered(shields) + 9 * covered(names.map((n) => n.box));
+      });
+      if (plain) return { spots, names, held };
 
       // The names of the headquarters and, where there is room left, of the bases.
-      const taken = [...free.boxes, ...names.map((n) => n.box), ...shields, ...strips.map((s) => around(s.x, s.y, 5))];
-      const [bold, thin] = [`600 15px ${DISPLAY}`, `500 12px ${BODY}`];
+      const taken = [...free.boxes, ...names.map((n) => n.box), ...(held ? [held.box] : []), ...shields, ...strips.map((s) => around(s.x, s.y, 5))];
+      const [bold, thin, deep] = [`600 15px ${DISPLAY}`, `500 12px ${BODY}`, `600 12px ${BODY}`];
       const measured = (text, font) => {
         c.font = font;
         return c.measureText(text).width / 2 + 3;
@@ -253,16 +320,45 @@ export function createStill({ byId, land, outlines, bases }) {
         write(c, title, x, y, bold, '#ffffff');
         if (below) write(c, below, x, y + 13, thin, '#c9d6e2');
       }
+      taken.push(...seats.map((s) => s.box));
+      // How many submarines each country has there, by the one with room for it.
+      const boats = scene.subs.filter((sub) => sub.contact === undefined)
+        .map((sub) => at({ lng: sub.at[0], lat: sub.at[1], ...sub })).filter(Boolean);
+      const counted = new Set();
+      for (const { member, shape, count, side, x, y } of boats) {
+        const kind = `${member}|${shape}`;
+        if (counted.has(kind)) continue;
+        const n = num(Math.max(1, count));
+        const name = shape === 'missileSub' ? `${n} con misiles nucleares` : `${n} ${n === '1' ? 'submarino' : 'submarinos'}`;
+        const [label] = placeNames([{ x, y, half: measured(name, deep), clear: small ? 12 : 15 }], [...taken, ...icons], room);
+        if (!label) continue;
+        write(c, name, label.x, label.y, deep, TINTS[side][0]);
+        taken.push(label.box);
+        counted.add(kind);
+      }
       const called = strips.filter((s) => !seats.some((seat) => plainly(seat.title).startsWith(plainly(s.name))))
         .map((s) => ({ name: s.name, x: s.x, y: s.y, half: measured(s.name, thin) }));
-      for (const { name, x, y } of placeNames(called, [...taken, ...seats.map((s) => s.box)], room)) {
+      for (const { name, x, y } of placeNames(called, taken, room)) {
         write(c, name, x, y, thin, '#dbe5ee');
       }
-      return { spots, names };
+      return { spots, names, held };
     },
 
-    /** The names of the countries, and under them what each one has lost. */
-    paintNames(c, names, tolls) {
+    /** The advance of the week, up to where the front is at moment `t`. */
+    advance(c, camera, view, t) {
+      const { occupied } = view.scene;
+      const { before, km } = occupied;
+      const part = ease(Math.round(t * FRONT_STEPS) / FRONT_STEPS);
+      occupation(c, camera, view.defenderId, occupied, before + (km - before) * part, { beyond: Math.min(before, km) });
+    },
+
+    /** The names of the countries, under them what each one has lost, and how much is occupied at moment `t`. */
+    paintNames(c, { names, held }, { tolls, occupied }, t) {
+      if (held) {
+        const [from, to] = occupied.share;
+        const now = from + (to - from) * ease(t);
+        write(c, `Ocupado ${now < 0.1 ? pct1(now) : pct(now)}`, held.x, held.y, `600 19px ${DISPLAY}`, '#ffe9e4');
+      }
       for (const { id, side, strong, text, font, x, y } of names) {
         write(c, text, x, y, font, strong ? { attacker: '#ffd6ce', defender: '#d6ecff' }[side] : '#ffffff');
         const toll = tolls.find((t) => t.id === id);

@@ -372,6 +372,45 @@ test('the part of the country painted as occupied is the share the war says', as
     `${(1 - half.pixels / whole.pixels).toFixed(2)} painted, ${half.control.toFixed(2)} occupied`);
 });
 
+test('the front painted on the map moves while the week goes by', async () => {
+  const { game } = saved('VEN', 'GUY', 6);
+  const { page, errors } = await open(1280, { game });
+  await settled(page);
+  // The red of what is occupied, on what stands still and on what is drawn in each frame.
+  const red = () => page.evaluate(() => ['#still', '#globe'].map((id) => {
+    const canvas = document.querySelector(id);
+    const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
+    let n = 0;
+    for (let i = 0; i < data.length; i += 4) n += data[i + 3] > 110 && data[i + 3] < 210 && data[i] > 170 && data[i + 1] < 110;
+    return n;
+  }));
+  const [before] = await red();
+  await page.click('#advance');
+  await page.waitForTimeout(500);
+  const [still] = await red();
+  assert.ok(Math.abs(still / before - 1) < 0.03, `${before} → ${still} at the start of the week`);
+  await page.waitForTimeout(1700);
+  const [, strip] = await red();
+  assert.ok(strip > 0.03 * before, `${strip} px of advance drawn during the week, ${before} before`);
+  await page.waitForTimeout(1500);
+  const [after] = await red();
+  assert.ok(after > 1.05 * before, `${before} → ${after} at the end`);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('the legend only has the occupied land, the columns and the submarines when they are on the map', async () => {
+  const { page } = await open();
+  await page.click('#legend-toggle');
+  assert.match(await text(page, '#legend'), /Submarino que solo ve su bando/);
+  assert.doesNotMatch(await text(page, '#legend'), /Zona ocupada|Columna/);
+  await page.close();
+  const { page: other } = await open(1280, saved('VEN', 'GUY', 6));
+  await other.click('#legend-toggle');
+  assert.match(await text(other, '#legend'), /Zona ocupada[\s\S]*Columna hacia el frente/);
+  await other.close();
+});
+
 test('the legend only has the bases of the United States when it fights', async () => {
   const { page } = await open();
   await page.click('#legend-toggle');
@@ -405,6 +444,15 @@ test('pointing at an icon says what it is, the models of the country and the exa
   has(/^(China|Japón|Estados Unidos) · (fragata o corbeta|crucero o destructor) \| Tiene \d+ de este tipo\./);
   has(/^Japón · tropas en el frente \| [\d.]+ soldados\. Cada icono = [\d.]+\.$/);
   assert.ok(!said.some((line) => /undefined|NaN|null/.test(line)), said.join('\n'));
+  await page.close();
+});
+
+test('pointing at a column says how many tanks it takes; at occupied land, who holds it', async () => {
+  const { page } = await open(1280, saved('VEN', 'GUY', 6));
+  const said = await tips(page);
+  const has = (pattern) => assert.ok(said.some((line) => pattern.test(line)), `${pattern} in ${said.join('\n')}`);
+  has(/^Venezuela · columna hacia el frente \| [\d.]+ soldados y [\d.]+ tanques por tierra\. Cada icono = [\d.]+\.$/);
+  has(/^Guyana \| Zona ocupada por Venezuela: [\d,]+\u00a0% del país\.$/);
   await page.close();
 });
 

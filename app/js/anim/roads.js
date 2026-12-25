@@ -6,7 +6,7 @@ const PACE = 30; // km between the points of a road that are looked at
 const MOST = 3; // columns of a country
 const LEAST = 3; // vehicles of a column of one of the two main countries
 const LONGEST = 12; // vehicles of a country on the road
-const STEP = 0.74; // from one vehicle to the next, in gaps between icons
+const STEP = 0.95; // from one vehicle to the next, in gaps between icons
 const SHORT = 0.8; // of the front: where the first one stops, in gaps
 const NEAR = 2.5; // gaps: a command closer than this to the front sends nobody by road, if there is another
 
@@ -41,13 +41,21 @@ function road(stops, gap, dry) {
 
 /**
  * The columns that take `icons` vehicles from the `from` places to the front:
- * [{ way, shape, behind }], `behind` as a part of the way. target(k) is where
- * column k goes, `via` a place on the way or null.
+ * [{ way, shape, behind }], `behind` as a part of the way. `via` is a place on
+ * the way or null, and `spots` where the units of their army are: each column
+ * goes to the closest one that no other column takes, so that it does not cross
+ * the land of the enemy.
  */
-export function columnsOf({ from, via, target, icons, main, armoured, gap, dry }) {
+export function columnsOf({ from, via, spots, icons, main, armoured, gap, dry }) {
   const n = main ? clamp(icons, LEAST, LONGEST) : icons;
   const roads = Math.min(from.length, Math.max(1, Math.floor(n / LEAST)));
-  const ways = from.slice(0, roads).map((at, k) => road([at, ...(via ? [via] : []), target(k)], gap, dry));
+  const free = [...spots];
+  const ways = from.slice(0, roads).map((at) => {
+    const last = via ?? at;
+    const target = free.reduce((best, spot) => (dist(spot, last) < dist(best, last) ? spot : best));
+    if (free.length > 1) free.splice(free.indexOf(target), 1);
+    return road([at, ...(via ? [via] : []), target], gap, dry);
+  });
   const longest = Math.ceil(n / roads);
   return Array.from({ length: n }, (_, i) => {
     const way = ways[i % roads];

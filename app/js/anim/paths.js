@@ -5,6 +5,8 @@ const RAD = Math.PI / 180;
 const KM_PER_DEGREE = 111.2;
 
 export const clamp = (x, low = 0, high = 1) => Math.min(high, Math.max(low, x));
+/** From 0 to 1, slow at both ends. */
+export const ease = (x) => x * x * (3 - 2 * x);
 export const fract = (x) => x - Math.floor(x);
 export const dist = (a, b) => distanceKm({ lng: a[0], lat: a[1] }, { lng: b[0], lat: b[1] });
 const wrap = (lng) => (lng > 180 ? lng - 360 : lng < -180 ? lng + 360 : lng);

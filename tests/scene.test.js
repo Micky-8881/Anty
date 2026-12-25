@@ -425,6 +425,20 @@ test('who sends troops by land does it in columns of tanks and trucks that end a
   assert.deepEqual(buildScene(war('RUS', 'UKR', 0), posts).roads, []);
 });
 
+test('a column goes over the land its side holds, not through the other one', () => {
+  const posts = { ...data, posts: load('posts') };
+  for (const [a, d, weeks] of [['RUS', 'UKR', 1], ['RUS', 'UKR', 18], ['RUS', 'UKR', 30], ['VEN', 'GUY', 7], ['IND', 'PAK', 3], ['CHN', 'IND', 2]]) {
+    const scene = buildScene(war(a, d, weeks, invasion), posts);
+    for (const { side, points } of scene.roads) {
+      const spots = points.slice(1).flatMap((to, i) => [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1]
+        .map((f) => [points[i][0] + (to[0] - points[i][0]) * f, points[i][1] + (to[1] - points[i][1]) * f]));
+      const wrong = spots.filter((at) => geoContains(data.land.shape(d), at)
+        && (side === 'attacker' ? depth(scene, at) > scene.occupied.km : depth(scene, at) <= scene.occupied.km));
+      assert.ok(wrong.length <= 0.15 * spots.length, `${a}>${d} s${weeks} ${side}: ${wrong.length} of ${spots.length} at ${points}`);
+    }
+  }
+});
+
 test('an advance moves the troops and the land occupied from where they were', () => {
   let state = war('VEN', 'GUY', 1, invasion);
   let seen = 0;
