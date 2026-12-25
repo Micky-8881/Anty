@@ -309,6 +309,50 @@ class IndustryTests(unittest.TestCase):
         self.assertIsNone(self.rows.get("PRK", {}).get("ships"))
         self.assertNotIn("tanks", self.rows.get("BOL", {}).get("makes", {}))
 
+class MapTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        with open(os.path.join(DATA, "airbases.json"), encoding="utf-8") as f:
+            cls.bases = json.load(f)
+        with open(os.path.join(DATA, "sea.json"), encoding="utf-8") as f:
+            cls.sea = json.load(f)
+
+    def test_air_bases_of_the_listed_countries(self):
+        self.assertGreaterEqual(len(self.bases["CHN"]), 80)
+        self.assertGreaterEqual(len(self.bases["USA"]), 100)
+        self.assertGreaterEqual(len(self.bases["PRK"]), 20)
+        self.assertGreaterEqual(len(self.bases["RUS"]), 60)
+        for cid, rows in self.bases.items():
+            for name, lat, lng in rows:
+                self.assertTrue(name, cid)
+                self.assertTrue(-90 <= lat <= 90 and -180 <= lng <= 180, f"{cid} {name}")
+
+    def test_the_sea_network_joins_the_great_navies(self):
+        edges = self.sea["edges"]
+        links = {}
+        for a, b in zip(edges[0::3], edges[1::3]):
+            links.setdefault(a, []).append(b)
+            links.setdefault(b, []).append(a)
+        start = self.sea["ports"]["CHN"][0][3]
+        seen, queue = {start}, [start]
+        while queue:
+            for other in links.get(queue.pop(), []):
+                if other not in seen:
+                    seen.add(other)
+                    queue.append(other)
+        for cid in ("USA", "JPN", "RUS", "GBR", "IND", "BRA", "ZAF"):
+            self.assertTrue(all(port[3] in seen for port in self.sea["ports"][cid]), cid)
+
+    def test_ports_only_on_coasts_and_naval_bases_marked(self):
+        self.assertNotIn("BOL", self.sea["ports"])
+        self.assertNotIn("CHE", self.sea["ports"])
+        self.assertIn(("Norfolk", 1), [(p[0], p[4]) for p in self.sea["ports"]["USA"]])
+        self.assertTrue(any(p[4] for p in self.sea["ports"]["CHN"]))
+
+    def test_the_map_files_are_small(self):
+        self.assertLess(os.path.getsize(os.path.join(DATA, "sea.json")), 450_000)
+        self.assertLess(os.path.getsize(os.path.join(DATA, "airbases.json")), 200_000)
+
 
 if __name__ == "__main__":
     unittest.main()

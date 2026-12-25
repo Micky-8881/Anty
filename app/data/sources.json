@@ -223,5 +223,17 @@
   "name": "Wikipedia: buques en servicio, altas de 2021 a 2025 (CHN)",
   "year": 2026,
   "url": "https://en.wikipedia.org/wiki/List_of_active_People%27s_Liberation_Army_Navy_ships"
+ },
+ "airbases": {
+  "name": "Wikipedia: listas de bases aéreas (China, EE. UU., India, Pakistán, Rusia, Corea del Norte, Taiwán) y airportsdata",
+  "year": 2026,
+  "url": "https://en.wikipedia.org/wiki/Lists_of_military_installations",
+  "license": "CC BY-SA 4.0 / MIT"
+ },
+ "searoute": {
+  "name": "searoute: red de rutas marítimas y puertos (para dibujar, no para navegar)",
+  "year": 2025,
+  "url": "https://pypi.org/project/searoute/",
+  "license": "Apache-2.0"
  }
 }
