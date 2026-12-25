@@ -3,24 +3,22 @@
 // A state is plain data: playWeek() returns a new one and leaves the old alone.
 import { PARAMS } from './params.js';
 import { makeRng, lognormal } from './rng.js';
-import { squareLaw } from './lanchester.js';
-import { forcePool, medianSpendPerSoldier } from './forces.js';
+import { medianSpendPerSoldier } from './forces.js';
 import { access } from './geography.js';
 import { coalitions } from './diplomacy.js';
 import { aiOrders } from './ai.js';
-import { depth, productionRate, weeklyOutput, blockaded, sanctionWeight } from './industry.js';
+import { weeklyOutput, blockaded, sanctionWeight } from './industry.js';
+import { SIDES, other, sum, clamp, fighting, makeMember, losses } from './roster.js';
+import { commitment, present, fight } from './combat.js';
+
+export { losses };
 
 /** Shape of the war state; a game saved with another one cannot go on. */
 export const STATE_VERSION = 2;
 
 const v = (name) => PARAMS[name].value;
-const SIDES = ['attacker', 'defender'];
 const P5 = ['USA', 'GBR', 'FRA', 'RUS', 'CHN'];
 const POSTURES = ['ofensiva', 'equilibrada', 'defensiva'];
-const other = (side) => (side === 'attacker' ? 'defender' : 'attacker');
-const sum = (list, f) => list.reduce((total, item) => total + f(item), 0);
-const clamp = (x, low, high) => Math.min(high, Math.max(low, x));
-const fighting = (side) => side.members.filter((m) => m.role !== 'socio');
 
 const indexes = new WeakMap();
 function indexed(data) {
@@ -45,77 +43,12 @@ function isIsland(country, attackers) {
     || country.borders.every((id) => attackers.some((e) => e.id === id));
 }
 
-function makeMember(entry, country, median, way, row) {
-  const pool = forcePool(country, median);
-  const c = country;
-  return {
-    id: entry.id,
-    role: entry.role,
-    via: entry.via,
-    access: way,
-    pop: c.pop ?? 0,
-    ashoreSince: null,
-    // Far from home: it keeps part of its forces elsewhere.
-    expeditionary: !way.land && !way.airHome,
-    quality: pool.quality,
-    milex: c.milex ?? 0,
-    gdp: c.gdp ?? 0,
-    nukes: c.nukes ?? 0,
-    lift: pool.lift,
-    joinWeek: 0,
-    arrived: false,
-    ground: { home: pool.ground, theater: 0, transit: [], reserve: pool.reserve, reserve0: pool.reserve,
-      initial: pool.ground + pool.reserve },
-    air: { pts: pool.air, initial: pool.air },
-    navy: { pts: pool.navy, initial: pool.navy },
-    airNow: 0,
-    seaNow: 0,
-    lost: { ground: 0, air: 0, navy: 0 }, // points
-    toll: { soldiers: 0, tanks: 0, aircraft: 0, ships: 0 }, // the same losses as people and equipment
-    // Industry: its pace, what it has built (units) and added (points).
-    depth: depth(country, row) ?? 0,
-    rates: productionRate(country, row, pool.ground + pool.reserve),
-    built: { tanks: 0, aircraft: 0, ships: 0 },
-    added: { ground: 0, air: 0, navy: 0 },
-    recruits: 0,
-    counts: {
-      soldiers: v('perActive') * (c.active ?? 0) + v('perReserve') * (c.reserve ?? 0)
-        + v('perParamilitary') * (c.paramilitary ?? 0),
-      tanks: c.tanks ?? 0,
-      aircraft: c.aircraft ?? 0,
-      ships: ['carriers', 'amphib', 'cruisers', 'destroyers', 'frigates', 'corvettes', 'subsNuclear',
-        'subsConv'].reduce((total, key) => total + (c[key] ?? 0), 0),
-      carriers: c.carriers ?? 0,
-    },
-  };
-}
-
 function ship(member, pts, arrives, left) {
   if (pts <= 0) return;
   member.ground.home -= pts;
   const convoy = member.ground.transit.find((t) => t.arrives === arrives);
   if (convoy) convoy.pts += pts;
   else member.ground.transit.push({ arrives, left, pts });
-}
-
-const groundAlive = (m) => m.ground.home + m.ground.theater + m.ground.reserve
-  + sum(m.ground.transit, (t) => t.pts);
-
-// Books the loss of `pts` out of the `alive` points of a domain: the same
-// share of the people and equipment still there is gone. Call before the
-// points are taken away.
-function bury(member, kind, pts, alive) {
-  if (!(pts > 0) || !(alive > 0)) return;
-  const share = Math.min(1, pts / alive);
-  const { toll, counts, built } = member;
-  if (kind === 'ground') {
-    toll.soldiers += share * Math.max(0, counts.soldiers + member.recruits - toll.soldiers);
-    toll.tanks += share * Math.max(0, counts.tanks + built.tanks - toll.tanks);
-  } else if (kind === 'air') {
-    toll.aircraft += share * Math.max(0, counts.aircraft + built.aircraft - toll.aircraft);
-  } else {
-    toll.ships += share * Math.max(0, counts.ships + built.ships - toll.ships);
-  }
 }
 
 // Where each member's forces are on the first day.
@@ -259,54 +192,11 @@ function produce(state, side) {
   }
 }
 
-function airShareOf(state, side, member) {
-  const way = member.access;
-  if (member.id === state.defender || way.airHome) return 1;
-  // Bases abroad within range fill up week by week.
-  const forward = way.airNear
-    ? Math.min(v('hostBaseShare'), v('airForwardShare') + v('airRamp') * (state.week - member.joinWeek))
-    : 0;
-  if (state.week < member.joinWeek + way.weeks) return forward;
-  if (way.land || (side === 'defender' && way.sea)) return v('hostBaseShare');
-  const carriers = way.sea && member.air.initial
-    ? Math.min(v('carrierAirCap'),
-      (member.counts.carriers * v('carrierWing') * member.quality) / member.air.initial)
-    : 0;
-  return Math.max(forward, carriers);
-}
-
-function seaShareOf(state, member) {
-  const way = member.access;
-  if (member.id === state.defender) return 1;
-  if (!way.sea) return 0;
-  const most = member.expeditionary ? v('expeditionNavy') : 1;
-  if (state.week >= member.joinWeek + way.weeks) return most;
-  return way.basedTroops > 0 ? v('basedNavyShare') : 0;
-}
-
-// An attacker cannot empty its other borders, and a distant country keeps more.
-const commitment = (side, member) => (side === 'attacker' ? v('attackCommit') : 1);
-
-// Aircraft and ships each side has in the theater this week.
-function present(state, orders) {
-  for (const side of SIDES) {
-    for (const member of state.sides[side].members) {
-      const active = member.role !== 'socio';
-      const most = commitment(side, member);
-      member.airNow = active
-        ? member.air.pts * Math.min(most, airShareOf(state, side, member)) * orders[side].air : 0;
-      member.seaNow = active
-        ? member.navy.pts * Math.min(most, seaShareOf(state, member)) * orders[side].sea : 0;
-    }
-  }
-}
-
 // Soldiers a coalition already has in the theater or on the way.
 // Plain loops: this runs every week of every simulated war.
-function inTheaterOrComing(side) {
+function inTheaterOrComing(team) {
   let total = 0;
-  for (const m of side.members) {
-    if (m.role === 'socio') continue;
+  for (const m of team) {
     let moving = 0;
     for (const t of m.ground.transit) moving += t.pts;
     total += m.ground.theater + moving;
@@ -314,16 +204,16 @@ function inTheaterOrComing(side) {
   return total;
 }
 
-function deploy(state, side, order) {
+function deploy(state, side, order, teams) {
   const control = side === 'attacker' ? state.seaShare : 1 - state.seaShare;
   const capacity = v('theaterCapacity') * state.frontCap;
-  let there = inTheaterOrComing(state.sides[side]); // kept up to date as each member moves
-  for (const member of fighting(state.sides[side])) {
+  let there = inTheaterOrComing(teams[side]); // kept up to date as each member moves
+  for (const member of teams[side]) {
     const g = member.ground;
     const mobilised = Math.min(g.reserve, g.reserve0 * v('reservePerWeek'));
     g.reserve -= mobilised;
     g.home += mobilised;
-    if (member.id === state.defender && g.initial > 0 && inTheaterOrComing(state.sides.attacker) > 0) {
+    if (member.id === state.defender && g.initial > 0 && inTheaterOrComing(teams.attacker) > 0) {
       const recruits = Math.min(v('mobilisationRate') * member.pop * v('conscriptValue'),
         v('mobilisationCap') * g.initial);
       g.home += recruits;
@@ -366,132 +256,6 @@ function deploy(state, side, order) {
       state.log.push({ week: state.week, text: `Las tropas de {${member.id}} llegan al teatro.` });
     }
   }
-}
-
-function posture(order, enemyOrder) {
-  const own = { ofensiva: v('offenseOwn'), equilibrada: 1, defensiva: v('defenseOwn') }[order.posture];
-  const exposed = { ofensiva: v('offenseExposed'), equilibrada: 1, defensiva: v('defenseExposed') };
-  return own * exposed[enemyOrder.posture];
-}
-
-// Material from partners, measured by what they spend compared with the principal.
-function aid(side) {
-  const given = sum(side.members.filter((m) => m.role === 'socio'), (m) => m.milex);
-  if (!given) return 1;
-  const own = side.members[0].milex;
-  return 1 + (own ? Math.min(v('aidMax'), (v('aidScale') * given) / own) : v('aidMax'));
-}
-
-// Spread the losses of a coalition over its members, in proportion to `key`.
-function suffer(members, total, loss, take) {
-  if (total <= 0 || loss <= 0) return;
-  for (const member of members) take(member, loss / total);
-}
-
-function fire(state, rates, amounts) {
-  const [a, b] = amounts;
-  const after = squareLaw(a, b, rates.attacker, rates.defender, 1);
-  return { left: { attacker: after.a, defender: after.b }, lost: { attacker: a - after.a, defender: b - after.b } };
-}
-
-function fight(state, orders, rng) {
-  const rate = {};
-  for (const side of SIDES) {
-    rate[side] = state.sides[side].effect * lognormal(rng, v('sigmaWeek')) * aid(state.sides[side])
-      * posture(orders[side], orders[other(side)]);
-  }
-  const share = (left) => {
-    const total = left.attacker + left.defender;
-    return total > 0 ? left.attacker / total : 0.5;
-  };
-
-  // Air, then sea, then land.
-  const domain = (kind, now, rates) => {
-    const totals = SIDES.map((side) => sum(state.sides[side].members, (m) => m[now]));
-    const result = fire(state, rates, totals);
-    SIDES.forEach((side, i) => {
-      suffer(state.sides[side].members, totals[i], result.lost[side], (m, part) => {
-        const lost = Math.min(m[kind].pts, m[now] * part);
-        bury(m, kind, lost, m[kind].pts);
-        m[kind].pts -= lost;
-        m.lost[kind] += lost;
-        m[now] -= lost;
-      });
-    });
-    return result.left;
-  };
-  state.airShare = share(domain('air', 'airNow', {
-    attacker: v('airRate') * rate.attacker,
-    defender: v('airRate') * rate.defender * v('airDefenseBonus'),
-  }));
-  const overSea = (s) => 0.75 + 0.5 * s;
-  state.seaShare = share(domain('navy', 'seaNow', {
-    attacker: v('seaRate') * rate.attacker * overSea(state.airShare),
-    defender: v('seaRate') * rate.defender * overSea(1 - state.airShare),
-  }));
-
-  const inTheater = {};
-  const engaged = {};
-  for (const side of SIDES) inTheater[side] = sum(fighting(state.sides[side]), (m) => m.ground.theater);
-  for (const side of SIDES) {
-    const reach = inTheater[other(side)] > 0 ? v('engageRatio') * inTheater[other(side)] : Infinity;
-    engaged[side] = Math.min(inTheater[side], state.frontCap, reach);
-  }
-  // Air defences survive, so control of the air is never total on the ground.
-  const cap = v('airSupportCap');
-  const support = (s) => 1 + v('airGroundEffect') * (2 * clamp(s, 1 - cap, cap) - 1);
-  const landing = landingPenalty(state, inTheater.attacker);
-  if (state.ammo) spendShells(state, orders, engaged);
-  const groundRate = {
-    attacker: v('groundRate') * rate.attacker * support(state.airShare) * landing * state.sides.attacker.supply,
-    defender: v('groundRate') * rate.defender * support(1 - state.airShare) * v('defenderBonus')
-      * state.sides.defender.supply,
-  };
-  let left = engaged;
-  if (engaged.attacker > 0 && engaged.defender > 0) {
-    const result = fire(state, groundRate, [engaged.attacker, engaged.defender]);
-    left = result.left;
-    for (const side of SIDES) {
-      suffer(fighting(state.sides[side]), inTheater[side], result.lost[side], (m, part) => {
-        const lost = m.ground.theater * part;
-        if (lost > 0) bury(m, 'ground', lost, groundAlive(m));
-        m.ground.theater -= lost;
-        m.lost.ground += lost;
-      });
-    }
-  }
-  // The whole army on the spot pushes the front, not only the part in contact.
-  const mass = {};
-  for (const side of SIDES) {
-    mass[side] = Math.min(state.frontCap, sum(fighting(state.sides[side]), (m) => m.ground.theater));
-  }
-  return { left, groundRate, mass };
-}
-
-// Troops in contact fire their shells; without enough of them they fight worse.
-function spendShells(state, orders, engaged) {
-  const contact = engaged.attacker > 0 && engaged.defender > 0;
-  const pace = { ofensiva: v('shellOffense'), equilibrada: 1, defensiva: v('shellDefense') };
-  for (const side of SIDES) {
-    const s = state.sides[side];
-    const need = contact ? v('shellsPerPoint') * engaged[side] * pace[orders[side].posture] : 0;
-    const used = Math.min(s.shells, need);
-    s.supply = need > 0 ? v('shellShortFloor') + (1 - v('shellShortFloor')) * (used / need) : 1;
-    s.shells -= used;
-  }
-}
-
-// Landing from the sea is hardest at first and eases as the beachhead grows.
-function landingPenalty(state, ashore) {
-  const principal = state.sides.attacker.members[0];
-  if (principal.access.land) return 1;
-  if (ashore <= 0) {
-    principal.ashoreSince = null;
-    return v('amphibiousPenalty');
-  }
-  principal.ashoreSince ??= state.week;
-  const settled = Math.min(1, (state.week - principal.ashoreSince) / v('beachheadWeeks'));
-  return v('amphibiousPenalty') + settled * (v('amphibiousLate') - v('amphibiousPenalty'));
 }
 
 function advance(state, orders, { groundRate, mass }) {
@@ -540,13 +304,13 @@ const lostValue = (m) => value(m.lost.ground, m.lost.air, m.lost.navy);
 const lostSoFar = (state) => new Map(SIDES.flatMap((side) => state.sides[side].members)
   .map((m) => [m.id, lostValue(m)]));
 
-function morale(state, orders, before, gained) {
+function morale(state, orders, before, gained, teams) {
   for (const side of SIDES) {
     const s = state.sides[side];
     const part = (members) => sum(members, (m) => lostValue(m) - before.get(m.id))
       / (sum(members, initialValue) || 1);
     // Half for the coalition, half for the country the war is about.
-    let change = -v('moraleLosses') * (part(fighting(s)) + part(s.members.slice(0, 1))) / 2
+    let change = -v('moraleLosses') * (part(teams[side]) + part(s.members.slice(0, 1))) / 2
       * (side === 'defender' ? v('homeResolve') : 1);
     const mine = side === 'attacker' ? gained : -gained; // territory won this week
     change += v('moraleTerritory') * (mine < 0 ? mine : 0.3 * mine);
@@ -561,7 +325,7 @@ function morale(state, orders, before, gained) {
   }
 }
 
-function nuclearRisk(state, side) {
+function nuclearRisk(state, side, teams) {
   const own = state.sides[side].members[0];
   if (!state.nuclear || !own.nukes) return 0;
   let risk = 0;
@@ -570,7 +334,7 @@ function nuclearRisk(state, side) {
     risk = v('nuclearExistential');
   }
   if (side === 'attacker' && morale < v('existentialMorale')) risk = v('nuclearAttacker');
-  const deterred = fighting(state.sides[other(side)]).some((m) => m.nukes > 0);
+  const deterred = teams[other(side)].some((m) => m.nukes > 0);
   return deterred ? risk * v('deterrence') : risk;
 }
 
@@ -580,14 +344,14 @@ function finish(state, result, cause, reason) {
 }
 
 // Total strength left, wherever it is.
-const remaining = (side) => sum(fighting(side), (m) => m.ground.home + m.ground.theater + m.ground.reserve
+const remaining = (team) => sum(team, (m) => m.ground.home + m.ground.theater + m.ground.reserve
   + sum(m.ground.transit, (t) => t.pts) + m.air.pts + m.navy.pts);
 
-function judge(state, rng) {
+function judge(state, rng, teams) {
   const a = state.sides.attacker;
   const d = state.sides.defender;
   for (const side of SIDES) {
-    if (rng() < nuclearRisk(state, side)) {
+    if (rng() < nuclearRisk(state, side, teams)) {
       return finish(state, 'nuclear', 'nuclear', `{${state[side]}} usa armas nucleares: pierden todos.`);
     }
   }
@@ -597,9 +361,9 @@ function judge(state, rng) {
   if (state.control >= v('objective')) {
     return finish(state, 'agresor', 'territorio', `El atacante ocupa el ${Math.round(state.control * 100)} % del territorio.`);
   }
-  if (remaining(a) < 1) return finish(state, 'defensor', 'atacante_sin_fuerzas', 'El atacante se queda sin fuerzas.');
-  if (remaining(d) < 1 && state.control > 0) return finish(state, 'agresor', 'defensor_sin_fuerzas', 'El defensor se queda sin fuerzas.');
-  const invading = fighting(a).some((m) => m.ground.theater > 0 || m.ground.transit.length > 0);
+  if (remaining(teams.attacker) < 1) return finish(state, 'defensor', 'atacante_sin_fuerzas', 'El atacante se queda sin fuerzas.');
+  if (remaining(teams.defender) < 1 && state.control > 0) return finish(state, 'agresor', 'defensor_sin_fuerzas', 'El defensor se queda sin fuerzas.');
+  const invading = teams.attacker.some((m) => m.ground.theater > 0 || m.ground.transit.length > 0);
   if (!invading && state.week >= v('airCeasefireAfter') && rng() < v('airCeasefireOdds')) {
     const ahead = state.seaShare > 0.6 && state.airShare > 0.6 ? state.attacker
       : state.seaShare < 0.4 && state.airShare < 0.4 ? state.defender : null;
@@ -667,11 +431,12 @@ export function stepWeek(state, wanted = {}) {
     if (orders[side].sanctions && !state.sides[side].sanctions) imposeSanctions(state, side);
   }
   for (const side of SIDES) produce(state, side);
-  for (const side of SIDES) deploy(state, side, orders[side]);
+  const teams = { attacker: fighting(state.sides.attacker), defender: fighting(state.sides.defender) };
+  for (const side of SIDES) deploy(state, side, orders[side], teams);
   present(state, orders);
   const lostBefore = lostSoFar(state);
   const airBefore = state.airShare;
-  const combat = fight(state, orders, rng);
+  const combat = fight(state, orders, rng, teams);
   for (const [limit, name, sideName] of [[0.75, 'El atacante', 'up'], [0.25, 'El defensor', 'down']]) {
     const crossed = sideName === 'up' ? airBefore < limit && state.airShare >= limit
       : airBefore > limit && state.airShare <= limit;
@@ -681,8 +446,8 @@ export function stepWeek(state, wanted = {}) {
   if (blockaded(state) && !state.log.some((e) => e.text.includes('bloquea'))) {
     state.log.push({ week: state.week, text: `{${state.attacker}} bloquea a {${state.defender}} por mar.` });
   }
-  morale(state, orders, lostBefore, gained);
-  judge(state, rng);
+  morale(state, orders, lostBefore, gained, teams);
+  judge(state, rng, teams);
   record(state);
   return state;
 }
@@ -781,17 +546,4 @@ export function join(state, side, id, data) {
     data.industry ? data.industry[id] ?? {} : null);
   member.joinWeek = state.week;
   state.sides[side].members.push(member);
-}
-
-/** Losses of a coalition so far (or of one of its members), in people and equipment. */
-export function losses(state, side, id) {
-  const total = { soldiers: 0, tanks: 0, aircraft: 0, ships: 0 };
-  for (const m of state.sides[side].members) {
-    if (id && m.id !== id) continue;
-    total.soldiers += m.toll.soldiers;
-    total.tanks += m.toll.tanks;
-    total.aircraft += m.toll.aircraft;
-    total.ships += m.toll.ships;
-  }
-  return total;
 }
