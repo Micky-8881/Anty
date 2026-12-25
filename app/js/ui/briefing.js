@@ -1,0 +1,242 @@
+// What happened in a week of the war and why, and how it ended, in a few lines.
+// Pure: every figure comes from what the war recorded. Countries go as {ISO3}.
+import { losses, nuclearAlert } from '../engine/campaign.js';
+import { R } from '../engine/params.js';
+import { num, decimal, pct } from './format.js';
+
+const SIDES = ['attacker', 'defender'];
+const MOST = 5; // lines of a report
+const MOMENTS = 4; // turning points of a war
+const EVEN = 0.55; // of the air or the sea: less than this is nobody's
+const BRANCHES = [
+  { branch: 'air', kind: 'aircraft', share: 'airShare', there: 'airNow', verbs: ['Cae', 'Caen'],
+    units: ['avión', 'aviones'], place: 'el aire', of: 'del aire', arm: 'la aviación' },
+  { branch: 'sea', kind: 'ships', share: 'seaShare', there: 'seaNow', verbs: ['Se hunde', 'Se hunden'],
+    units: ['buque', 'buques'], place: 'el mar', of: 'del mar', arm: 'la flota' },
+];
+// What lowers the morale of a side, in a week and in the whole war.
+const CAUSES = {
+  losses: 'las bajas', territory: 'el territorio perdido', weariness: 'el cansancio', bombing: 'los bombardeos',
+  blockade: 'el bloqueo', stalled: 'una ofensiva que no avanza',
+};
+
+const name = (war, side) => `{${war[side]}}`;
+const camp = (war, side) => `el bando de ${name(war, side)}`;
+const capital = (text) => text[0].toUpperCase() + text.slice(1);
+const list = (words) => (words.length > 1 ? `${words.slice(0, -1).join(', ')} y ${words.at(-1)}` : words[0]);
+const some = (words) => list(words.length > 3 ? [...words.slice(0, 2), `${words.length - 2} países más`] : words);
+/** A share that is not zero is never written as zero: "el 4,1 %", "menos del 0,1 %". */
+const small = (x, article) => (x > 0 && x < 0.0005 ? 'menos del 0,1 %' : `${article} ${decimal(100 * x)} %`);
+
+const total = (entry, war, side, kind) => war.sides[side].members
+  .reduce((sum, m) => sum + (entry.members[m.id]?.[kind] ?? 0), 0);
+// How much each side has lost between two entries of the history.
+const lostBetween = (war, before, after, kind) => SIDES
+  .map((side) => Math.round(total(after, war, side, kind) - total(before, war, side, kind)));
+
+// "27 aviones del bando de {CHN} y 37 del de {JPN}"; a side without losses goes last.
+function count(war, lost, [one, many]) {
+  const [first, second] = lost[0] ? [0, 1] : [1, 0];
+  return `${num(lost[first])} ${lost[first] === 1 ? one : many} del bando de ${name(war, SIDES[first])} y ${
+    lost[second] ? num(lost[second]) : 'ninguno'} del de ${name(war, SIDES[second])}`;
+}
+
+function domain(war, before, now, { branch, kind, share, there, verbs, units, place, of, arm }) {
+  const lost = lostBetween(war, before, now, kind);
+  if (!lost[0] && !lost[1]) return null;
+  const side = now[share] >= 0.5 ? 'attacker' : 'defender';
+  const part = Math.max(now[share], 1 - now[share]);
+  let why = `Nadie domina ${place}.`;
+  if (part >= EVEN) {
+    // An ally can be most of what a side has there.
+    const { members } = war.sides[side];
+    const strength = members.reduce((sum, m) => sum + m[there], 0);
+    const main = members.slice(1).find((m) => m[there] > strength / 2);
+    why = `${capital(camp(war, side))} domina el ${pct(part)} ${of}${main ? `, sobre todo por ${arm} de {${main.id}}` : ''}.`;
+  }
+  return { branch, text: `${verbs[lost[0] + lost[1] === 1 ? 0 : 1]} ${count(war, lost, units)}. ${why}` };
+}
+
+function ground(war, before, now) {
+  const lost = lostBetween(war, before, now, 'soldiers');
+  const moved = now.control - before.control;
+  if (!lost[0] && !lost[1] && !moved) return null;
+  const [a, d] = [name(war, 'attacker'), name(war, 'defender')];
+  const { edge } = now; // of the attacker; null when one of the two is not at the front
+  const times = edge === null ? 0 : (1 + Math.abs(edge)) / (1 - Math.abs(edge));
+  const overwhelming = !(times < 50);
+  let front = '';
+  if (moved > 0) {
+    const why = edge === null ? 'nadie le cierra el paso'
+      : overwhelming ? `${d} casi no tiene fuerzas en el frente` : `en el frente tiene ${decimal(times)} veces la fuerza de ${d}`;
+    front = `${a} avanza y ocupa ${small(now.control, 'el')} del territorio: ${why}.`;
+  } else if (moved < 0) {
+    const why = edge === null ? 'ya no hay atacantes en el frente'
+      : overwhelming ? `${a} casi no tiene fuerzas en el frente` : `en el frente tiene ${decimal(times)} veces la fuerza de ${a}`;
+    front = `${d} recupera terreno y queda ocupado ${small(now.control, 'el')}: ${why}.`;
+  } else if (edge !== null && edge < -R.stalemateBand) {
+    front = `El ataque no logra entrar: en el frente, ${overwhelming ? `${a} casi no tiene fuerzas`
+      : `${d} tiene ${decimal(times)} veces la fuerza de ${a}`}.`;
+  } else if (edge !== null) front = 'El frente no se mueve: las fuerzas están parejas.';
+  const toll = lost[0] || lost[1] ? ` Bajas: ${count(war, lost, ['soldado', 'soldados'])}.` : '';
+  const short = SIDES.filter((side) => war.week === now.week && war.sides[side].supply < 0.95)
+    .map((side) => ` A ${name(war, side)} le faltan obuses y pelea al ${pct(war.sides[side].supply)}.`).join('');
+  return { branch: 'land', text: `${front}${toll}${short}`.trim(), moved: Math.abs(moved) };
+}
+
+function spirits(war, before, now) {
+  const [side, key] = [['attacker', 'moraleAttacker'], ['defender', 'moraleDefender']]
+    .sort((x, y) => (now[x[1]] - before[x[1]]) - (now[y[1]] - before[y[1]]))[0];
+  const down = before[key] - now[key];
+  if (down < 1) return null;
+  const [worst] = Object.entries(now.why[side]).sort((x, y) => x[1] - y[1])[0];
+  return { branch: 'morale', text: `La moral de ${name(war, side)} baja ${decimal(down)} ${down < 1.05 ? 'punto' : 'puntos'}, a ${
+    Math.round(now[key])}, sobre todo por ${CAUSES[worst]}.` };
+}
+
+const REFUSED = /rechaza|no entra|no envía|prefiere no|no sanciona|no aprueba| veta /;
+const HAPPENED = /ONU|condena a|acepta|^\{\w+\} impone sanciones/;
+
+// What the log says that the other lines do not, each with its place in the report.
+function events(war, week) {
+  const texts = war.log.filter((e) => e.week === week && e.text !== war.over?.reason).map((e) => e.text);
+  const of = (pattern) => texts.filter((text) => pattern.test(text));
+  const arrived = texts.map((text) => text.match(/^Las tropas de (\{\w+\}) llegan al teatro/)?.[1]).filter(Boolean);
+  const sanctions = of(/^El bando de .* impone sanciones/);
+  return [
+    ...of(/ bloquea a /).map((text) => ({ rank: 2, branch: 'blockade', text })),
+    ...of(HAPPENED).filter((text) => !REFUSED.test(text)).map((text) => ({ rank: 3, branch: 'diplomacy', text })),
+    ...(arrived.length ? [{ rank: 8, branch: 'arrival', text: `Llegan al teatro las tropas de ${some(arrived)}.` }] : []),
+    ...of(REFUSED).map((text) => ({ rank: 9, branch: 'diplomacy', text })),
+    ...(sanctions.length > 1 ? ['Los dos bandos se imponen sanciones.'] : sanctions).map((text) => ({ rank: 9, branch: 'diplomacy', text })),
+  ];
+}
+
+/** The report of the last week of `war`: up to five { branch, text }, the most important first. */
+export function briefing(war) {
+  const { week, history } = war;
+  const [before, now] = [history[week - 1], history[week]];
+  const lines = events(war, week);
+  for (const side of SIDES) {
+    const risk = nuclearAlert(war, side);
+    if (risk > 0) {
+      lines.push({ rank: 0, branch: 'nuclear',
+        text: `${name(war, side)} está al borde: cada semana así hay ${small(risk, 'un')} de probabilidad de que use armas nucleares.` });
+    }
+  }
+  if (before && now) {
+    const land = ground(war, before, now);
+    const skies = BRANCHES.map((branch) => domain(war, before, now, branch));
+    if (land) lines.push({ ...land, rank: land.moved >= 0.01 ? 1 : 4 });
+    skies.forEach((line, i) => line && lines.push({ ...line, rank: 5 + i }));
+    if (!land && !skies.some(Boolean)) {
+      const coming = SIDES.flatMap((side) => war.sides[side].members).filter((m) => m.ground.transit.length).map((m) => `{${m.id}}`);
+      lines.push({ rank: 1, branch: 'quiet',
+        text: `Semana sin combates.${coming.length ? ` Siguen en camino las tropas de ${some(coming)}.` : ''}` });
+    }
+    const morale = spirits(war, before, now);
+    if (morale) lines.push({ ...morale, rank: 7 });
+  }
+  return lines.sort((x, y) => x.rank - y.rank).slice(0, MOST).map(({ branch, text }) => ({ branch, text }));
+}
+
+// What took most of the morale of a side in the whole war.
+function undoing(war, side) {
+  const parts = {};
+  for (const { why } of war.history) {
+    for (const [cause, x] of Object.entries(why?.[side] ?? {})) parts[cause] = (parts[cause] ?? 0) + x;
+  }
+  const worst = Object.entries(parts).filter(([, x]) => x < 0).sort((x, y) => x[1] - y[1]);
+  const all = worst.reduce((sum, [, x]) => sum + x, 0);
+  const said = worst.filter(([, x], i) => i === 0 || x <= 0.2 * all).slice(0, 2).map(([cause]) => CAUSES[cause]);
+  return list(said).replace('no avanza', 'no avanzaba');
+}
+
+// Who had the air and the sea when the war stopped.
+function skiesAtTheEnd(war) {
+  const last = war.history.at(-1);
+  const held = BRANCHES.map(({ share, of }) => ({ of, side: last[share] >= 0.5 ? 'attacker' : 'defender',
+    part: Math.max(last[share], 1 - last[share]) })).filter(({ part }) => part >= EVEN).reverse();
+  if (!held.length) return 'Al terminar, nadie dominaba el aire ni el mar.';
+  const [first, second] = held;
+  const start = `Al terminar, ${camp(war, first.side)} dominaba el ${pct(first.part)} ${first.of}`;
+  if (!second) return `${start}.`;
+  return first.side === second.side ? `${start} y el ${pct(second.part)} ${second.of}.`
+    : `${start}, y el de ${name(war, second.side)}, el ${pct(second.part)} ${second.of}.`;
+}
+
+function reason(war) {
+  const { cause, reason: said } = war.over;
+  const [a, d] = [name(war, 'attacker'), name(war, 'defender')];
+  switch (cause) {
+    case 'defensor_rendido': return `${d} se derrumbó: su moral llegó a cero, sobre todo por ${undoing(war, 'defender')}.`;
+    case 'ofensiva_rota': return `La ofensiva de ${a} se derrumbó: su moral llegó a cero, sobre todo por ${undoing(war, 'attacker')}.`;
+    case 'territorio': return `${a} ocupó el ${pct(war.control)} del territorio de ${d}; con el ${pct(R.objective)}, el modelo le da la victoria.`;
+    case 'sin_invasion': return `Sin invasión, los dos bandos acuerdan un alto el fuego. ${skiesAtTheEnd(war)}`;
+    default: return said;
+  }
+}
+
+const HEADLINES = {
+  agresor: (war) => `Gana ${name(war, 'attacker')}`,
+  defensor: (war) => `Gana ${name(war, 'defender')}`,
+  alto_el_fuego: () => 'Alto el fuego',
+  estancada: () => 'Nadie gana: la guerra se estanca',
+  nuclear: () => 'Guerra nuclear: pierden todos',
+  sin_alcance: (war) => `${name(war, 'attacker')} no puede llegar a ${name(war, 'defender')}`,
+};
+
+const KINDS = [ // of the log, by how much they changed the war
+  [/acepta entrar en la guerra/, 5], [/ bloquea a /, 4], [/ocupa el \d+ % del territorio\.$/, 4],
+  [/domina el aire/, 3], [/acepta mediar|condena a/, 2],
+];
+const TOLLS = [['soldiers', 'soldados'], ['aircraft', 'aviones'], ['ships', 'buques']];
+
+// The countries that joined by treaty before the first shot, all in one line per treaty.
+function joined(war) {
+  const treaties = new Map();
+  for (const { week, text } of war.log) {
+    const [, who, how] = (week === 0 && text.match(/^(\{\w+\}) entra en la guerra por (.*)\.$/)) || [];
+    if (who) treaties.set(how, [...(treaties.get(how) ?? []), who]);
+  }
+  const might = Object.fromEntries(SIDES.flatMap((side) => war.sides[side].members)
+    .map((m) => [`{${m.id}}`, m.ground.initial + 100 * (m.air.initial + m.navy.initial)]));
+  return [...treaties].map(([how, who]) => ({ how, who: who.sort((x, y) => might[y] - might[x]) }))
+    .sort((x, y) => might[y.who[0]] - might[x.who[0]])
+    .map(({ how, who }, i) => ({ week: 0, weight: i ? 1 : 5,
+      text: who.length > 1 ? `Entran en la guerra ${some(who)} por ${how}.` : `${who[0]} entra en la guerra por ${how}.` }));
+}
+
+// The weeks that changed the war, in order.
+function moments(war) {
+  const say = (text) => text.replace(/^El (atacante|defensor)/, (_, who) => (
+    capital(camp(war, who === 'atacante' ? 'attacker' : 'defender'))));
+  const found = joined(war);
+  for (const { week, text } of war.log) {
+    const weight = week > 0 && text !== war.over?.reason && KINDS.find(([pattern]) => pattern.test(text))?.[1];
+    if (weight) found.push({ week, text: say(text), weight });
+  }
+  const landing = war.sides.attacker.members[0].access.land ? null
+    : war.log.find((e) => e.text === `Las tropas de ${name(war, 'attacker')} llegan al teatro.`);
+  if (landing) found.push({ week: landing.week, text: `${name(war, 'attacker')} desembarca.`, weight: 4 });
+  for (const [kind, units] of TOLLS) {
+    const weeks = war.history.slice(1).map((now, i) => ({ week: now.week,
+      n: lostBetween(war, war.history[i], now, kind).reduce((sum, n) => sum + n, 0) }));
+    const worst = weeks.reduce((most, w) => (w.n > most.n ? w : most), { n: 0 });
+    if (!worst.n) continue; // no soldiers lost: the hardest week is that of the aircraft or the ships
+    found.push({ week: worst.week, text: `La semana más dura: ${num(worst.n)} ${units} perdidos entre los dos bandos.`, weight: 3 });
+    break;
+  }
+  return found.sort((x, y) => y.weight - x.weight || x.week - y.week).slice(0, MOMENTS)
+    .sort((x, y) => x.week - y.week).map(({ week, text }) => ({ week, text }));
+}
+
+/** How a war that is over ended: { headline, why, turning: [{ week, text }], cost: { attacker, defender } }. */
+export function epilogue(war) {
+  return {
+    headline: HEADLINES[war.over.result](war),
+    why: reason(war),
+    turning: moments(war),
+    cost: Object.fromEntries(SIDES.map((side) => [side, losses(war, side)])),
+  };
+}

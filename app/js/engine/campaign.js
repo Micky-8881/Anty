@@ -259,8 +259,11 @@ function deploy(state, side, order, teams) {
   }
 }
 
+// Moves the front. `edge` is the advantage of the attacker there, from -1 to 1;
+// null when one of the two is not there.
 function advance(state, orders, { groundRate, mass }) {
   const before = state.control;
+  let edge = null;
   const step = R.advanceRate * state.areaFactor;
   const pace = (side) => ({ ofensiva: R.offenseAdvance, equilibrada: 1,
     defensiva: R.defenseAdvance }[orders[side].posture]);
@@ -271,7 +274,7 @@ function advance(state, orders, { groundRate, mass }) {
       // Square-law fighting strength; without a clear edge the front holds.
       const a = Math.sqrt(groundRate.attacker) * mass.attacker;
       const d = Math.sqrt(groundRate.defender) * mass.defender;
-      const edge = (a - d) / (a + d || 1);
+      edge = (a - d) / (a + d || 1);
       const band = R.stalemateBand;
       const balance = Math.sign(edge) * Math.max(0, Math.abs(edge) - band) / (1 - band);
       state.control = clamp(state.control + step * pace(balance > 0 ? 'attacker' : 'defender') * balance, 0, 1);
@@ -284,7 +287,7 @@ function advance(state, orders, { groundRate, mass }) {
       state.log.push({ week: state.week, text: `El atacante ocupa el ${mark * 100} % del territorio.` });
     }
   }
-  return state.control - before;
+  return { gained: state.control - before, edge };
 }
 
 function economy(state, side) {
@@ -304,27 +307,39 @@ const initialValue = (m) => value(m.ground.initial, m.air.initial, m.navy.initia
 const lostValue = (m) => value(m.lost.ground, m.lost.air, m.lost.navy);
 const lostSoFar = (team) => team.map(lostValue);
 
+// Moves the morale of both sides and returns what each cause has added or taken.
 function morale(state, orders, before, gained, teams) {
+  const causes = {};
   for (const side of SIDES) {
     const s = state.sides[side];
     // The part of the forces of `members` (the first ones of the team) lost this week.
     const part = (members) => sum(members, (m, i) => lostValue(m) - before[side][i])
       / (sum(members, initialValue) || 1);
-    // Half for the coalition, half for the country the war is about.
-    let change = -R.moraleLosses * (part(teams[side]) + part(teams[side].slice(0, 1))) / 2
-      * (side === 'defender' ? R.homeResolve : 1);
     const mine = side === 'attacker' ? gained : -gained; // territory won this week
-    change += R.moraleTerritory * (mine < 0 ? mine : 0.3 * mine);
-    change -= (side === 'attacker' ? R.wearinessAttacker : R.wearinessDefender) * economy(state, side);
     const enemyAir = side === 'attacker' ? 1 - state.airShare : state.airShare;
     const bombing = R.bombingEffect * Math.max(0, enemyAir - R.bombingThreshold);
-    change -= Math.min(bombing, Math.max(0, s.morale - R.bombingFloor));
-    if (side === 'defender' && blockaded(state)) change -= R.blockadeEffect;
-    if (side === 'attacker' && orders.attacker.land > 0 && state.week > R.stalledAfter
-      && state.control < 0.02) change -= R.stalledPenalty;
+    const stalled = side === 'attacker' && orders.attacker.land > 0 && state.week > R.stalledAfter
+      && state.control < 0.02;
+    const why = {
+      // Half for the coalition, half for the country the war is about.
+      losses: -R.moraleLosses * (part(teams[side]) + part(teams[side].slice(0, 1))) / 2
+        * (side === 'defender' ? R.homeResolve : 1),
+      territory: R.moraleTerritory * (mine < 0 ? mine : 0.3 * mine),
+      weariness: -(side === 'attacker' ? R.wearinessAttacker : R.wearinessDefender) * economy(state, side),
+      bombing: -Math.min(bombing, Math.max(0, s.morale - R.bombingFloor)),
+      blockade: side === 'defender' && blockaded(state) ? -R.blockadeEffect : 0,
+      stalled: stalled ? -R.stalledPenalty : 0,
+    };
+    const change = why.losses + why.territory + why.weariness + why.bombing + why.blockade + why.stalled;
     s.morale = clamp(s.morale + change, 0, 100);
+    causes[side] = why;
   }
+  return causes;
 }
+
+/** The chance, each week, that `side` uses nuclear weapons as the war stands now. */
+export const nuclearAlert = (state, side) => (state.over ? 0 : nuclearRisk(state, side,
+  { attacker: fighting(state.sides.attacker), defender: fighting(state.sides.defender) }));
 
 function nuclearRisk(state, side, teams) {
   const own = state.sides[side].members[0];
@@ -378,7 +393,8 @@ function judge(state, rng, teams) {
   return null;
 }
 
-function record(state) {
+// `week` holds what the report explains: { why, edge }.
+function record(state, week = {}) {
   const lost = (side) => losses(state, side).soldiers;
   const entry = {
     week: state.week,
@@ -390,8 +406,9 @@ function record(state) {
     lostAttacker: lost('attacker'),
     lostDefender: lost('defender'),
   };
-  // What each country has lost so far; the thousand-war runs do not need it.
+  // What each country has lost so far and why; the thousand-war runs do not need it.
   if (!state.lite) {
+    Object.assign(entry, week);
     entry.members = {};
     for (const side of SIDES) {
       for (const m of fighting(state.sides[side])) entry.members[m.id] = { ...m.toll };
@@ -443,13 +460,13 @@ export function stepWeek(state, wanted = {}) {
       : airBefore > limit && state.airShare <= limit;
     if (crossed) state.log.push({ week: state.week, text: `${name} domina el aire.` });
   }
-  const gained = advance(state, orders, combat);
+  const { gained, edge } = advance(state, orders, combat);
   if (blockaded(state) && !state.log.some((e) => e.text.includes('bloquea'))) {
     state.log.push({ week: state.week, text: `{${state.attacker}} bloquea a {${state.defender}} por mar.` });
   }
-  morale(state, orders, lostBefore, gained, teams);
+  const why = morale(state, orders, lostBefore, gained, teams);
   judge(state, rng, teams);
-  record(state);
+  record(state, { why, edge });
   return state;
 }
 

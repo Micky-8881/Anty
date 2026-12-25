@@ -446,6 +446,13 @@ class IndustryTests(unittest.TestCase):
                     self.assertIn(row[kind]["src"], self.sources, f"{cid}.{kind}")
                     self.assertTrue(self.sources[row[kind]["src"]]["url"].startswith("https://"))
 
+    def test_the_names_are_those_used_in_spanish(self):
+        with open(os.path.join(os.path.dirname(__file__), "..", "app", "data", "countries.json"), encoding="utf-8") as handle:
+            names = {row["id"]: row["name"] for row in json.load(handle)}
+        self.assertEqual({key: names[key] for key in ("IRN", "GRD", "SLE", "SWZ", "MLI", "KGZ")},
+                         {"IRN": "Irán", "GRD": "Granada", "SLE": "Sierra Leona", "SWZ": "Eswatini",
+                          "MLI": "Malí", "KGZ": "Kirguistán"})
+
     def test_what_the_map_is_drawn_from_is_credited(self):
         for key in ("airbases", "searoute", "blue-marble", "posts", "ne-places"):
             self.assertIn(key, sorted(self.sources))

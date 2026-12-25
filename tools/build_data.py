@@ -62,6 +62,9 @@ SOURCES = {
 REGIONS = {"Asia": "Asia", "Europe": "Europa", "Africa": "África", "Americas": "América",
            "Oceania": "Oceanía", "Antarctic": "Antártida"}
 EXTRA_IDS = {"TWN", "PSE", "UNK", "VAT"}
+# Names that the source gives in English, without accent or out of date; as the UN writes them.
+SPANISH = {"IRN": "Irán", "GRD": "Granada", "SLE": "Sierra Leona", "SWZ": "Eswatini", "MLI": "Malí",
+           "KGZ": "Kirguistán"}
 
 ALIASES = {
     "russia": "RUS", "russian federation": "RUS", "china": "CHN", "united states of america": "USA",
@@ -121,7 +124,7 @@ class Countries:
         for c in listed:
             record = {
                 "id": c["cca3"], "iso2": c["cca2"], "ccn3": c.get("ccn3") or "",
-                "name": c["translations"]["spa"]["common"], "flag": c.get("flag", ""),
+                "name": SPANISH.get(c["cca3"], c["translations"]["spa"]["common"]), "flag": c.get("flag", ""),
                 "region": REGIONS.get(c["region"], c["region"]),
                 "lat": c["latlng"][0], "lng": c["latlng"][1], "areaKm2": c["area"],
                 "landlocked": c["landlocked"], "borders": c.get("borders", []), "src": {},
