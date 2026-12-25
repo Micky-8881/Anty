@@ -1,23 +1,22 @@
 // One week of fighting: who is there, then air, sea and land.
-import { PARAMS } from './params.js';
+import { R } from './params.js';
 import { lognormal } from './rng.js';
 import { squareLaw } from './lanchester.js';
 import { SIDES, other, sum, clamp, groundAlive, bury } from './roster.js';
 
-const v = (name) => PARAMS[name].value;
 
 function airShareOf(state, side, member) {
   const way = member.access;
   if (member.id === state.defender || way.airHome) return 1;
   // Bases abroad within range fill up week by week.
   const forward = way.airNear
-    ? Math.min(v('hostBaseShare'), v('airForwardShare') + v('airRamp') * (state.week - member.joinWeek))
+    ? Math.min(R.hostBaseShare, R.airForwardShare + R.airRamp * (state.week - member.joinWeek))
     : 0;
   if (state.week < member.joinWeek + way.weeks) return forward;
-  if (way.land || (side === 'defender' && way.sea)) return v('hostBaseShare');
+  if (way.land || (side === 'defender' && way.sea)) return R.hostBaseShare;
   const carriers = way.sea && member.air.initial
-    ? Math.min(v('carrierAirCap'),
-      (member.counts.carriers * v('carrierWing') * member.quality) / member.air.initial)
+    ? Math.min(R.carrierAirCap,
+      (member.counts.carriers * R.carrierWing * member.quality) / member.air.initial)
     : 0;
   return Math.max(forward, carriers);
 }
@@ -26,13 +25,13 @@ function seaShareOf(state, member) {
   const way = member.access;
   if (member.id === state.defender) return 1;
   if (!way.sea) return 0;
-  const most = member.expeditionary ? v('expeditionNavy') : 1;
+  const most = member.expeditionary ? R.expeditionNavy : 1;
   if (state.week >= member.joinWeek + way.weeks) return most;
-  return way.basedTroops > 0 ? v('basedNavyShare') : 0;
+  return way.basedTroops > 0 ? R.basedNavyShare : 0;
 }
 
 // An attacker cannot empty its other borders, and a distant country keeps more.
-export const commitment = (side, member) => (side === 'attacker' ? v('attackCommit') : 1);
+export const commitment = (side, member) => (side === 'attacker' ? R.attackCommit : 1);
 
 /** Aircraft and ships each side has in the theater this week. */
 export function present(state, orders) {
@@ -49,8 +48,8 @@ export function present(state, orders) {
 }
 
 function posture(order, enemyOrder) {
-  const own = { ofensiva: v('offenseOwn'), equilibrada: 1, defensiva: v('defenseOwn') }[order.posture];
-  const exposed = { ofensiva: v('offenseExposed'), equilibrada: 1, defensiva: v('defenseExposed') };
+  const own = { ofensiva: R.offenseOwn, equilibrada: 1, defensiva: R.defenseOwn }[order.posture];
+  const exposed = { ofensiva: R.offenseExposed, equilibrada: 1, defensiva: R.defenseExposed };
   return own * exposed[enemyOrder.posture];
 }
 
@@ -59,7 +58,7 @@ function aid(side) {
   const given = sum(side.members.filter((m) => m.role === 'socio'), (m) => m.milex);
   if (!given) return 1;
   const own = side.members[0].milex;
-  return 1 + (own ? Math.min(v('aidMax'), (v('aidScale') * given) / own) : v('aidMax'));
+  return 1 + (own ? Math.min(R.aidMax, (R.aidScale * given) / own) : R.aidMax);
 }
 
 // Spread the losses of a coalition over its members, in proportion to `key`.
@@ -78,7 +77,7 @@ function fire(state, rates, amounts) {
 export function fight(state, orders, rng, teams) {
   const rate = {};
   for (const side of SIDES) {
-    rate[side] = state.sides[side].effect * lognormal(rng, v('sigmaWeek')) * aid(state.sides[side])
+    rate[side] = state.sides[side].effect * lognormal(rng, R.sigmaWeek) * aid(state.sides[side])
       * posture(orders[side], orders[other(side)]);
   }
   const share = (left) => {
@@ -102,30 +101,30 @@ export function fight(state, orders, rng, teams) {
     return result.left;
   };
   state.airShare = share(domain('air', 'airNow', {
-    attacker: v('airRate') * rate.attacker,
-    defender: v('airRate') * rate.defender * v('airDefenseBonus'),
+    attacker: R.airRate * rate.attacker,
+    defender: R.airRate * rate.defender * R.airDefenseBonus,
   }));
   const overSea = (s) => 0.75 + 0.5 * s;
   state.seaShare = share(domain('navy', 'seaNow', {
-    attacker: v('seaRate') * rate.attacker * overSea(state.airShare),
-    defender: v('seaRate') * rate.defender * overSea(1 - state.airShare),
+    attacker: R.seaRate * rate.attacker * overSea(state.airShare),
+    defender: R.seaRate * rate.defender * overSea(1 - state.airShare),
   }));
 
   const inTheater = {};
   const engaged = {};
   for (const side of SIDES) inTheater[side] = sum(teams[side], (m) => m.ground.theater);
   for (const side of SIDES) {
-    const reach = inTheater[other(side)] > 0 ? v('engageRatio') * inTheater[other(side)] : Infinity;
+    const reach = inTheater[other(side)] > 0 ? R.engageRatio * inTheater[other(side)] : Infinity;
     engaged[side] = Math.min(inTheater[side], state.frontCap, reach);
   }
   // Air defences survive, so control of the air is never total on the ground.
-  const cap = v('airSupportCap');
-  const support = (s) => 1 + v('airGroundEffect') * (2 * clamp(s, 1 - cap, cap) - 1);
+  const cap = R.airSupportCap;
+  const support = (s) => 1 + R.airGroundEffect * (2 * clamp(s, 1 - cap, cap) - 1);
   const landing = landingPenalty(state, inTheater.attacker);
   if (state.ammo) spendShells(state, orders, engaged);
   const groundRate = {
-    attacker: v('groundRate') * rate.attacker * support(state.airShare) * landing * state.sides.attacker.supply,
-    defender: v('groundRate') * rate.defender * support(1 - state.airShare) * v('defenderBonus')
+    attacker: R.groundRate * rate.attacker * support(state.airShare) * landing * state.sides.attacker.supply,
+    defender: R.groundRate * rate.defender * support(1 - state.airShare) * R.defenderBonus
       * state.sides.defender.supply,
   };
   let left = engaged;
@@ -152,12 +151,12 @@ export function fight(state, orders, rng, teams) {
 // Troops in contact fire their shells; without enough of them they fight worse.
 function spendShells(state, orders, engaged) {
   const contact = engaged.attacker > 0 && engaged.defender > 0;
-  const pace = { ofensiva: v('shellOffense'), equilibrada: 1, defensiva: v('shellDefense') };
+  const pace = { ofensiva: R.shellOffense, equilibrada: 1, defensiva: R.shellDefense };
   for (const side of SIDES) {
     const s = state.sides[side];
-    const need = contact ? v('shellsPerPoint') * engaged[side] * pace[orders[side].posture] : 0;
+    const need = contact ? R.shellsPerPoint * engaged[side] * pace[orders[side].posture] : 0;
     const used = Math.min(s.shells, need);
-    s.supply = need > 0 ? v('shellShortFloor') + (1 - v('shellShortFloor')) * (used / need) : 1;
+    s.supply = need > 0 ? R.shellShortFloor + (1 - R.shellShortFloor) * (used / need) : 1;
     s.shells -= used;
   }
 }
@@ -168,9 +167,9 @@ function landingPenalty(state, ashore) {
   if (principal.access.land) return 1;
   if (ashore <= 0) {
     principal.ashoreSince = null;
-    return v('amphibiousPenalty');
+    return R.amphibiousPenalty;
   }
   principal.ashoreSince ??= state.week;
-  const settled = Math.min(1, (state.week - principal.ashoreSince) / v('beachheadWeeks'));
-  return v('amphibiousPenalty') + settled * (v('amphibiousLate') - v('amphibiousPenalty'));
+  const settled = Math.min(1, (state.week - principal.ashoreSince) / R.beachheadWeeks);
+  return R.amphibiousPenalty + settled * (R.amphibiousLate - R.amphibiousPenalty);
 }

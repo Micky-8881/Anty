@@ -1,7 +1,7 @@
 // A war between two coalitions, one week at a time. Forces are kept in strength
 // points (forces.js); losses() turns them back into people and equipment.
 // A state is plain data: playWeek() returns a new one and leaves the old alone.
-import { PARAMS } from './params.js';
+import { R } from './params.js';
 import { makeRng, lognormal } from './rng.js';
 import { medianSpendPerSoldier } from './forces.js';
 import { access } from './geography.js';
@@ -16,7 +16,6 @@ export { losses };
 /** Shape of the war state; a game saved with another one cannot go on. */
 export const STATE_VERSION = 2;
 
-const v = (name) => PARAMS[name].value;
 const P5 = ['USA', 'GBR', 'FRA', 'RUS', 'CHN'];
 const POSTURES = ['ofensiva', 'equilibrada', 'defensiva'];
 
@@ -63,7 +62,7 @@ function stage(state) {
         // Across a border the army is already massed; across the sea it sails
         // only when it is ordered to.
         if (way.land) {
-          const wave = member.ground.home * v('stagingShare');
+          const wave = member.ground.home * R.stagingShare;
           member.ground.home -= wave;
           member.ground.theater += wave;
         }
@@ -89,7 +88,7 @@ export function createWar({ attacker, defender, choices = {}, seed = 1 }, data) 
   const byChance = [];
   for (const { id } of coalitions({ attacker, defender, choices }, data.treaties).ambiguous) {
     if (decided[id] !== 'si' && decided[id] !== 'no') {
-      decided[id] = rng() < v('ambiguousOdds') ? 'si' : 'no';
+      decided[id] = rng() < R.ambiguousOdds ? 'si' : 'no';
       byChance.push(id);
     }
   }
@@ -107,12 +106,12 @@ export function createWar({ attacker, defender, choices = {}, seed = 1 }, data) 
     const members = entries.map((e) => makeMember(e, byId[e.id], median, access(byId[e.id], theater, world),
       data.industry ? data.industry[e.id] ?? {} : null));
     // A common reserve of shells: so many weeks of the whole army at war.
-    const shells = data.industry ? v('shellStockWeeks') * v('shellsPerPoint')
+    const shells = data.industry ? R.shellStockWeeks * R.shellsPerPoint
       * sum(members.filter((m) => m.role !== 'socio'), (m) => m.ground.initial) : 0;
     return {
       morale: 100,
       sanctions: false,
-      effect: lognormal(rng, v('sigmaRun')),
+      effect: lognormal(rng, R.sigmaRun),
       shells,
       shellsStart: shells,
       supply: 1,
@@ -128,8 +127,8 @@ export function createWar({ attacker, defender, choices = {}, seed = 1 }, data) 
     seed,
     week: 0,
     nuclear: choices.nuclear !== false,
-    frontCap: Math.max(v('frontMin'), v('frontPerSqrtKm') * Math.sqrt(theater.areaKm2 ?? 0)),
-    areaFactor: Math.min(1, Math.sqrt(v('advanceRefArea') / Math.max(1, theater.areaKm2 ?? 1))),
+    frontCap: Math.max(R.frontMin, R.frontPerSqrtKm * Math.sqrt(theater.areaKm2 ?? 0)),
+    areaFactor: Math.min(1, Math.sqrt(R.advanceRefArea / Math.max(1, theater.areaKm2 ?? 1))),
     island: isIsland(theater, lineup.attackers),
     ammo: Boolean(data.industry),
     control: 0,
@@ -175,19 +174,21 @@ function produce(state, side) {
   for (const member of s.members) {
     const out = weeklyOutput(state, side, member);
     if (member.role === 'socio') {
-      s.shells += v('aidShellShare') * out.shells;
+      s.shells += R.aidShellShare * out.shells;
       continue;
     }
-    const added = {
-      ground: v('perTank') * out.tanks * member.quality,
-      air: v('perAircraft') * out.aircraft * member.quality,
-      navy: out.navy * member.quality,
-    };
-    member.ground.home += added.ground;
-    member.air.pts += added.air;
-    member.navy.pts += added.navy;
-    for (const kind of ['ground', 'air', 'navy']) member.added[kind] += added[kind];
-    for (const kind of ['tanks', 'aircraft', 'ships']) member.built[kind] += out[kind];
+    const ground = R.perTank * out.tanks * member.quality;
+    const air = R.perAircraft * out.aircraft * member.quality;
+    const navy = out.navy * member.quality;
+    member.ground.home += ground;
+    member.air.pts += air;
+    member.navy.pts += navy;
+    member.added.ground += ground;
+    member.added.air += air;
+    member.added.navy += navy;
+    member.built.tanks += out.tanks;
+    member.built.aircraft += out.aircraft;
+    member.built.ships += out.ships;
     s.shells += out.shells;
   }
 }
@@ -206,19 +207,19 @@ function inTheaterOrComing(team) {
 
 function deploy(state, side, order, teams) {
   const control = side === 'attacker' ? state.seaShare : 1 - state.seaShare;
-  const capacity = v('theaterCapacity') * state.frontCap;
+  const capacity = R.theaterCapacity * state.frontCap;
   let there = inTheaterOrComing(teams[side]); // kept up to date as each member moves
   for (const member of teams[side]) {
     const g = member.ground;
-    const mobilised = Math.min(g.reserve, g.reserve0 * v('reservePerWeek'));
+    const mobilised = Math.min(g.reserve, g.reserve0 * R.reservePerWeek);
     g.reserve -= mobilised;
     g.home += mobilised;
     if (member.id === state.defender && g.initial > 0 && inTheaterOrComing(teams.attacker) > 0) {
-      const recruits = Math.min(v('mobilisationRate') * member.pop * v('conscriptValue'),
-        v('mobilisationCap') * g.initial);
+      const recruits = Math.min(R.mobilisationRate * member.pop * R.conscriptValue,
+        R.mobilisationCap * g.initial);
       g.home += recruits;
       member.added.ground += recruits;
-      member.recruits += recruits / v('conscriptValue');
+      member.recruits += recruits / R.conscriptValue;
     }
 
     if (g.transit.some((t) => t.arrives <= state.week)) {
@@ -228,7 +229,7 @@ function deploy(state, side, order, teams) {
 
     const moving = sum(g.transit, (t) => t.pts);
     const way = member.access;
-    const most = member.expeditionary ? v('expeditionGround') : commitment(side, member);
+    const most = member.expeditionary ? R.expeditionGround : commitment(side, member);
     const deployable = (g.home + g.theater + moving) * most;
     const wanted = order.land * deployable - g.theater - moving;
     if (wanted < 0) {
@@ -244,8 +245,8 @@ function deploy(state, side, order, teams) {
       g.theater += extra;
       there += extra;
     } else if (way.land || way.sea) {
-      const open = v('seaLiftFloor') + (1 - v('seaLiftFloor')) * control;
-      const transport = way.land ? g.initial * v('landShipPerWeek') : member.lift * open;
+      const open = R.seaLiftFloor + (1 - R.seaLiftFloor) * control;
+      const transport = way.land ? g.initial * R.landShipPerWeek : member.lift * open;
       const load = Math.min(wanted, g.home, transport, Math.max(0, capacity - there));
       ship(member, load, state.week + Math.max(1, way.weeks), state.week);
       there += load;
@@ -260,18 +261,18 @@ function deploy(state, side, order, teams) {
 
 function advance(state, orders, { groundRate, mass }) {
   const before = state.control;
-  const step = v('advanceRate') * state.areaFactor;
-  const pace = (side) => ({ ofensiva: v('offenseAdvance'), equilibrada: 1,
-    defensiva: v('defenseAdvance') }[orders[side].posture]);
+  const step = R.advanceRate * state.areaFactor;
+  const pace = (side) => ({ ofensiva: R.offenseAdvance, equilibrada: 1,
+    defensiva: R.defenseAdvance }[orders[side].posture]);
   if (mass.attacker > 0) {
     // Nobody in the way: much faster than against a front, but not at once.
-    if (mass.defender <= 0) state.control = Math.min(1, state.control + step * v('unopposedPace') * pace('attacker'));
+    if (mass.defender <= 0) state.control = Math.min(1, state.control + step * R.unopposedPace * pace('attacker'));
     else {
       // Square-law fighting strength; without a clear edge the front holds.
       const a = Math.sqrt(groundRate.attacker) * mass.attacker;
       const d = Math.sqrt(groundRate.defender) * mass.defender;
       const edge = (a - d) / (a + d || 1);
-      const band = v('stalemateBand');
+      const band = R.stalemateBand;
       const balance = Math.sign(edge) * Math.max(0, Math.abs(edge) - band) / (1 - band);
       state.control = clamp(state.control + step * pace(balance > 0 ? 'attacker' : 'defender') * balance, 0, 1);
     }
@@ -293,34 +294,34 @@ function economy(state, side) {
   if (!own || !enemy) return 1;
   // The rival coalition, if it sanctions, and any third country that does.
   const against = sanctionWeight(state, side);
-  const sanctions = against ? 1 + v('sanctionsWeight') * (against / (against + own)) : 1;
+  const sanctions = against ? 1 + R.sanctionsWeight * (against / (against + own)) : 1;
   return clamp((enemy / own) ** 0.2, 0.6, 1.8) * sanctions;
 }
 
 // One number for soldiers, aircraft and ships, so a lost domain weighs what it is.
-const value = (ground, air, navy) => ground + v('airValue') * air + v('navyValue') * navy;
+const value = (ground, air, navy) => ground + R.airValue * air + R.navyValue * navy;
 const initialValue = (m) => value(m.ground.initial, m.air.initial, m.navy.initial);
 const lostValue = (m) => value(m.lost.ground, m.lost.air, m.lost.navy);
-const lostSoFar = (state) => new Map(SIDES.flatMap((side) => state.sides[side].members)
-  .map((m) => [m.id, lostValue(m)]));
+const lostSoFar = (team) => team.map(lostValue);
 
 function morale(state, orders, before, gained, teams) {
   for (const side of SIDES) {
     const s = state.sides[side];
-    const part = (members) => sum(members, (m) => lostValue(m) - before.get(m.id))
+    // The part of the forces of `members` (the first ones of the team) lost this week.
+    const part = (members) => sum(members, (m, i) => lostValue(m) - before[side][i])
       / (sum(members, initialValue) || 1);
     // Half for the coalition, half for the country the war is about.
-    let change = -v('moraleLosses') * (part(teams[side]) + part(s.members.slice(0, 1))) / 2
-      * (side === 'defender' ? v('homeResolve') : 1);
+    let change = -R.moraleLosses * (part(teams[side]) + part(teams[side].slice(0, 1))) / 2
+      * (side === 'defender' ? R.homeResolve : 1);
     const mine = side === 'attacker' ? gained : -gained; // territory won this week
-    change += v('moraleTerritory') * (mine < 0 ? mine : 0.3 * mine);
-    change -= v(side === 'attacker' ? 'wearinessAttacker' : 'wearinessDefender') * economy(state, side);
+    change += R.moraleTerritory * (mine < 0 ? mine : 0.3 * mine);
+    change -= (side === 'attacker' ? R.wearinessAttacker : R.wearinessDefender) * economy(state, side);
     const enemyAir = side === 'attacker' ? 1 - state.airShare : state.airShare;
-    const bombing = v('bombingEffect') * Math.max(0, enemyAir - v('bombingThreshold'));
-    change -= Math.min(bombing, Math.max(0, s.morale - v('bombingFloor')));
-    if (side === 'defender' && blockaded(state)) change -= v('blockadeEffect');
-    if (side === 'attacker' && orders.attacker.land > 0 && state.week > v('stalledAfter')
-      && state.control < 0.02) change -= v('stalledPenalty');
+    const bombing = R.bombingEffect * Math.max(0, enemyAir - R.bombingThreshold);
+    change -= Math.min(bombing, Math.max(0, s.morale - R.bombingFloor));
+    if (side === 'defender' && blockaded(state)) change -= R.blockadeEffect;
+    if (side === 'attacker' && orders.attacker.land > 0 && state.week > R.stalledAfter
+      && state.control < 0.02) change -= R.stalledPenalty;
     s.morale = clamp(s.morale + change, 0, 100);
   }
 }
@@ -330,12 +331,12 @@ function nuclearRisk(state, side, teams) {
   if (!state.nuclear || !own.nukes) return 0;
   let risk = 0;
   const morale = state.sides[side].morale;
-  if (side === 'defender' && (state.control >= v('existentialControl') || morale < v('existentialMorale'))) {
-    risk = v('nuclearExistential');
+  if (side === 'defender' && (state.control >= R.existentialControl || morale < R.existentialMorale)) {
+    risk = R.nuclearExistential;
   }
-  if (side === 'attacker' && morale < v('existentialMorale')) risk = v('nuclearAttacker');
+  if (side === 'attacker' && morale < R.existentialMorale) risk = R.nuclearAttacker;
   const deterred = teams[other(side)].some((m) => m.nukes > 0);
-  return deterred ? risk * v('deterrence') : risk;
+  return deterred ? risk * R.deterrence : risk;
 }
 
 function finish(state, result, cause, reason) {
@@ -358,13 +359,13 @@ function judge(state, rng, teams) {
   if (a.morale <= 0 && d.morale <= 0) return finish(state, 'estancada', 'ambos_derrumbe', 'Los dos bandos se derrumban a la vez.');
   if (d.morale <= 0) return finish(state, 'agresor', 'defensor_rendido', 'El defensor se derrumba: gana el atacante.');
   if (a.morale <= 0) return finish(state, 'defensor', 'ofensiva_rota', 'La ofensiva se derrumba: gana el defensor.');
-  if (state.control >= v('objective')) {
+  if (state.control >= R.objective) {
     return finish(state, 'agresor', 'territorio', `El atacante ocupa el ${Math.round(state.control * 100)} % del territorio.`);
   }
   if (remaining(teams.attacker) < 1) return finish(state, 'defensor', 'atacante_sin_fuerzas', 'El atacante se queda sin fuerzas.');
   if (remaining(teams.defender) < 1 && state.control > 0) return finish(state, 'agresor', 'defensor_sin_fuerzas', 'El defensor se queda sin fuerzas.');
   const invading = teams.attacker.some((m) => m.ground.theater > 0 || m.ground.transit.length > 0);
-  if (!invading && state.week >= v('airCeasefireAfter') && rng() < v('airCeasefireOdds')) {
+  if (!invading && state.week >= R.airCeasefireAfter && rng() < R.airCeasefireOdds) {
     const ahead = state.seaShare > 0.6 && state.airShare > 0.6 ? state.attacker
       : state.seaShare < 0.4 && state.airShare < 0.4 ? state.defender : null;
     return finish(state, 'alto_el_fuego', 'sin_invasion', 'Sin invasión, los dos bandos acuerdan un alto el fuego'
@@ -373,7 +374,7 @@ function judge(state, rng, teams) {
   if (a.morale < 35 && d.morale < 35 && rng() < 0.1) {
     return finish(state, 'alto_el_fuego', 'agotamiento', 'Los dos bandos, agotados, acuerdan un alto el fuego.');
   }
-  if (state.week >= v('maxWeeks')) return finish(state, 'estancada', 'dos_anos', 'Dos años de guerra sin desenlace.');
+  if (state.week >= R.maxWeeks) return finish(state, 'estancada', 'dos_anos', 'Dos años de guerra sin desenlace.');
   return null;
 }
 
@@ -434,7 +435,7 @@ export function stepWeek(state, wanted = {}) {
   const teams = { attacker: fighting(state.sides.attacker), defender: fighting(state.sides.defender) };
   for (const side of SIDES) deploy(state, side, orders[side], teams);
   present(state, orders);
-  const lostBefore = lostSoFar(state);
+  const lostBefore = { attacker: lostSoFar(teams.attacker), defender: lostSoFar(teams.defender) };
   const airBefore = state.airShare;
   const combat = fight(state, orders, rng, teams);
   for (const [limit, name, sideName] of [[0.75, 'El atacante', 'up'], [0.25, 'El defensor', 'down']]) {
@@ -488,9 +489,9 @@ const losing = (state, side) => {
 /** Ask the other side to stop. Once a week per side. */
 export function proposeCeasefire(state, side) {
   const enemy = other(side);
-  let probability = v('ceasefireBase') + 0.5 * (1 - state.sides[enemy].morale / 100)
+  let probability = R.ceasefireBase + 0.5 * (1 - state.sides[enemy].morale / 100)
     + 0.15 * (Math.min(state.week, 52) / 52) + (state.un === 'llamado' ? 0.1 : 0)
-    + (state.mediator ? v('mediationBonus') : 0) + (state.resolution ? v('resolutionCeasefire') : 0);
+    + (state.mediator ? R.mediationBonus : 0) + (state.resolution ? R.resolutionCeasefire : 0);
   if (losing(state, enemy)) probability += 0.25;
   else if (losing(state, side)) probability -= 0.2;
   probability = clamp(probability, 0.02, 0.9);
@@ -511,7 +512,7 @@ export function askPartner(state, side, id) {
   const partner = state.sides[side].members.find((m) => m.id === id && m.role === 'socio');
   if (!partner || state.over) return { state, probability: 0, accepted: false };
   const enemy = other(side);
-  let probability = v('partnerBase')
+  let probability = R.partnerBase
     + (partner.access.land && partner.access.weeks === 0 ? 0.15 : 0)
     + (losing(state, enemy) ? 0.15 : 0)
     - (losing(state, side) ? 0.05 : 0)

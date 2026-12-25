@@ -2,7 +2,7 @@
 // how long it takes, what it costs and what decides it.
 import { createWar, stepWeek, losses } from './campaign.js';
 import { coalitions } from './diplomacy.js';
-import { PARAMS } from './params.js';
+import { R } from './params.js';
 
 const RESULTS = ['agresor', 'defensor', 'estancada', 'nuclear', 'alto_el_fuego', 'sin_alcance'];
 const METRICS = ['soldiers', 'tanks', 'aircraft', 'ships'];
@@ -15,7 +15,7 @@ export const ENDINGS = {
   ambos_derrumbe: 'Los dos bandos se derrumban a la vez.',
   defensor_rendido: 'El defensor se derrumba: gana el atacante.',
   ofensiva_rota: 'La ofensiva se derrumba: gana el defensor.',
-  territorio: `El atacante ocupa al menos el ${Math.round(100 * PARAMS.objective.value)} % del territorio.`,
+  territorio: `El atacante ocupa al menos el ${Math.round(100 * R.objective)} % del territorio.`,
   atacante_sin_fuerzas: 'El atacante se queda sin fuerzas.',
   defensor_sin_fuerzas: 'El defensor se queda sin fuerzas.',
   sin_invasion: 'Sin invasión, los dos bandos acuerdan un alto el fuego.',

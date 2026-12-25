@@ -1,8 +1,6 @@
 // Orders for a side the player does not command.
-import { PARAMS } from './params.js';
-
-const sum = (list, f) => list.reduce((total, item) => total + f(item), 0);
-const fighting = (side) => side.members.filter((m) => m.role !== 'socio');
+import { R } from './params.js';
+import { sum, fighting } from './roster.js';
 
 // Rough overall strength, only to choose a posture.
 function strength(side) {
@@ -32,10 +30,10 @@ export function aiOrders(state, side) {
   const principal = own.members[0];
   const front = Math.min(state.frontCap, sum(fighting(state.sides.defender), (m) => m.ground.theater));
   const ashore = principal.ground.theater > 0 || principal.ground.transit.length > 0;
-  const superior = air >= PARAMS.invasionControl.value && sea >= PARAMS.invasionControl.value;
+  const superior = air >= R.invasionControl && sea >= R.invasionControl;
   const canLand = principal.access.land
     || (principal.access.sea && (ashore || superior)
-      && principal.lift * PARAMS.stalledAfter.value >= 0.3 * front);
+      && principal.lift * R.stalledAfter >= 0.3 * front);
   return {
     ...orders,
     land: canLand ? (own.morale < 60 ? 1 : 0.8) : 0,

@@ -148,3 +148,7 @@ export const PARAMS = {
   assemblyAggressor: { value: 0.35, label: 'Resta a la condena que la pida el atacante' },
   assemblyMorale: { value: 2, label: 'Moral que quita una condena de la Asamblea General' },
 };
+
+/** The values alone, for the engine: R.perTank. */
+export const R = Object.freeze(Object.fromEntries(
+  Object.entries(PARAMS).map(([name, { value }]) => [name, value])));

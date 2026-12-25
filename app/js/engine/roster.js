@@ -1,13 +1,16 @@
 // Who fights on each side, with what, and how their losses are booked.
-import { PARAMS } from './params.js';
+import { R } from './params.js';
 import { forcePool } from './forces.js';
 import { depth, productionRate } from './industry.js';
 
-const v = (name) => PARAMS[name].value;
 
 export const SIDES = ['attacker', 'defender'];
 export const other = (side) => (side === 'attacker' ? 'defender' : 'attacker');
-export const sum = (list, f) => list.reduce((total, item) => total + f(item), 0);
+export function sum(list, f) {
+  let total = 0;
+  for (let i = 0; i < list.length; i++) total += f(list[i], i);
+  return total;
+}
 export const clamp = (x, low, high) => Math.min(high, Math.max(low, x));
 /** The members that send forces; partners only send material. */
 export const fighting = (side) => side.members.filter((m) => m.role !== 'socio');
@@ -46,8 +49,8 @@ export function makeMember(entry, country, median, way, row) {
     added: { ground: 0, air: 0, navy: 0 },
     recruits: 0,
     counts: {
-      soldiers: v('perActive') * (c.active ?? 0) + v('perReserve') * (c.reserve ?? 0)
-        + v('perParamilitary') * (c.paramilitary ?? 0),
+      soldiers: R.perActive * (c.active ?? 0) + R.perReserve * (c.reserve ?? 0)
+        + R.perParamilitary * (c.paramilitary ?? 0),
       tanks: c.tanks ?? 0,
       aircraft: c.aircraft ?? 0,
       ships: ['carriers', 'amphib', 'cruisers', 'destroyers', 'frigates', 'corvettes', 'subsNuclear',

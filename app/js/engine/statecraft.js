@@ -1,11 +1,10 @@
 // Diplomacy the player can try during a war: material from a neutral country,
 // a mediator, sanctions by third countries and the United Nations. Every action
 // shows its odds first; the computer does not use any of them.
-import { PARAMS } from './params.js';
+import { R } from './params.js';
 import { makeRng } from './rng.js';
 import { cloneState, join } from './campaign.js';
 
-const v = (name) => PARAMS[name].value;
 const other = (side) => (side === 'attacker' ? 'defender' : 'attacker');
 const odds = (x) => Math.min(0.9, Math.max(0.02, x));
 const P5 = ['CHN', 'RUS', 'USA', 'GBR', 'FRA'];
@@ -49,11 +48,11 @@ function veto(state, side, treaties) {
 // Common to asking for material or for sanctions.
 function willingness(state, side, country, treaties) {
   const enemy = other(side);
-  let odd = backs(treaties, country.id, state[side]) ? v('askTreaty') : 0;
+  let odd = backs(treaties, country.id, state[side]) ? R.askTreaty : 0;
   const against = bond(treaties, country.id, state[enemy]);
-  if (against === 'defense') odd -= v('askEnemyDefense');
-  else if (against) odd -= v('askEnemyPartner');
-  if (side === 'defender') odd += v('askVictim');
+  if (against === 'defense') odd -= R.askEnemyDefense;
+  else if (against) odd -= R.askEnemyPartner;
+  if (side === 'defender') odd += R.askVictim;
   return { odd, against };
 }
 
@@ -78,29 +77,29 @@ export function options(state, side, data) {
   for (const c of outside) {
     if (!(c.milex > 0)) continue;
     const { odd, against } = willingness(state, side, c, data.treaties);
-    const threatened = !against && (byId.get(accused)?.borders ?? []).includes(c.id) ? v('aidThreatened') : 0;
-    offer('ayuda', c.id, odds(v('aidBase') + odd + threatened));
+    const threatened = !against && (byId.get(accused)?.borders ?? []).includes(c.id) ? R.aidThreatened : 0;
+    offer('ayuda', c.id, odds(R.aidBase + odd + threatened));
   }
   for (const id of MEDIATORS) {
     if (inWar.has(id) || !byId.has(id)) continue;
     const tied = [state.attacker, state.defender].some((p) => bond(data.treaties, id, p) === 'defense');
-    offer('mediacion', id, odds(v('mediationBase') - (tied ? v('mediationTies') : 0)));
+    offer('mediacion', id, odds(R.mediationBase - (tied ? R.mediationTies : 0)));
     if (state.mediator) list.at(-1).used = true;
   }
   for (const c of outside) {
     if (!(c.gdp > 0) || boycott.has(c.id)) continue;
     const { odd } = willingness(state, side, c, data.treaties);
-    const extra = (state.condemned.includes(accused) ? v('sanctionCondemned') : 0)
-      + (state.resolution === accused ? v('sanctionResolution') : 0);
-    offer('sanciones', c.id, odds(v('sanctionBase') + odd + extra));
+    const extra = (state.condemned.includes(accused) ? R.sanctionCondemned : 0)
+      + (state.resolution === accused ? R.sanctionResolution : 0);
+    offer('sanciones', c.id, odds(R.sanctionBase + odd + extra));
   }
 
   const blocked = veto(state, side, data.treaties);
   const victim = side === 'defender';
-  offer('consejo', accused, blocked ? 0 : odds(v('councilBase') + (victim ? v('councilVictim') : -v('councilAggressor'))),
+  offer('consejo', accused, blocked ? 0 : odds(R.councilBase + (victim ? R.councilVictim : -R.councilAggressor)),
     { veto: blocked });
   if (state.resolution === accused) list.at(-1).used = true;
-  offer('asamblea', accused, odds(v('assemblyBase') + (victim ? v('assemblyVictim') : -v('assemblyAggressor'))));
+  offer('asamblea', accused, odds(R.assemblyBase + (victim ? R.assemblyVictim : -R.assemblyAggressor)));
   if (state.condemned.includes(accused)) list.at(-1).used = true;
   return list;
 }
@@ -144,13 +143,13 @@ export function act(state, side, { kind, target }, data) {
     if (choice.veto) log(`{${choice.veto}} veta en el Consejo de Seguridad la resolución contra {${target}}.`);
     else if (accepted) {
       next.resolution = target;
-      lower(next.sides[enemy], v('councilMorale'));
+      lower(next.sides[enemy], R.councilMorale);
       log(`El Consejo de Seguridad condena a {${target}} y exige el fin de la guerra.`);
     } else log(`El Consejo de Seguridad no aprueba la resolución contra {${target}}.`);
   } else if (kind === 'asamblea') {
     if (accepted) {
       next.condemned = [...next.condemned, target];
-      lower(next.sides[enemy], v('assemblyMorale'));
+      lower(next.sides[enemy], R.assemblyMorale);
       log(`La Asamblea General condena a {${target}} (no obliga a nadie).`);
     } else log(`La Asamblea General no aprueba la condena a {${target}}.`);
   }

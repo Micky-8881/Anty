@@ -1,11 +1,10 @@
 // Who can reach whom: land and sea routes, travel time and forces already nearby.
-import { PARAMS } from './params.js';
+import { R } from './params.js';
 import { distanceKm } from './geodesy.js';
 import { seaRoute } from './sea.js';
 
 export { distanceKm };
 
-const v = (name) => PARAMS[name].value;
 const cache = new WeakMap(); // outline pair → distance, per data set
 
 // Outline of a place; a country the map does not draw is its centre point.
@@ -74,16 +73,16 @@ export function access(country, theater, data) {
   let weeks = 0;
   if (land) weeks = crossing.steps;
   else if (sea) {
-    weeks = Math.max(1, Math.ceil(km / v('seaKmPerWeek'))) + (port === theater ? 0 : 1);
+    weeks = Math.max(1, Math.ceil(km / R.seaKmPerWeek)) + (port === theater ? 0 : 1);
   }
 
   const bases = (data.bases ?? []).filter((base) => base.owner === country.id);
   const within = (base, km) => gapKm(base.host, theater.id, data, base) <= km;
-  const inTheater = bases.filter((base) => within(base, v('theaterKm')));
+  const inTheater = bases.filter((base) => within(base, R.theaterKm));
   const basedTroops = inTheater.reduce((sum, base) => sum + base.troops, 0);
   const basedGround = inTheater.reduce((sum, base) => sum + base.army + base.marines, 0);
-  const airHome = gapKm(country.id, theater.id, data) <= v('airRangeKm');
-  const airNear = airHome || bases.some((base) => base.air > 0 && within(base, v('airRangeKm')));
+  const airHome = gapKm(country.id, theater.id, data) <= R.airRangeKm;
+  const airNear = airHome || bases.some((base) => base.air > 0 && within(base, R.airRangeKm));
   const last = land ? crossing.last : port?.id;
   const via = last && last !== country.id && last !== theater.id ? last : null;
   return { land, sea, weeks, km, route, port: port?.id ?? null, via, basedTroops, basedGround, airHome, airNear };

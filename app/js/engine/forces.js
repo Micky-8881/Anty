@@ -1,7 +1,6 @@
 // From a country's figures to strength points in each domain.
-import { PARAMS } from './params.js';
+import { R } from './params.js';
 
-const v = (name) => PARAMS[name].value;
 const n = (figure) => figure ?? 0;
 
 // Figures that tell how well a country is documented.
@@ -20,27 +19,27 @@ export function medianSpendPerSoldier(countries) {
 export function qualityFactor(country, median) {
   if (!(country.milex > 0 && country.active > 0 && median > 0)) return 1;
   const ratio = (country.milex * 1e6) / country.active / median;
-  return Math.min(v('qualityMax'), Math.max(v('qualityMin'), ratio ** v('qualityExponent')));
+  return Math.min(R.qualityMax, Math.max(R.qualityMin, ratio ** R.qualityExponent));
 }
 
 export function forcePool(country, median) {
   const quality = qualityFactor(country, median);
   const c = country;
-  const ground = v('perActive') * n(c.active) + v('perParamilitary') * n(c.paramilitary)
-    + v('perTank') * n(c.tanks) + v('perAttackHeli') * n(c.attackHelis);
-  const reserve = v('perReserve') * n(c.reserve);
-  const air = v('perAircraft') * n(c.aircraft);
-  const navy = v('perCarrier') * n(c.carriers) + v('perCruiser') * n(c.cruisers)
-    + v('perDestroyer') * n(c.destroyers) + v('perFrigate') * n(c.frigates)
-    + v('perCorvette') * n(c.corvettes) + v('perSubNuclear') * n(c.subsNuclear)
-    + v('perSubConv') * n(c.subsConv) + v('perAmphib') * n(c.amphib);
+  const ground = R.perActive * n(c.active) + R.perParamilitary * n(c.paramilitary)
+    + R.perTank * n(c.tanks) + R.perAttackHeli * n(c.attackHelis);
+  const reserve = R.perReserve * n(c.reserve);
+  const air = R.perAircraft * n(c.aircraft);
+  const navy = R.perCarrier * n(c.carriers) + R.perCruiser * n(c.cruisers)
+    + R.perDestroyer * n(c.destroyers) + R.perFrigate * n(c.frigates)
+    + R.perCorvette * n(c.corvettes) + R.perSubNuclear * n(c.subsNuclear)
+    + R.perSubConv * n(c.subsConv) + R.perAmphib * n(c.amphib);
   return {
     ground: ground * quality,
     reserve: reserve * quality,
     air: air * quality,
     navy: navy * quality,
     // Ships and civil transport available to move troops across the sea.
-    lift: v('liftPerAmphib') * n(c.amphib) + v('liftPerBillion') * (n(c.milex) / 1000),
+    lift: R.liftPerAmphib * n(c.amphib) + R.liftPerBillion * (n(c.milex) / 1000),
     quality,
     known: KEY_FIELDS.filter((field) => c[field] !== null && c[field] !== undefined).length / KEY_FIELDS.length,
   };

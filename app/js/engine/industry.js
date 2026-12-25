@@ -1,9 +1,8 @@
 // What a country builds while it fights, and what gets in the way of it.
 // A published yearly rate is used as it is; where there is none, a rule of the
 // model stands in for it (see PARAMS).
-import { PARAMS } from './params.js';
+import { R } from './params.js';
 
-const v = (name) => PARAMS[name].value;
 const WEEKS_PER_YEAR = 52;
 
 export const KINDS = ['tanks', 'aircraft', 'ships', 'shells'];
@@ -19,7 +18,7 @@ const CEILING = { shells: 'shellSurgeMax', tanks: 'tankSurgeMax', aircraft: 'air
 /** How far its factories could cover its military spending, 0 to 1; null if unknown. */
 export function depth(country, row) {
   if (!(row?.mva > 0) || !(country?.milex > 0)) return null;
-  return Math.min(1, row.mva / (v('industryScale') * country.milex * 1e6));
+  return Math.min(1, row.mva / (R.industryScale * country.milex * 1e6));
 }
 
 function equipment(row, kind, inventory) {
@@ -28,7 +27,7 @@ function equipment(row, kind, inventory) {
     return { perYear: published.perYear, basis: 'published', wartime: published.wartime,
       capacity: published.capacity };
   }
-  if (row?.makes?.[kind]) return { perYear: (inventory ?? 0) / v('renewalYears'), basis: 'renewal' };
+  if (row?.makes?.[kind]) return { perYear: (inventory ?? 0) / R.renewalYears, basis: 'renewal' };
   return { perYear: 0, basis: 'none' };
 }
 
@@ -39,8 +38,8 @@ function shells(country, row, ground) {
       capacity: row.shells.capacity };
   }
   // Its factories cover a share of what its own army fires.
-  const share = depth(country, row) ?? v('mvaUnknownShare');
-  return { perYear: share * v('shellsPerPoint') * ground * WEEKS_PER_YEAR, basis: 'share', share };
+  const share = depth(country, row) ?? R.mvaUnknownShare;
+  return { perYear: share * R.shellsPerPoint * ground * WEEKS_PER_YEAR, basis: 'share', share };
 }
 
 /**
@@ -55,7 +54,7 @@ export function productionRate(country, row, ground) {
     aircraft: equipment(row, 'aircraft', country.aircraft),
     ships: {
       perYear: fleet.reduce((total, [, count]) => total + count, 0),
-      points: fleet.reduce((total, [type, count]) => total + count * v(SHIP_WEIGHT[type]), 0),
+      points: fleet.reduce((total, [type, count]) => total + count * R[SHIP_WEIGHT[type]], 0),
       basis: row?.ships ? 'fleet' : 'unknown',
     },
     shells: shells(country, row, ground),
@@ -69,11 +68,11 @@ export function productionRate(country, row, ground) {
  */
 export function surge(kind, week, h, steady) {
   if (steady || !CEILING[kind]) return 1;
-  return 1 + (v(CEILING[kind]) - 1) * h * Math.min(1, week / v('surgeWeeks'));
+  return 1 + (R[CEILING[kind]] - 1) * h * Math.min(1, week / R.surgeWeeks);
 }
 
 /** An island whose sea the attacker controls cannot import what it needs. */
-export const blockaded = (state) => state.island && state.seaShare >= v('blockadeThreshold');
+export const blockaded = (state) => state.island && state.seaShare >= R.blockadeThreshold;
 
 const gdpOf = (side) => side.members.reduce((total, m) => total + m.gdp, 0);
 
@@ -93,19 +92,19 @@ export function damage(state, side, member, wartime = false) {
   let factor = 1;
   if (member.id === state.defender) {
     factor *= 1 - state.control;
-    if (blockaded(state)) factor *= 1 - v('blockadeProd');
+    if (blockaded(state)) factor *= 1 - R.blockadeProd;
   }
   const enemyAir = side === 'attacker' ? 1 - state.airShare : state.airShare;
   const bombed = member.id === state.defender || (member.id === state.attacker && member.access.airHome);
   if (bombed) {
-    const over = Math.max(0, enemyAir - v('bombingThreshold')) / (1 - v('bombingThreshold'));
-    factor *= 1 - v('bombingProd') * over;
+    const over = Math.max(0, enemyAir - R.bombingThreshold) / (1 - R.bombingThreshold);
+    factor *= 1 - R.bombingProd * over;
   }
   if (!wartime && member.id === state[side]) {
     const against = sanctionWeight(state, side);
     if (against > 0) {
       const own = gdpOf(state.sides[side]);
-      factor *= 1 - v('sanctionsProd') * (against / (own + against));
+      factor *= 1 - R.sanctionsProd * (against / (own + against));
     }
   }
   return factor;
@@ -135,5 +134,5 @@ export function shellWeeks(state, side) {
   for (const { role, ground: g } of members) {
     if (role !== 'socio') points += g.home + g.theater + g.reserve + g.transit.reduce((sum, t) => sum + t.pts, 0);
   }
-  return state.ammo && points > 0 ? shells / (v('shellsPerPoint') * points) : null;
+  return state.ammo && points > 0 ? shells / (R.shellsPerPoint * points) : null;
 }
