@@ -32,7 +32,7 @@ const small = (x, article) => (x > 0 && x < 0.0005 ? 'menos del 0,1 %' : `${arti
 
 // How a country is with each level of the nuclear alert that the report tells.
 const TENSE = [null, null, 'en tensión', 'en crisis', 'al borde'];
-const STUDY = { text: 'Un estudio de 2022 calcula que una guerra nuclear entre Estados Unidos y Rusia podría matar de hambre a más de 5000 millones de personas.',
+const STUDY = { text: 'Un estudio de 2022 calcula que una guerra nuclear entre Estados Unidos y Rusia podría matar de hambre a más de 5.000 millones de personas.',
   url: 'https://pubmed.ncbi.nlm.nih.gov/37118594/' };
 
 const TROOPS = ['soldiers', 'sailors', 'airmen'];

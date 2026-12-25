@@ -66,6 +66,7 @@ export function createStill({ byId, land, outlines, bases }) {
   const lanes = new WeakMap(); // the points of a sea lane → its line
   const fronts = new WeakMap(); // what is occupied → how far → its circles
   let hatch = null; // the pattern of the occupied land
+  const strip = { of: null, key: '', box: null, canvas: null }; // the last advance drawn
   const patches = (id) => {
     const spots = land.patches(id).filter((p) => p.weight >= 0.5).map((p) => p.at);
     return spots.length ? spots : [[byId[id].lng, byId[id].lat]];
@@ -344,12 +345,31 @@ export function createStill({ byId, land, outlines, bases }) {
       return { spots, names, held };
     },
 
-    /** The advance of the week, up to where the front is at moment `t`. */
-    advance(c, camera, view, t) {
+    /** The advance of the week, up to where the front is at moment `t`; `ratio`, pixels per point of `c`. */
+    advance(c, camera, view, t, ratio) {
       const { occupied } = view.scene;
-      const { before, km } = occupied;
-      const part = ease(Math.round(t * FRONT_STEPS) / FRONT_STEPS);
-      occupation(c, camera, view.defenderId, occupied, before + (km - before) * part, { beyond: Math.min(before, km) });
+      const { before, km, entry } = occupied;
+      const step = Math.round(t * FRONT_STEPS);
+      const { lng, lat, scale, x, y, width, height } = camera;
+      const key = [step, lng, lat, scale, x, y, width, height, ratio].join();
+      if (strip.of !== occupied || strip.key !== key) {
+        Object.assign(strip, { of: occupied, key, box: null });
+        const now = before + (km - before) * ease(step / FRONT_STEPS);
+        // Only the part of the map where it can be, which is kept until the front moves again.
+        const reach = (scale * Math.max(now, before)) / EARTH_KM + 6;
+        const seen = entry.filter((spot) => camera.visible(spot)).map((spot) => camera.project(spot));
+        const [x0, y0] = [0, 1].map((k) => Math.max(0, Math.floor(Math.min(...seen.map((at) => at[k])) - reach)));
+        const [x1, y1] = [width, height].map((most, k) => Math.min(most, Math.ceil(Math.max(...seen.map((at) => at[k])) + reach)));
+        if (x1 > x0 && y1 > y0) {
+          strip.box = [x0, y0, x1 - x0, y1 - y0];
+          strip.canvas ??= document.createElement('canvas');
+          Object.assign(strip.canvas, { width: Math.round((x1 - x0) * ratio), height: Math.round((y1 - y0) * ratio) });
+          const inside = strip.canvas.getContext('2d');
+          inside.setTransform(ratio, 0, 0, ratio, -x0 * ratio, -y0 * ratio);
+          occupation(inside, camera, view.defenderId, occupied, now, { beyond: Math.min(before, km) });
+        }
+      }
+      if (strip.box) c.drawImage(strip.canvas, ...strip.box);
     },
 
     /** The names of the countries, under them what each one has lost, and how much is occupied at moment `t`. */

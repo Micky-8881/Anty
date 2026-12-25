@@ -177,7 +177,7 @@ export function createGlobe(elements, { countries, world, bases, land, ground: i
     top.clearRect(0, 0, width, height);
     touchable = [];
     const scale = clamp(width / 1000, 0.76, 1);
-    if (!resting && advancing()) still.advance(top, camera, view, moment);
+    if (!resting && advancing()) still.advance(top, camera, view, moment, ratio);
     const paint = (icon) => {
       const at = project([icon.lng, icon.lat]);
       if (!at || at[0] < -60 || at[1] < -60 || at[0] > width + 60 || at[1] > height + 60) return;

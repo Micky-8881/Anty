@@ -77,7 +77,7 @@ export const PARAMS = {
   expeditionGround: { value: 0.6, label: 'Máximo del ejército que un país lejano envía fuera' },
   expeditionNavy: { value: 0.6, label: 'Máximo de la flota que un país lejano envía fuera' },
   theaterCapacity: { value: 2, label: 'Tropas que caben en el teatro, en veces las del frente' },
-  garrisonPer1000: { value: 20, label: 'Soldados que vigilan a cada 1000 habitantes del territorio ocupado (regla de Quinlivan)' },
+  garrisonPer1000: { value: 20, label: 'Soldados que vigilan a cada 1.000 habitantes del territorio ocupado (regla de Quinlivan)' },
   garrisonMax: { value: 0.4, label: 'Máximo de las tropas atacantes en el país que se dedica a vigilar lo ocupado' },
   mobilisationRate: { value: 0.0002, label: 'Parte de la población que un país invadido moviliza por semana' },
   mobilisationCap: { value: 0.005, label: 'Máximo de reclutas por semana, como parte del ejército inicial' },

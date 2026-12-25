@@ -277,7 +277,7 @@ test('the end of a nuclear war has no winner and says what a study expects', () 
   const over = { ...war, over: { result: 'nuclear', cause: 'nuclear', reason: '{RUS} usa armas nucleares: pierden todos.' } };
   const end = epilogue(over);
   assert.equal(end.headline, 'Guerra nuclear: pierden todos');
-  assert.match(end.study.text, /más de 5000 millones de personas/);
+  assert.match(end.study.text, /más de 5.000 millones de personas/);
   assert.match(end.study.url, /^https:\/\/pubmed/);
   assert.equal(epilogue(states('RUS', 'UKR').at(-1)).study, undefined);
 });
