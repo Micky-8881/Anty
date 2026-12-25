@@ -1,0 +1,149 @@
+// The command post: one station for each branch, with its figures and its
+// orders, and the button that plays the week. In automatic mode the panel
+// holds the thousand wars instead.
+import { aiOrders } from '../engine/ai.js';
+import { createTabs } from './tabs.js';
+import { STATIONS, survey } from './stations.js';
+import { iconUrl } from './sprites.js';
+import { escapeHtml, pct } from './format.js';
+
+const ACROSS = 4; // stations in a row
+
+/**
+ * data = { posts, air, … }. The rest is what the panel can ask for: advance(weeks),
+ * restart(), ordered() after an order changes, and diplomacy(), which draws the
+ * two elements of that station.
+ */
+export function createPost(root, { byId, data, advance, restart, ordered, diplomacy }) {
+  root.innerHTML = `
+    <header class="post-head">
+      <h2 id="post-title"></h2>
+      <p class="who" id="post-who"></p>
+      <div class="stations" id="stations" role="tablist" aria-label="Estaciones del puesto de mando">${STATIONS.map(({ id, name }, i) => `
+        <button type="button" role="tab" id="tab-${id}" data-station="${id}" aria-controls="station" aria-selected="${!i}" ${i ? 'tabindex="-1"' : ''}>
+          <img width="30" height="24" alt=""><span>${name}</span></button>`).join('')}</div>
+    </header>
+    <div class="post-body" id="station">
+      <div id="sheet"></div>
+      <div id="statecraft"></div>
+      <div id="auto"></div>
+      <div id="allies" class="allies"></div>
+    </div>
+    <footer class="post-foot"><button type="button" class="go" id="advance"></button></footer>`;
+  const $ = (selector) => root.querySelector(selector);
+  let game = null;
+  let [open] = STATIONS;
+  let sure = false; // asked already whether to leave the war under way
+  let sliding = false; // an order is being set: its station is not drawn again meanwhile
+
+  // The headquarters of the branch of a station or, if there is no data, the first one.
+  function seat({ branch }) {
+    const posts = data.posts?.[game.war[game.side]] ?? [];
+    return posts.find((post) => post.branch === branch) ?? posts[0];
+  }
+
+  // Draws the station that is open. What had the focus, what was unfolded and
+  // how far it was scrolled stay as they were.
+  function sheet() {
+    if (sliding) return;
+    const focus = $('#sheet').contains(document.activeElement) ? document.activeElement : null;
+    const unfolded = [...$('#sheet').querySelectorAll('details[open]')].map((d) => d.dataset.key);
+    const { scrollTop } = $('#station');
+    sure = false;
+    $('#sheet').innerHTML = open.show ? open.show(survey(game, { byId, data, icon: iconUrl })) : '';
+    for (const key of unfolded) $(`#sheet details[data-key="${key}"]`)?.setAttribute('open', '');
+    $('#station').scrollTop = scrollTop;
+    if (focus) (document.getElementById(focus.id) ?? $('#station')).focus({ preventScroll: true });
+  }
+
+  function draw() {
+    const { war, side, mode } = game;
+    const playing = mode === 'command';
+    const talks = open.id === 'diplomacy';
+    root.dataset.mode = mode;
+    $('#post-title').textContent = playing ? 'Puesto de mando' : 'Modo automático';
+    const { name, place } = seat(open) ?? {};
+    $('#post-who').textContent = playing
+      ? `${byId[war[side]].name}, ${side === 'attacker' ? 'atacante' : 'defensor'}${name ? ` · ${name}, ${place}` : ''}`
+      : 'La computadora juega los dos bandos.';
+    $('#stations').hidden = !playing;
+    $('#sheet').hidden = !playing || talks;
+    $('#statecraft').hidden = !playing || !talks;
+    $('#auto').hidden = playing;
+    $('#allies').hidden = playing && !talks;
+    $('.post-foot').hidden = !playing;
+    $('#advance').textContent = war.over ? 'Otra partida' : 'Dar órdenes y avanzar';
+    const body = $('#station');
+    if (playing) {
+      body.setAttribute('role', 'tabpanel');
+      body.setAttribute('aria-labelledby', `tab-${open.id}`);
+      body.tabIndex = 0;
+      for (const { id, icon } of STATIONS) $(`#tab-${id} img`).src = iconUrl(icon, id === open.id ? 'dark' : 'plain');
+      if (!talks) sheet();
+    } else {
+      for (const attribute of ['role', 'aria-labelledby', 'tabindex']) body.removeAttribute(attribute);
+    }
+    if (!playing || talks) diplomacy({ statecraft: playing });
+  }
+
+  createTabs($('#stations'), ACROSS, ({ dataset }) => {
+    open = STATIONS.find(({ id }) => id === dataset.station);
+    draw();
+    $('#station').scrollTop = 0;
+  });
+
+  root.addEventListener('pointerdown', ({ target }) => { sliding = Boolean(target.dataset.domain); });
+  for (const end of ['pointerup', 'pointercancel']) {
+    window.addEventListener(end, () => sliding && setTimeout(() => {
+      sliding = false; // once the order has changed
+      sheet();
+    }));
+  }
+  root.addEventListener('input', ({ target }) => {
+    const { domain } = target.dataset;
+    if (!domain) return;
+    game.orders[domain] = Number(target.value) / 100;
+    $(`#out-${domain}`).textContent = pct(game.orders[domain]);
+  });
+  root.addEventListener('change', ({ target }) => {
+    if (target.name === 'posture') {
+      game.orders.posture = target.value;
+      sheet();
+    } else if (!target.dataset.domain) return;
+    ordered();
+  });
+  root.addEventListener('click', ({ target }) => {
+    const { war, side, orders } = game;
+    switch (target.closest('button')?.id) {
+      case 'advance':
+        if (war.over) restart();
+        else advance(1);
+        break;
+      case 'advance4':
+        advance(4);
+        break;
+      case 'advice':
+        Object.assign(orders, aiOrders(war, side));
+        sheet();
+        ordered();
+        break;
+      case 'restart':
+        // A war under way is not left with a single touch.
+        if (sure || !war.week) restart();
+        else {
+          sure = true;
+          target.textContent = 'Toca otra vez para dejar esta guerra';
+        }
+        break;
+      default:
+    }
+  });
+
+  return {
+    /** next = { war, orders, side, mode, kept (whether the game can be saved) }. */
+    render(next) {
+      game = next;
+      draw();
+    },
+  };
+}

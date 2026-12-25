@@ -63,8 +63,8 @@ function report(result, byId, war) {
 
 export function createAuto(root, { byId, data }) {
   root.innerHTML = `
-    <p>La computadora juega los dos bandos y repite la guerra mil veces con distinta suerte.</p>
-    <div class="actions"><button type="button" id="run" class="primary">Simular 1.000 veces</button>
+    <p>Repite la guerra mil veces con distinta suerte. Los dos bandos se sancionan entre sí y no usan más diplomacia.</p>
+    <div class="actions"><button type="button" id="run" class="go">Simular 1.000 veces</button>
       <progress id="progress" max="1" value="0" hidden></progress></div>
     <div id="results" aria-live="polite"></div>`;
   const $ = (selector) => root.querySelector(selector);

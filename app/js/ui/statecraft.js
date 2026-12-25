@@ -1,6 +1,6 @@
 // The diplomatic moves of the player: each one shows its odds before it is made.
 import { proposeCeasefire, askPartner } from '../engine/campaign.js';
-import { options, act } from '../engine/statecraft.js';
+import { options } from '../engine/statecraft.js';
 import { escapeHtml, pct, withNames } from './format.js';
 
 // kind → title, what it does and the word on its button. {rival} is the enemy.
@@ -20,20 +20,20 @@ const MOVES = [
     effect: 'No obliga a nadie, pero baja algo la moral de {rival} y facilita las sanciones.' },
 ];
 
-/** `apply({ war })` puts the new state on the screen; data = { countries, treaties, … }. */
-export function createStatecraft(root, { byId, data, apply }) {
+/**
+ * act(move) makes a move of engine/replay.js, puts the new state on the screen
+ * and returns it; ordered() follows a change of the orders. data = { countries, treaties, … }.
+ */
+export function createStatecraft(root, { byId, data, act, ordered }) {
   root.innerHTML = `
-    <h2>Diplomacia</h2>
-    <div class="moves-box">
-      <ul class="standing" id="standing"></ul>
-      <p class="answer" id="answer" role="status"></p>
-      <ul class="moves" id="moves">${MOVES.map(({ kind }) => `<li data-move="${kind}">
+    <h3>Diplomacia</h3>
+    <ul class="standing" id="standing"></ul>
+    <p class="answer" id="answer" role="status"></p>
+    <ul class="moves" id="moves">${MOVES.map(({ kind }) => `<li data-move="${kind}">
         <div class="move-text"><strong></strong><small></small></div>
         <div class="move-do"><select id="target-${kind}"></select><button type="button"></button></div></li>`).join('')}
-        <li><label class="toggle"><input type="checkbox" id="sanctions"> <span id="sanctions-text"></span></label></li>
-      </ul>
-    </div>
-    <p class="hint" id="moves-auto">En modo automático la computadora juega los dos bandos: se sancionan entre sí y no usan más diplomacia. En modo comandante puedes pedir ayuda, mediación o sanciones, y acudir a la ONU.</p>`;
+      <li><label class="toggle"><input type="checkbox" id="sanctions"> <span id="sanctions-text"></span></label></li>
+    </ul>`;
   const $ = (selector) => root.querySelector(selector);
   const name = (id) => escapeHtml(byId[id].name);
   const chosen = {}; // kind → the country picked for it
@@ -77,12 +77,9 @@ export function createStatecraft(root, { byId, data, apply }) {
   }
 
   function make(kind) {
-    const { war, side } = game;
     const { target } = current(kind);
-    const { state } = kind === 'alto' ? proposeCeasefire(war, side)
-      : kind === 'combatir' ? askPartner(war, side, target) : act(war, side, { kind, target }, data);
-    apply({ war: state });
-    $('#answer').textContent = withNames(state.log.at(-1).text, byId); // what they answered
+    const war = act(target ? { do: kind, target } : { do: kind });
+    $('#answer').textContent = withNames(war.log.at(-1).text, byId); // what they answered
   }
 
   $('#moves').addEventListener('change', (event) => {
@@ -90,7 +87,10 @@ export function createStatecraft(root, { byId, data, apply }) {
     if (kind) {
       chosen[kind] = event.target.value;
       label(kind);
-    } else if (event.target.id === 'sanctions') game.orders.sanctions = event.target.checked;
+    } else if (event.target.id === 'sanctions') {
+      game.orders.sanctions = event.target.checked;
+      ordered();
+    }
   });
   $('#moves').addEventListener('click', (event) => {
     if (event.target.closest('button')) make(event.target.closest('[data-move]').dataset.move);
@@ -114,15 +114,10 @@ export function createStatecraft(root, { byId, data, apply }) {
   }
 
   return {
-    /** next = { war, side, orders, mode }. */
+    /** next = { war, side, orders }. */
     render(next) {
       game = next;
       $('#answer').textContent = '';
-      const playing = game.mode === 'command';
-      $('.moves-box').hidden = !playing;
-      $('#moves-auto').hidden = playing;
-      if (!playing) return;
-
       const { war, side, orders } = game;
       const rival = war[side === 'attacker' ? 'defender' : 'attacker'];
       const say = (text) => text.replace('{rival}', name(rival));

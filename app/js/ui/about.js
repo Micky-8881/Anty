@@ -2,7 +2,7 @@
 import { PARAMS } from '../engine/params.js';
 import { exact, escapeHtml } from './format.js';
 
-export function renderAbout(element, { sources, treaties, context, industry }) {
+export function renderAbout(element, { sources, treaties, context, industry, air, posts }) {
   const constants = Object.values(PARAMS)
     .map((p) => `<tr><td>${escapeHtml(p.label)}</td><td>${exact(p.value)}</td></tr>`)
     .join('');
@@ -13,6 +13,7 @@ export function renderAbout(element, { sources, treaties, context, industry }) {
   const sourceRows = Object.entries(sources)
     .map(([id, s]) => `<tr><td>${link(s.url, s.name)}${press.has(id) ? ' <small>según prensa</small>' : ''}</td><td>${s.year}</td><td>${escapeHtml(s.license ?? 'CC BY-SA 4.0')}</td></tr>`)
     .join('');
+  const seated = Object.values(posts).filter((list) => list.some((post) => !post.capital)).length;
   const treatyRows = treaties
     .map((t) => `<li>${link(t.url, t.name)} (${t.year})</li>`)
     .join('');
@@ -23,7 +24,7 @@ export function renderAbout(element, { sources, treaties, context, industry }) {
     <details>
       <summary>Cómo se calcula la guerra</summary>
       <p>Cada bando suma puntos de fuerza de tierra, aire y mar a partir de sus soldados, tanques, aviones y buques, ajustados por cuánto gasta por soldado. Cada semana chocan en el aire, en el mar y en tierra con las ecuaciones de Lanchester (ley cuadrática): las bajas de uno dependen de cuántos tiene el otro y de su eficacia.</p>
-      <p>Pesan la distancia, el transporte por mar, las bases cercanas, la ventaja del que defiende su país, la moral, la economía, la industria, la munición, las sanciones, el bloqueo a las islas y la suerte de cada corrida. No pesan el terreno, los drones, la defensa antiaérea detallada ni la opinión pública.</p>
+      <p>Pesan la distancia, el transporte por mar, las bases cercanas, la ventaja del que defiende su país, la moral, la economía, la industria, la munición, las sanciones, el bloqueo a las islas y la suerte de cada corrida. No pesan el terreno, el tipo de cada avión, los drones, la defensa antiaérea detallada ni la opinión pública.</p>
       <p>Las probabilidades dicen con qué frecuencia pasa algo dentro de este modelo. No son una predicción sobre el mundo real.</p>
     </details>
     <details>
@@ -36,8 +37,17 @@ export function renderAbout(element, { sources, treaties, context, industry }) {
       <p>La probabilidad de cada petición es un supuesto: depende de los tratados que unen a los países, de quién atacó y de cómo va la guerra. En el Consejo de Seguridad vetan los cinco miembros permanentes si se acusa a uno de ellos o a un país que protegen. La computadora solo sanciona a su rival; no usa las demás acciones.</p>
     </details>
     <details>
+      <summary>Puesto de mando y submarinos</summary>
+      <p>Cada estación muestra las cifras de su rama en esta guerra. Puedes ver las órdenes que prepara el rival: que tu inteligencia siempre acierte es una regla del juego.</p>
+      <p>Los submarinos de ataque combaten con la flota y siguen su misma orden. Los que llevan misiles nucleares no combaten ni cuentan en la flota: garantizan la respuesta a un ataque nuclear. En el mapa, un submarino del rival solo se ve la semana en que hunde un buque tuyo.</p>
+      <p>La partida se guarda en este navegador: guarda tus decisiones y vuelve a jugarlas al abrir la página. No pasa a otro teléfono o computadora, y si cambian las reglas o las cifras empieza una guerra nueva.</p>
+    </details>
+    <details>
       <summary>Qué es real en el mapa</summary>
-      <p>Las bases aéreas y los puertos existen. Las posiciones de aviones, buques y tropas no son reales, porque no se publican: el modelo las reparte según las fuerzas que llegan al frente y el alcance desde cada base. Las rutas de los barcos evitan la tierra, pero sirven para dibujar, no para navegar.</p>
+      <p>La imagen es Blue Marble, de la NASA, con el relieve y el fondo del mar; los colores de la tierra están algo aclarados para que se lea mejor. Las bases aéreas y los puertos existen.</p>
+      <p>Los cuarteles de ${seated} países son reales: ${link(sources.posts.url, 'sede de cada mando')}. En los demás no hay dato y el puesto de mando se dibuja en la capital.</p>
+      <p>De ${Object.keys(air).length} países se conoce el inventario por modelo, y el mapa dibuja los tipos de avión que tienen de verdad; de los demás dibuja un caza genérico. Agrupar los modelos en once tipos es una clasificación propia.</p>
+      <p>Las posiciones de aviones, buques y tropas no son reales, porque no se publican: el modelo las reparte según las fuerzas que llegan al frente y el alcance desde cada base. Las explosiones marcan bajas que calcula el modelo. Las rutas de los barcos evitan la tierra, pero sirven para dibujar, no para navegar.</p>
       <p>Las fronteras son las de Natural Earth, que muestra quién controla de hecho cada territorio. Por eso Crimea, ocupada por Rusia desde 2014, aparece con el color de Rusia.</p>
     </details>
     <details>

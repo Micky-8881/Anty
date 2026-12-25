@@ -8,7 +8,8 @@ import { num, decimal, big, pct, escapeHtml, NO_DATA } from './format.js';
 const LOSSES = [['soldiers', 'Soldados'], ['tanks', 'Tanques'], ['aircraft', 'Aviones'], ['ships', 'Buques']];
 const MAKES = [['tanks', 'Tanques'], ['aircraft', 'Aviones'], ['ships', 'Buques'], ['shells', 'Obuses (miles)']];
 const SHIP_NAMES = { carriers: 'portaaviones', amphib: 'de desembarco', cruisers: 'cruceros', destroyers: 'destructores',
-  frigates: 'fragatas', corvettes: 'corbetas', subsNuclear: 'submarinos nucleares', subsConv: 'submarinos convencionales' };
+  frigates: 'fragatas', corvettes: 'corbetas', subsNuclear: 'submarinos nucleares', subsConv: 'submarinos convencionales',
+  subsBallistic: 'submarinos con misiles nucleares' };
 const MOST_CHARTS = 6;
 const FEW = 6; // countries of a side shown before asking for all of them
 const SIDES = ['attacker', 'defender'];
@@ -19,9 +20,9 @@ const amount = (x) => (x >= 100 || Number.isInteger(x) ? num(x) : x < 0.05 ? '0'
 // An estimate, without more figures than it deserves.
 const rough = (x) => `≈\u00a0${amount(Number(x.toPrecision(2)))}`;
 
-/** data = { industry, sources, countries }. */
-export function createReport(root, { byId, data }) {
-  root.innerHTML = `
+/** One element for the losses and one for the industry; data = { industry, sources, countries }. */
+export function createReport(toll, factories, { byId, data }) {
+  toll.innerHTML = `
     <h2>Bajas por país</h2>
     <div id="casualties"></div>
     <div id="weekly" hidden>
@@ -30,14 +31,15 @@ export function createReport(root, { byId, data }) {
     `<button type="button" data-kind="${key}">${label}</button>`)).join('')}</div></div>
       <div id="weekly-charts" class="chart"></div>
       <details class="table-view"><summary>Ver las semanas en una tabla</summary><div id="weekly-table"></div></details>
-    </div>
+    </div>`;
+  factories.innerHTML = `
     <h2>Industria</h2>
-    <p class="hint">Lo que cada país fabrica al año y, debajo, lo que ya sumó en esta guerra. Toca una cifra para ver de dónde sale. ≈ regla del modelo, no un dato.</p>
+    <p class="hint">Lo que cada país fabrica al año y, debajo, lo que ya sumó en esta guerra. Toca una cifra para ver de dónde sale. ≈\u00a0regla del modelo, no un dato.</p>
     <div id="industry"></div>
     <p class="source-line" id="industry-source" aria-live="polite"></p>
     <h3>Reserva de obuses</h3>
     <div id="shells"></div>`;
-  const $ = (selector) => root.querySelector(selector);
+  const $ = (selector) => toll.querySelector(selector) ?? factories.querySelector(selector);
   const flagged = (id) => `<span aria-hidden="true">${byId[id].flag}</span> ${escapeHtml(byId[id].name)}`;
   const link = (source) => `<a href="${source.url}" target="_blank" rel="noopener">${escapeHtml(source.name)}</a>`;
   let war = null;
@@ -51,15 +53,17 @@ export function createReport(root, { byId, data }) {
     kind = chosen;
     renderWeekly(casualties(war));
   });
-  root.addEventListener('click', (event) => {
-    const { more, country, kind: made } = event.target.closest('button')?.dataset ?? {};
-    if (more) {
-      if (!whole.delete(more)) whole.add(more);
-      renderCasualties(casualties(war));
-      renderIndustry();
-      $(`[data-more="${more}"]`).focus();
-    } else if (country) explain(country, made);
-  });
+  for (const root of [toll, factories]) {
+    root.addEventListener('click', (event) => {
+      const { more, country, kind: made } = event.target.closest('button')?.dataset ?? {};
+      if (more) {
+        if (!whole.delete(more)) whole.add(more);
+        renderCasualties(casualties(war));
+        renderIndustry();
+        $(`[data-more="${more}"]`).focus();
+      } else if (country) explain(country, made);
+    });
+  }
 
   // The rows of a side that fit at first, and the button that shows or hides the rest.
   function fold(table, side, rows, shown) {
@@ -94,7 +98,7 @@ export function createReport(root, { byId, data }) {
     const lost = rows.filter(some);
     $('#weekly').hidden = !lost.length || war.history.length < 2;
     if ($('#weekly').hidden) return;
-    for (const button of root.querySelectorAll('#weekly [data-kind]')) {
+    for (const button of toll.querySelectorAll('#weekly [data-kind]')) {
       button.setAttribute('aria-pressed', button.dataset.kind === kind);
     }
     const hit = rows.filter((row) => row[kind] > 0).sort((a, b) => b[kind] - a[kind]);

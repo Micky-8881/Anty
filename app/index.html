@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Simulador de guerra</title>
-<meta name="claude:search" content="Juego de simulación de una guerra entre dos países con cifras militares reales y su fuente. Eliges tu país y el rival, ves en un globo quién entra por tratado y mandas fuerzas semana a semana, o simulas mil guerras para ver las probabilidades. Es un modelo de juego, no una predicción.">
+<meta name="claude:search" content="Juego de simulación de una guerra entre dos países con cifras militares reales y su fuente. Eliges tu país y el rival, ves en un globo satelital quién entra por tratado y cómo se mueven aviones, buques y submarinos, y mandas cada semana desde un puesto de mando con ocho estaciones, o simulas mil guerras para ver las probabilidades. Es un modelo de juego, no una predicción.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
@@ -13,101 +13,91 @@
 <body>
 <div class="page">
   <header class="masthead">
-    <h1>Simulador de guerra</h1>
-    <p>Cifras reales con su fuente y año. Es un modelo de juego, no una predicción.</p>
+    <div class="title">
+      <h1>Simulador de guerra</h1>
+      <p>Cifras reales con su fuente. Es un juego, no una predicción.</p>
+    </div>
+    <form class="setup" id="setup">
+      <div class="pick" id="pick-me">
+        <label for="me">Tu país</label>
+        <select id="me"></select>
+      </div>
+      <div class="pick" id="pick-rival">
+        <label for="rival">Rival</label>
+        <select id="rival"></select>
+      </div>
+      <button type="button" id="options" aria-expanded="false" aria-controls="more">Opciones</button>
+      <div class="more" id="more">
+        <fieldset>
+          <legend>¿Quién ataca?</legend>
+          <div class="segmented">
+            <label><input type="radio" name="who" id="who-me" value="me"> Tú</label>
+            <label><input type="radio" name="who" id="who-rival" value="rival" checked> El rival</label>
+          </div>
+        </fieldset>
+        <fieldset>
+          <legend>Modo</legend>
+          <div class="segmented">
+            <label><input type="radio" name="mode" id="mode-command" value="command" checked> Comandante</label>
+            <label><input type="radio" name="mode" id="mode-auto" value="auto"> Automático</label>
+          </div>
+        </fieldset>
+        <label class="toggle"><input type="checkbox" id="nuclear" checked> Armas nucleares</label>
+      </div>
+      <p id="setup-error" class="error" role="alert" hidden>Elige dos países distintos para que haya guerra.</p>
+    </form>
   </header>
 
-  <form class="setup panel" id="setup">
-    <div class="pick">
-      <label for="me">Tu país</label>
-      <select id="me"></select>
-    </div>
-    <div class="pick">
-      <label for="rival">Rival</label>
-      <select id="rival"></select>
-    </div>
-    <fieldset>
-      <legend>¿Quién ataca?</legend>
-      <div class="segmented">
-        <label><input type="radio" name="who" id="who-me" value="me"> Tú</label>
-        <label><input type="radio" name="who" id="who-rival" value="rival" checked> El rival</label>
-      </div>
-    </fieldset>
-    <fieldset>
-      <legend>Modo</legend>
-      <div class="segmented">
-        <label><input type="radio" name="mode" id="mode-command" value="command" checked> Comandante</label>
-        <label><input type="radio" name="mode" id="mode-auto" value="auto"> Automático</label>
-      </div>
-    </fieldset>
-    <label class="toggle"><input type="checkbox" id="nuclear" checked> Permitir armas nucleares</label>
-    <p id="setup-error" class="error" role="alert" hidden></p>
-  </form>
-
-  <p id="loading" class="panel">Cargando datos de 197 países…</p>
+  <p id="loading" class="panel"><span id="loading-text">Cargando datos de 197 países…</span> <progress id="loaded" max="1" value="0" aria-label="Datos recibidos"></progress></p>
+  <p id="notice" class="notice" role="status" hidden></p>
   <div id="warnings" class="warnings" aria-live="polite"></div>
 
-  <main class="board" id="board" hidden>
-    <div class="column">
-    <section class="theater panel" aria-label="Mapa del teatro de guerra">
+  <main id="board" hidden>
+    <section class="theater" aria-label="Mapa de la guerra">
       <div class="map">
         <canvas id="ground" aria-hidden="true"></canvas>
         <canvas id="still" aria-hidden="true"></canvas>
         <canvas id="globe" role="img" tabindex="0" aria-label="Globo con los países de cada bando"></canvas>
         <div class="map-tip" id="map-tip" hidden></div>
-        <div class="map-buttons">
+        <div class="state glass" id="state"></div>
+        <div class="zoom glass" role="group" aria-label="Vista del mapa">
           <button type="button" id="zoom-in" aria-label="Acercar">+</button>
           <button type="button" id="zoom-out" aria-label="Alejar">−</button>
           <button type="button" id="view-front" aria-label="Ver el frente">Frente</button>
           <button type="button" id="view-all" aria-label="Ver los dos países enteros">Todo</button>
         </div>
+        <section class="legend-card glass" id="legend" aria-label="Leyenda del mapa" hidden></section>
+        <div class="bar glass" id="bar">
+          <button type="button" id="play" class="play"></button>
+          <ul class="present" id="present" aria-hidden="true"></ul>
+          <button type="button" id="legend-toggle" aria-expanded="false" aria-controls="legend">Leyenda</button>
+          <button type="button" id="sound" class="sound"></button>
+        </div>
       </div>
-      <div class="map-controls">
-        <button type="button" id="play" class="primary"></button>
-        <strong id="play-week" class="play-week"></strong>
-      </div>
-      <ul class="map-legend" id="map-units" aria-label="Qué vale cada icono"></ul>
-      <ul class="map-legend">
-        <li><i class="attacker"></i>Bando atacante</li>
-        <li><i class="defender"></i>Bando defensor</li>
-        <li><i class="support"></i>Solo apoyo</li>
-        <li><i class="runway"></i>Base aérea en uso</li>
-        <li id="legend-usa"><i class="base"></i>Bases de EE. UU.</li>
-      </ul>
+      <section class="ending glass" id="ending" aria-label="Cómo terminó la guerra" tabindex="-1" hidden></section>
+      <section class="news glass" id="news" aria-label="Parte de la semana" aria-live="polite" tabindex="0"></section>
+      <section class="post glass" id="post" aria-labelledby="post-title"></section>
     </section>
 
-    <section class="sides" aria-label="Bandos">
-      <article class="side attacker panel" id="side-attacker"></article>
-      <article class="side defender panel" id="side-defender"></article>
-    </section>
-
-    <section class="chronicle panel">
-      <h2>Bitácora</h2>
-      <ol id="log" class="log" reversed></ol>
-    </section>
+    <div class="below">
+      <div class="column">
+        <section class="panel" id="toll" aria-label="Bajas"></section>
+        <section class="panel" id="weeks" aria-label="La guerra por semana"></section>
+        <section class="sides" aria-label="Bandos">
+          <article class="side attacker panel" id="side-attacker"></article>
+          <article class="side defender panel" id="side-defender"></article>
+        </section>
+        <section class="panel" id="chronicle">
+          <h2>Bitácora</h2>
+          <ol id="log" class="log" reversed></ol>
+        </section>
+      </div>
+      <div class="column">
+        <section class="panel" id="factories" aria-label="Industria"></section>
+        <section class="panel" id="compare" aria-label="Cifra por cifra"></section>
+      </div>
+      <section class="about panel" id="about" aria-label="Fuentes y supuestos"></section>
     </div>
-
-    <div class="column">
-    <section class="play panel" aria-label="Partida">
-      <div class="tabs" id="tabs" role="tablist" aria-label="Partida">
-        <button type="button" role="tab" id="tab-war" aria-controls="panel-war" aria-selected="true">Guerra</button>
-        <button type="button" role="tab" id="tab-report" aria-controls="panel-report" aria-selected="false" tabindex="-1">Bajas e industria</button>
-        <button type="button" role="tab" id="tab-diplomacy" aria-controls="panel-diplomacy" aria-selected="false" tabindex="-1">Diplomacia</button>
-      </div>
-      <div role="tabpanel" id="panel-war" aria-labelledby="tab-war">
-        <div id="command"></div>
-        <div id="auto" hidden></div>
-      </div>
-      <div role="tabpanel" id="panel-report" aria-labelledby="tab-report" hidden></div>
-      <div role="tabpanel" id="panel-diplomacy" aria-labelledby="tab-diplomacy" hidden>
-        <div id="statecraft"></div>
-        <div id="allies" class="allies-panel"></div>
-      </div>
-    </section>
-    <section class="compare panel" id="compare" aria-label="Cifra por cifra"></section>
-    </div>
-
-    <section class="about panel" id="about" aria-label="Fuentes y supuestos"></section>
   </main>
 </div>
 <script src="https://cdn.jsdelivr.net/npm/d3@7.9.0/dist/d3.min.js"></script>

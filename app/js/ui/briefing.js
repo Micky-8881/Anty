@@ -2,7 +2,7 @@
 // Pure: every figure comes from what the war recorded. Countries go as {ISO3}.
 import { losses, nuclearAlert } from '../engine/campaign.js';
 import { R } from '../engine/params.js';
-import { num, decimal, pct } from './format.js';
+import { num, decimal, list, pct } from './format.js';
 
 const SIDES = ['attacker', 'defender'];
 const MOST = 5; // lines of a report
@@ -23,7 +23,6 @@ const CAUSES = {
 const name = (war, side) => `{${war[side]}}`;
 const camp = (war, side) => `el bando de ${name(war, side)}`;
 const capital = (text) => text[0].toUpperCase() + text.slice(1);
-const list = (words) => (words.length > 1 ? `${words.slice(0, -1).join(', ')} y ${words.at(-1)}` : words[0]);
 const some = (words) => list(words.length > 3 ? [...words.slice(0, 2), `${words.length - 2} países más`] : words);
 /** A share that is not zero is never written as zero: "el 4,1 %", "menos del 0,1 %". */
 const small = (x, article) => (x > 0 && x < 0.0005 ? 'menos del 0,1 %' : `${article} ${decimal(100 * x)} %`);
@@ -112,11 +111,30 @@ function events(war, week) {
   ];
 }
 
-/** The report of the last week of `war`: up to five { branch, text }, the most important first. */
+// How it starts: who attacks and which way, who joins by treaty and who sends material.
+function opening(war) {
+  const [a, d] = [name(war, 'attacker'), name(war, 'defender')];
+  if (war.over?.result === 'sin_alcance') return [{ rank: 0, branch: 'start', text: `${a} no puede llegar a ${d}: no hay guerra.` }];
+  const { access, counts } = war.sides.attacker.members[0];
+  const flies = counts.aircraft > 0 && (access.airHome || access.airNear || counts.carriers > 0);
+  const how = access.land ? ' por tierra' : access.sea ? ` por mar${flies ? ' y aire' : ''}`
+    : flies ? ' solo desde el aire' : ', pero no tiene aviones ni paso por tierra o por mar';
+  const lines = [{ rank: 0, branch: 'start', text: `${a} ataca a ${d}${how}.` },
+    ...joined(war).slice(0, 2).map(({ text }) => ({ rank: 1, branch: 'allies', text }))];
+  for (const side of SIDES) {
+    const helpers = war.sides[side].members.filter((m) => m.role === 'socio').sort((x, y) => y.milex - x.milex).map((m) => `{${m.id}}`);
+    if (!helpers.length) continue;
+    lines.push({ rank: 2, branch: 'support', text: helpers.length > 1 ? `Envían material a ${name(war, side)}: ${some(helpers)}.`
+      : `${helpers[0]} envía material a ${name(war, side)}.` });
+  }
+  return lines;
+}
+
+/** The report of the last week of `war`, or of how it starts: up to five { branch, text }, the most important first. */
 export function briefing(war) {
   const { week, history } = war;
   const [before, now] = [history[week - 1], history[week]];
-  const lines = events(war, week);
+  const lines = [...(week ? [] : opening(war)), ...events(war, week)];
   for (const side of SIDES) {
     const risk = nuclearAlert(war, side);
     if (risk > 0) {

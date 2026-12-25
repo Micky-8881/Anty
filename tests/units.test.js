@@ -108,9 +108,11 @@ test('you see your submarines and those of your allies; the ones of the enemy, o
       const hit = scene.hits.find((h) => h.kind === 'sea' && h.side === 'defender' && h.start === sub.contact);
       assert.ok(hit && km(hit.from, sub.at) < 1 && km(hit.at, sub.at) < 700, `week ${week}: nobody was hit from there`);
       assert.equal(sub.shape, 'sub');
-      const shown = [0, 0.1, 0.5, 0.75].filter((late) => place(scene, sub.contact + late)
-        .some((s) => s.kind === 'sub' && s.side === 'attacker' && km([s.lng, s.lat], sub.at) < 60));
-      assert.deepEqual(shown, [0, 0.1], `week ${week}`);
+      // From just before it attacks to the end of the week, and on the map at rest.
+      const seen = (t, resting) => place(scene, t, resting)
+        .some((s) => s.kind === 'sub' && s.side === 'attacker' && km([s.lng, s.lat], sub.at) < 60);
+      assert.deepEqual([sub.contact - 0.2, sub.contact, 1].map((t) => seen(t)), [false, true, true], `week ${week}`);
+      assert.ok(seen(1, true));
       contacts++;
     }
     state = playWeek(state, invasion);

@@ -2,8 +2,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createWar, playWeek } from '../app/js/engine/campaign.js';
-import { startingOrders } from '../app/js/ui/command.js';
+import { createWar } from '../app/js/engine/campaign.js';
+import { aiOrders } from '../app/js/engine/ai.js';
+import { play } from '../app/js/engine/replay.js';
+import { configOf, newSetup } from '../app/js/ui/setup.js';
+import { pack } from '../app/js/ui/store.js';
 import { start, offline, root } from './browser.js';
 
 let app;
@@ -12,21 +15,27 @@ test.after(() => app.close());
 
 const data = Object.fromEntries(['countries', 'bases', 'points', 'treaties', 'industry', 'sea', 'airbases']
   .map((name) => [name, JSON.parse(readFileSync(new URL(`app/data/${name}.json`, root), 'utf8'))]));
-// A game in progress, as the page keeps it when it is updated.
-function saved(attacker, defender, weeks, orders = { attacker: { land: 1, air: 1, sea: 1 } }) {
-  let war = createWar({ attacker, defender, seed: 1 }, data);
-  const mine = startingOrders(war, 'attacker');
-  for (let i = 0; i < weeks && !war.over; i++) war = playWeek(war, orders);
-  return { war, orders: mine, setup: { me: attacker, rival: defender, who: 'me', mode: 'command', nuclear: true,
-    seed: 1, choices: { ambiguous: {}, excluded: [] }, scope: 'principal' } };
+const STATIONS = ['general', 'air', 'sea', 'subs', 'land', 'nuclear', 'intel', 'diplomacy'];
+const ALL = { land: 1, air: 1, sea: 1, posture: 'equilibrada' };
+// A game of the attacker after so many weeks (or until the last but one, with
+// `short`), as the page keeps it; `war` is its state.
+function saved(attacker, defender, weeks, { short = 0 } = {}) {
+  const setup = { ...newSetup(), me: attacker, rival: defender, who: 'me' };
+  const wars = [createWar(configOf(setup), data)];
+  const week = { do: 'week', orders: ALL };
+  while (wars.length <= weeks && !wars.at(-1).over) wars.push(play(wars.at(-1), 'attacker', week, data).state);
+  const war = wars.at(-1 - short);
+  const moves = wars.slice(1, wars.length - short).map(() => week);
+  return { game: pack({ setup, moves, orders: aiOrders(war, 'attacker'), war }), war };
 }
 
 async function open(width = 1280, { game, ...options } = {}) {
   const page = await app.browser.newPage({ viewport: { width, height: 900 }, ...options });
+  page.setDefaultTimeout(15000);
   const errors = [];
   if (game) {
     await page.addInitScript((kept) => {
-      window.claude = { hot: { ready: (start) => start(kept), snapshot: () => {} } };
+      window.claude = { hot: { ready: (start) => start(kept), snapshot: (state) => { window.snapshot = state; } } };
     }, game);
   }
   page.on('console', (message) => message.type() === 'error' && errors.push(message.text()));
@@ -55,15 +64,24 @@ async function swipe(page, x, y, dx, dy) {
 const sideways = (page) => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
 const text = (page, selector) => page.locator(selector).innerText();
 
-for (const width of [390, 1280]) {
+// On a phone the choices that change little are folded.
+async function choose(page, selector) {
+  if (!(await page.isVisible(selector))) await page.click('#options');
+  await page.check(selector);
+}
+
+for (const width of [390, 1000, 1280]) {
   test(`at ${width} px there are no errors and nothing scrolls sideways`, async () => {
     const { page, errors } = await open(width);
     await page.click('#advance4');
-    for (const tab of ['report', 'diplomacy', 'war']) {
-      await page.click(`#tab-${tab}`);
-      assert.ok((await sideways(page)) <= 0, `${await sideways(page)} px too wide in ${tab}`);
+    for (const station of STATIONS) {
+      await page.click(`#tab-${station}`);
+      assert.ok((await sideways(page)) <= 0, `${await sideways(page)} px too wide in ${station}`);
     }
-    await page.check('#mode-auto');
+    await page.click('#legend-toggle');
+    assert.ok((await sideways(page)) <= 0, `${await sideways(page)} px too wide with the legend`);
+    await page.click('#legend-toggle');
+    await choose(page, '#mode-auto');
     await page.click('#run');
     await page.waitForSelector('#results [data-outcome]', { timeout: 60000 });
     assert.ok((await sideways(page)) <= 0, `${await sideways(page)} px too wide with results`);
@@ -86,6 +104,9 @@ test('advancing a week moves the war on and logs it', async () => {
   await page.click('#advance');
   assert.match(await text(page, '#week'), /Semana 1\b/);
   assert.match(await text(page, '#log'), /ONU/);
+  assert.match(await text(page, '#news'), /Parte de la semana 1[\s\S]*Aire\. /);
+  await page.click('#advance4');
+  assert.match(await text(page, '#week'), /Semana 5\b/);
   await page.close();
 });
 
@@ -119,7 +140,9 @@ test('an attacker that cannot get there is told so', async () => {
   await page.selectOption('#me', 'BOL');
   await page.selectOption('#rival', 'JPN');
   await page.check('#who-me');
-  assert.match(await text(page, '#result-banner'), /no puede llegar/);
+  assert.match(await text(page, '#news'), /Bolivia no puede llegar a Japón: no hay guerra/);
+  assert.match(await text(page, '#ending'), /Bolivia no puede llegar a Japón/);
+  assert.equal(await text(page, '#advance'), 'Otra partida');
   await page.close();
 });
 
@@ -153,7 +176,7 @@ test('a partner can be asked to join and answers', async () => {
   await page.selectOption('#rival', 'RUS');
   await page.click('#tab-diplomacy');
   await page.selectOption('#moves [data-move="combatir"] select', 'POL');
-  assert.match(await text(page, '#moves [data-move="combatir"] button'), /\d+ %/);
+  assert.match(await text(page, '#moves [data-move="combatir"] button'), /\d+\s%/);
   await page.click('#moves [data-move="combatir"] button');
   assert.match(await text(page, '#log'), /Polonia (acepta entrar|no entra)/);
   assert.match(await text(page, '#answer'), /Polonia (acepta entrar|no entra)/);
@@ -222,18 +245,19 @@ test('the globe turns when dragged with the mouse, or sideways with a finger', a
 
 test('before any fighting, nobody is said to hold half the air and sea', async () => {
   const { page } = await open();
-  assert.match(await text(page, '#meters'), /Dominio del aire\s+sin combates todavía/);
-  assert.doesNotMatch(await text(page, '#meters'), /50 %/);
+  assert.match(await text(page, '#state'), /Aire\s+en calma\s+Mar\s+en calma/);
+  assert.doesNotMatch(await text(page, '#state'), /50\s%/);
   await page.click('#advance');
-  assert.match(await text(page, '#meters'), /Dominio del aire\s+atacante \d+ % · defensor \d+ %/);
+  assert.match(await text(page, '#state'), /Aire \d+\s%\s+Mar \d+\s%/);
+  assert.match(await page.getAttribute('#hold-air', 'aria-label'), /^Aire: atacante \d+\s%, defensor \d+\s%$/);
   await page.close();
 });
 
 // ---------------------------------------------------------------- the moving map
 
-const weekShown = (page) => page.locator('#play-week').innerText().then((t) => Number(t.match(/Semana (\d+)/)[1]));
+const weekShown = (page) => page.locator('#week').innerText().then((t) => Number(t.match(/Semana (\d+)/)[1]));
 const reaches = (page, week) => page.waitForFunction(
-  (n) => Number(document.querySelector('#play-week').textContent.match(/Semana (\d+)/)?.[1]) >= n,
+  (n) => Number(document.querySelector('#week').textContent.match(/Semana (\d+)/)?.[1]) >= n,
   week, { timeout: 15000 });
 const picture = (page) => page.evaluate(() => document.querySelector('#globe').toDataURL());
 
@@ -250,17 +274,23 @@ test('▶ plays the war week by week and ⏸ stops it', async () => {
   await page.waitForTimeout(3000);
   assert.equal(await weekShown(page), week);
   assert.equal(await picture(page), still, 'nothing moves while paused');
-  assert.match(await text(page, '#week'), new RegExp(`Semana ${week}\\b`), 'the orders panel is at the same week');
+  assert.match(await text(page, '#news'), new RegExp(`semana ${week}\\b`), 'the report is of the same week');
   assert.deepEqual(errors, []);
   await page.close();
 });
 
-test('the legend says what each icon stands for', async () => {
+test('the legend says what each icon stands for, and Escape closes it', async () => {
   const { page } = await open();
+  assert.equal(await page.isVisible('#legend'), false);
+  await page.click('#legend-toggle');
+  assert.match(await text(page, '#legend'), /Cazas pesados[\s\S]*Submarinos de ataque[\s\S]*Bando atacante[\s\S]*Puesto de mando/);
   const legend = await text(page, '#map-units');
   assert.match(legend, /= [\d.]+ aviones/);
   assert.match(legend, /= [\d.]+ buques/);
   assert.match(legend, /= [\d.]+ soldados/);
+  await page.keyboard.press('Escape');
+  assert.equal(await page.isVisible('#legend'), false);
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'legend-toggle');
   await page.close();
 });
 
@@ -318,7 +348,7 @@ test('the map stays framed when its size changes, unless it was moved by hand', 
 
 test('the part of the country painted as occupied is the share the war says', async () => {
   const free = async (weeks) => {
-    const game = saved('VEN', 'GUY', weeks);
+    const { game, war } = saved('VEN', 'GUY', weeks);
     const { page, errors } = await open(1280, { game });
     await page.click('#view-all');
     await settled(page);
@@ -332,7 +362,7 @@ test('the part of the country painted as occupied is the share the war says', as
     });
     assert.deepEqual(errors, []);
     await page.close();
-    return { pixels, control: game.war.control };
+    return { pixels, control: war.control };
   };
   const whole = await free(0);
   const half = await free(9);
@@ -344,6 +374,7 @@ test('the part of the country painted as occupied is the share the war says', as
 
 test('the legend only has the bases of the United States when it fights', async () => {
   const { page } = await open();
+  await page.click('#legend-toggle');
   assert.equal(await page.isVisible('#legend-usa'), true);
   await page.selectOption('#me', 'UKR');
   await page.selectOption('#rival', 'RUS');
@@ -491,30 +522,224 @@ test('a game saved by an earlier version of the page starts over', async () => {
   await page.goto(app.base);
   await page.waitForSelector('html[data-ready]', { timeout: 15000 });
   assert.match(await text(page, '#week'), /Semana 0/);
+  assert.match(await text(page, '#notice'), /otra versión del juego/);
   assert.deepEqual(errors, []);
   await page.close();
 });
 
-// ---------------------------------------------------------------- the three tabs
-test('the game panel has three tabs and shows one at a time', async () => {
+// ---------------------------------------------------------------- the command post
+
+const kept = (page) => page.evaluate(() => JSON.parse(localStorage.getItem('simulador-de-guerra')));
+
+test('the command post has eight stations and shows one at a time, also with the arrow keys', async () => {
   const { page } = await open();
-  const shown = () => page.evaluate(() => ['war', 'report', 'diplomacy']
-    .filter((id) => !document.querySelector(`#panel-${id}`).hidden));
-  assert.deepEqual(await shown(), ['war']);
-  await page.click('#tab-report');
-  assert.deepEqual(await shown(), ['report']);
-  await page.press('#tab-report', 'ArrowRight');
-  assert.deepEqual(await shown(), ['diplomacy']);
-  assert.equal(await page.getAttribute('#tab-diplomacy', 'aria-selected'), 'true');
-  assert.equal(await page.evaluate(() => document.activeElement.id), 'tab-diplomacy');
+  const heading = { general: 'Cómo va la guerra', air: 'Aviación', sea: 'Flota', subs: 'Submarinos', land: 'Ejército',
+    nuclear: 'Armas nucleares', intel: 'Inteligencia sobre China', diplomacy: 'Diplomacia' };
+  for (const id of STATIONS) {
+    await page.click(`#tab-${id}`);
+    assert.equal(await page.getAttribute(`#tab-${id}`, 'aria-selected'), 'true');
+    assert.equal(await page.locator('#stations [aria-selected="true"]').count(), 1);
+    assert.equal(await page.locator('#station h3:visible').first().innerText(), heading[id]);
+    assert.equal(await page.getAttribute('#station', 'aria-labelledby'), `tab-${id}`);
+  }
+  const active = () => page.evaluate(() => document.activeElement.id);
+  await page.press('#tab-diplomacy', 'ArrowLeft');
+  assert.equal(await active(), 'tab-intel');
+  await page.press('#tab-intel', 'ArrowUp');
+  assert.equal(await active(), 'tab-sea');
+  assert.match(await text(page, '#post-who'), /Japón, defensor · Flota de Autodefensa, Yokosuka/);
   await page.close();
 });
 
-test('on a phone the tabs come right after the map', async () => {
+test('the orders of a station reach the war', async () => {
+  const { page } = await open();
+  await page.click('#tab-air');
+  await page.focus('#order-air');
+  await page.keyboard.press('Home');
+  assert.match(await text(page, '#out-air'), /^0\s%$/);
+  await page.click('#tab-general');
+  await page.check('#posture-ofensiva');
+  await page.click('#advance');
+  const { moves, orders } = await kept(page);
+  assert.deepEqual([moves.length, moves[0].do, moves[0].orders.air, moves[0].orders.posture], [1, 'week', 0, 'ofensiva']);
+  assert.equal(orders.air, 0, 'they stay for the next week');
+  await page.click('#tab-air');
+  assert.match(await text(page, '#sheet'), /En el teatro ahora\s+0 de /);
+  await page.close();
+});
+
+test('the staff proposes orders and they can be taken', async () => {
+  const { page } = await open();
+  assert.match(await text(page, '#sheet'), /Tus órdenes son las que propone el Estado Mayor/);
+  await page.check('#posture-ofensiva');
+  await page.click('#advice');
+  assert.equal(await page.isChecked('#posture-defensiva'), true);
+  assert.match(await text(page, '#sheet'), /Tus órdenes son las que propone el Estado Mayor/);
+  await page.close();
+});
+
+test('a slider keeps the hand on it while the weeks go by', async () => {
+  const { page } = await open();
+  await page.click('#tab-sea');
+  await page.click('#play');
+  const box = await page.locator('#order-sea').boundingBox();
+  await page.mouse.move(box.x + 0.9 * box.width, box.y + box.height / 2);
+  await page.mouse.down();
+  await reaches(page, (await weekShown(page)) + 1);
+  await page.mouse.move(box.x + 0.25 * box.width, box.y + box.height / 2, { steps: 4 });
+  await page.mouse.up();
+  assert.match(await text(page, '#out-sea'), /^2\d\s%$/);
+  await page.close();
+});
+
+test('what had the focus keeps it when the week is drawn', async () => {
+  const { page } = await open();
+  await page.focus('#advance4');
+  await page.keyboard.press('Enter');
+  assert.equal(await weekShown(page), 4);
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'advance4');
+  await page.close();
+});
+
+test('leaving a war under way needs a second touch', async () => {
+  const { page } = await open();
+  await page.click('#advance');
+  await page.click('#restart');
+  assert.equal(await weekShown(page), 1);
+  await page.click('#restart');
+  assert.equal(await weekShown(page), 0);
+  assert.equal((await kept(page)).setup.seed, 2, 'with another luck');
+  await page.close();
+});
+
+test('when a war ends the map plays its last week and then says how it ended', async () => {
+  const { page, errors } = await open(1280, { game: saved('VEN', 'GUY', 104, { short: 1 }).game });
+  assert.equal(await page.isVisible('#ending'), false);
+  await page.click('#advance');
+  assert.equal(await page.isVisible('#ending'), false, 'not before the week is seen');
+  await page.waitForSelector('#ending', { state: 'visible' });
+  assert.match(await text(page, '#ending'), /Gana Venezuela[\s\S]*Lo que cambió la guerra[\s\S]*Bajas\s+Con Venezuela\s+Con Guyana/);
+  assert.equal(await page.isDisabled('#play'), true);
+  await page.click('#ending [data-end="map"]');
+  assert.equal(await page.isVisible('#ending'), false);
+  assert.equal(await text(page, '#advance'), 'Otra partida');
+  await page.click('#advance');
+  assert.equal(await weekShown(page), 0);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('the game is there when the page is opened again', async () => {
+  const { page, errors } = await open();
+  await page.click('#advance4');
+  await page.click('#tab-diplomacy');
+  await page.click('#moves [data-move="asamblea"] button');
+  await page.click('#advance');
+  await page.click('#tab-land');
+  await page.focus('#order-land');
+  await page.keyboard.press('ArrowLeft');
+  const before = { log: await text(page, '#log'), state: await text(page, '#state'), losses: await text(page, '#casualties') };
+  await page.reload();
+  await page.waitForSelector('html[data-ready]');
+  assert.deepEqual({ log: await text(page, '#log'), state: await text(page, '#state'), losses: await text(page, '#casualties') }, before);
+  assert.match(before.log, /Asamblea General/);
+  await page.click('#tab-land');
+  assert.match(await text(page, '#out-land'), /^95\s%$/);
+  assert.equal(await page.isVisible('#notice'), false);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('a saved game that cannot be read gives way to a new war with the same countries', async () => {
+  const { page, errors } = await open();
+  await page.selectOption('#rival', 'RUS');
+  await page.click('#advance');
+  await page.evaluate(() => {
+    const game = JSON.parse(localStorage.getItem('simulador-de-guerra'));
+    localStorage.setItem('simulador-de-guerra', JSON.stringify({ ...game, check: 'other' }));
+  });
+  await page.reload();
+  await page.waitForSelector('html[data-ready]');
+  assert.match(await text(page, '#notice'), /otra versión del juego/);
+  assert.equal(await page.inputValue('#rival'), 'RUS');
+  assert.equal(await weekShown(page), 0);
+  await page.click('#advance');
+  assert.equal(await page.isVisible('#notice'), false, 'the notice goes once you play');
+  await page.evaluate(() => localStorage.setItem('simulador-de-guerra', '{broken'));
+  await page.reload();
+  await page.waitForSelector('html[data-ready]');
+  assert.equal(await weekShown(page), 0);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('when the page is updated the game goes on where it was', async () => {
+  const { page } = await open(1280, { game: {} });
+  await page.click('#advance4');
+  const game = await page.evaluate(() => window.snapshot());
+  await page.close();
+  const next = await open(1280, { game });
+  assert.equal(await weekShown(next.page), 4);
+  await next.page.close();
+});
+
+test('a browser that does not let anything be saved says so and plays all the same', async () => {
+  const page = await app.browser.newPage({ viewport: { width: 1280, height: 900 } });
+  await offline(page);
+  await page.addInitScript(() => {
+    Object.defineProperty(window, 'localStorage', { get() { throw new DOMException('blocked', 'SecurityError'); } });
+  });
+  await page.goto(app.base);
+  await page.waitForSelector('html[data-ready]');
+  assert.match(await text(page, '#sheet'), /no permite guardar la partida/);
+  await page.click('#advance');
+  assert.equal(await weekShown(page), 1);
+  await page.close();
+});
+
+test('there is no sound until it is asked for', async () => {
+  const { page, errors } = await open();
+  await page.evaluate(() => {
+    window.contexts = 0;
+    window.AudioContext = class extends window.AudioContext { constructor() { super(); window.contexts++; } };
+  });
+  await page.click('#advance');
+  await page.waitForTimeout(2600);
+  assert.deepEqual([await page.getAttribute('#sound', 'aria-pressed'), await page.evaluate(() => window.contexts)], ['false', 0]);
+  await page.click('#sound');
+  assert.deepEqual([await page.getAttribute('#sound', 'aria-pressed'), await page.evaluate(() => window.contexts)], ['true', 1]);
+  await page.click('#advance');
+  await page.waitForTimeout(2600);
+  await page.click('#sound');
+  assert.equal(await page.getAttribute('#sound', 'aria-pressed'), 'false');
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('on a phone the report and the command post come right after the map, with the options folded', async () => {
   const { page } = await open(390);
   const top = async (selector) => (await page.locator(selector).boundingBox()).y;
-  assert.ok((await top('.theater')) < (await top('.play')));
-  assert.ok((await top('.play')) < (await top('.sides')));
+  const order = [];
+  for (const id of ['.map', '#news', '#post', '#toll', '#factories', '.sides', '#about']) order.push(await top(id));
+  assert.deepEqual(order, [...order].sort((a, b) => a - b));
+  assert.equal(await page.isVisible('#nuclear'), false);
+  await page.click('#options');
+  assert.equal(await page.isVisible('#nuclear'), true);
+  assert.equal(await page.getAttribute('#options', 'aria-expanded'), 'true');
+  await page.close();
+});
+
+test('on a phone giving the orders brings the map back into view', async () => {
+  const { page } = await open(390, { hasTouch: true, isMobile: true });
+  await page.locator('#restart').scrollIntoViewIfNeeded();
+  const seen = () => page.evaluate(() => {
+    const { top, bottom } = document.querySelector('.map').getBoundingClientRect();
+    return Math.max(0, Math.min(bottom, window.innerHeight) - Math.max(top, 0)) / (bottom - top);
+  });
+  assert.ok((await seen()) < 0.6, `${await seen()} of the map in view`);
+  await page.click('#advance'); // it stays at the bottom of the screen
+  await page.waitForTimeout(1200);
+  assert.ok((await seen()) > 0.9, `${await seen()} of the map in view`);
   await page.close();
 });
 
@@ -533,13 +758,13 @@ test('a long figure that takes two lines on a phone stays on its side of the com
 });
 
 test('the losses of each country are in a table and week by week', async () => {
-  const { page, errors } = await open(1280, { game: saved('RUS', 'UKR', 6) });
-  await page.click('#tab-report');
+  const { page, errors } = await open(1280, { game: saved('RUS', 'UKR', 6).game });
   assert.match(await text(page, '#casualties'), /Rusia\s+[\d.]+\s+[\d.]+\s+[\d.]+\s+[\d.]+/);
   assert.match(await text(page, '#casualties'), /Ucrania/);
   const charts = page.locator('#weekly svg');
   assert.equal(await charts.count(), 2);
   assert.match(await text(page, '#weekly'), /Semana 6/);
+  await charts.first().scrollIntoViewIfNeeded();
   const box = await charts.first().boundingBox();
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   assert.match(await text(page, '#weekly'), /Semana [34]/);
@@ -551,15 +776,13 @@ test('the losses of each country are in a table and week by week', async () => {
 
 test('before the first week nobody has lost anything', async () => {
   const { page } = await open();
-  await page.click('#tab-report');
   assert.match(await text(page, '#casualties'), /Todavía no hay bajas/);
   assert.equal(await page.locator('#weekly svg').count(), 0);
   await page.close();
 });
 
 test('what each country builds can show its source and what it adds to the war', async () => {
-  const { page } = await open(1280, { game: saved('RUS', 'UKR', 6) });
-  await page.click('#tab-report');
+  const { page } = await open(1280, { game: saved('RUS', 'UKR', 6).game });
   assert.match(await text(page, '#industry'), /Rusia[\s\S]*250/);
   await page.click('#industry [data-country="RUS"][data-kind="tanks"]');
   assert.match(await text(page, '#industry-source'), /Rusia.*250.*2025.*según prensa/s);
@@ -570,7 +793,6 @@ test('what each country builds can show its source and what it adds to the war',
 
 test('a figure of the industry says what it leaves out and the year of what it is based on', async () => {
   const { page } = await open();
-  await page.click('#tab-report');
   assert.match(await text(page, '#industry [data-country="CHN"][data-kind="ships"]'), /^8,2$/);
   await page.click('#industry [data-country="CHN"][data-kind="ships"]');
   assert.match(await text(page, '#industry-source'), /1,8 corbetas.*Es un mínimo: .*otros 20 sin fecha.*submarinos convencionales\./s);
@@ -584,11 +806,11 @@ test('countries without industry, bases or a coast show no broken figures', asyn
     const { page, errors } = await open(390);
     await page.selectOption('#me', me);
     await page.selectOption('#rival', rival);
-    await page.check('#who-me');
-    if (!(await page.isDisabled('#advance4'))) await page.click('#advance4');
-    for (const tab of ['war', 'report', 'diplomacy']) {
-      await page.click(`#tab-${tab}`);
-      assert.doesNotMatch(await text(page, '.play'), /NaN|undefined|null|Infinity|∞/, `${me}>${rival} ${tab}`);
+    await choose(page, '#who-me');
+    if (await page.isVisible('#advance4')) await page.click('#advance4');
+    for (const station of STATIONS) {
+      await page.click(`#tab-${station}`);
+      assert.doesNotMatch(await text(page, '#board'), /NaN|undefined|null|Infinity|∞/, `${me}>${rival} ${station}`);
     }
     assert.deepEqual(errors, [], `${me}>${rival}`);
     await page.close();
@@ -600,7 +822,7 @@ test('a diplomatic move shows its odds, is answered and cannot be repeated that 
   await page.click('#tab-diplomacy');
   const button = (kind) => `#moves [data-move="${kind}"] button`;
   for (const kind of ['alto', 'ayuda', 'mediacion', 'sanciones', 'asamblea']) {
-    assert.match(await text(page, button(kind)), /\d+ %/, kind);
+    assert.match(await text(page, button(kind)), /\d+\s%/, kind);
   }
   assert.match(await text(page, '#moves [data-move="consejo"]'), /vetaría China/);
   await page.click(button('asamblea'));
@@ -608,7 +830,7 @@ test('a diplomatic move shows its odds, is answered and cannot be repeated that 
   assert.match(await text(page, '#answer'), /Asamblea General/);
   assert.match(await text(page, '#log'), /Asamblea General/);
   await page.selectOption('#moves [data-move="ayuda"] select', 'DEU');
-  assert.match(await text(page, button('ayuda')), /\d+ %/);
+  assert.match(await text(page, button('ayuda')), /\d+\s%/);
   await page.click(button('ayuda'));
   assert.match(await text(page, '#answer'), /Alemania/);
   assert.equal(await page.isDisabled(button('ayuda')), true);
@@ -627,7 +849,7 @@ test('who is with whom links to the treaty behind it', async () => {
 test('in automatic mode the computer plays both sides, so there are no moves to make', async () => {
   const { page } = await open();
   await page.check('#mode-auto');
-  await page.click('#tab-diplomacy');
+  assert.equal(await page.isVisible('#stations'), false);
   assert.equal(await page.isVisible('#moves'), false);
   assert.match(await text(page, '#allies'), /Estados Unidos/);
   await page.close();
@@ -659,7 +881,7 @@ test('the last panel says what is assumed, what the map shows and which figures 
   const about = await text(page, '#about');
   assert.match(about, /Kyiv Post[^\n]*según prensa/);
   assert.doesNotMatch(about, /Banco Mundial[^\n]*según prensa/);
-  assert.match(about, /posiciones[\s\S]*Crimea/);
+  assert.match(about, /Blue Marble, de la NASA[\s\S]*Los cuarteles de 31 países son reales[\s\S]*De 27 países[\s\S]*posiciones[\s\S]*Crimea/);
   assert.match(about, /renueva su inventario/);
   await page.close();
 });

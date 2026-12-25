@@ -74,6 +74,15 @@ export function warships(state, side, byId) {
     amphib: count('amphib'), submarines: count('subsNuclear', 'subsConv') - count('subsBallistic') };
 }
 
+const DOMAINS = { air: ['airShare', 'airNow'], sea: ['seaShare', 'seaNow'] };
+/** The part of the 'air' or the 'sea' a side holds, 0 to 1; null before any fighting or if nobody is there. */
+export function hold(state, side, domain) {
+  const [share, there] = DOMAINS[domain];
+  const all = SIDES.flatMap((s) => fighting(state.sides[s])).reduce((sum, member) => sum + member[there], 0);
+  if (!state.week || !(all > 0)) return null;
+  return side === 'attacker' ? state[share] : 1 - state[share];
+}
+
 /**
  * How close the war is to nuclear weapons: 'off' (not allowed), 'none' (neither
  * of the two countries has them), 'low' or 'high', with the risk of each side

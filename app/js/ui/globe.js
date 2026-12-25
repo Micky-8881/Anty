@@ -41,7 +41,8 @@ export function createGlobe(elements, { countries, world, bases, land, ground: i
   let framed = null; // 'front' or 'all' while the map shows that, null once it is moved by hand
   let size = { width: 0, height: 0, ratio: 1 };
   let inset = { top: 0, right: 0, bottom: 0, left: 0 }; // covered by panels
-  let moment = 0; // of the week being shown, 0 to 1
+  let boxes = []; // the ones that cover part of what is left
+  let moment = 1; // of the week being shown, 0 to 1
   let resting = true; // between weeks
   let touchable = []; // icons on screen: { x, y, icon }
   let spots = []; // the same, of what stands still
@@ -52,7 +53,7 @@ export function createGlobe(elements, { countries, world, bases, land, ground: i
   let last = 0;
   let trip = 0; // the travel under way
 
-  const free = () => ({ x0: inset.left, y0: inset.top, x1: size.width - inset.right, y1: size.height - inset.bottom });
+  const free = () => ({ x0: inset.left, y0: inset.top, x1: size.width - inset.right, y1: size.height - inset.bottom, boxes });
   // The globe whole, in the part of the map that no panel covers.
   const least = () => {
     const { x0, y0, x1, y1 } = free();
@@ -255,10 +256,10 @@ export function createGlobe(elements, { countries, world, bases, land, ground: i
   document.fonts?.ready.then(request);
 
   return {
-    /** Draw a week of the war: the coalitions and the scene of buildScene(). */
+    /** Draw a week of the war as it ends: the coalitions and the scene of buildScene(). */
     show(next, { recentre = false } = {}) {
       view = next;
-      moment = 0;
+      moment = 1;
       resting = true;
       if (!size.width) {
         // The first time there is nowhere to travel from; without a size yet,
@@ -285,8 +286,22 @@ export function createGlobe(elements, { countries, world, bases, land, ground: i
       resting = false;
       compose();
     },
-    /** The sides of the map that panels cover, in px. */
-    inset(next) {
+    /** The week is over: everything at its place, with what was hit. */
+    rest() {
+      moment = 1;
+      resting = true;
+      compose();
+    },
+    /** The size of the part where the map frames the war, in px; null while it has none. */
+    free() {
+      if (!size.width) return null;
+      const { x0, y0, x1, y1 } = free();
+      const edge = 2 * EDGE[size.width < PHONE ? 'small' : 'large'];
+      return { width: Math.max(120, x1 - x0 - edge), height: Math.max(120, y1 - y0 - edge) };
+    },
+    /** The sides of the map that panels cover, in px, and the `over` ones { x0, y0, x1, y1 } that no name goes under. */
+    inset(next, over = []) {
+      boxes = over;
       if (Object.keys(inset).every((side) => inset[side] === (next[side] ?? 0))) return;
       inset = { top: 0, right: 0, bottom: 0, left: 0, ...next };
       settle();

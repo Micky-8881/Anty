@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createWar, playWeek, losses, nuclearAlert } from '../app/js/engine/campaign.js';
-import { aircraftTypes, deployed, arrivals, submarines, warships, alert } from '../app/js/ui/facts.js';
+import { aircraftTypes, deployed, arrivals, submarines, warships, alert, hold } from '../app/js/ui/facts.js';
 
 const data = Object.fromEntries(['countries', 'bases', 'points', 'treaties', 'industry', 'sea', 'air']
   .map((name) => [name, JSON.parse(readFileSync(new URL(`../app/data/${name}.json`, import.meta.url), 'utf8'))]));
@@ -73,6 +73,15 @@ test('the warships of a side by class; those with ballistic missiles are not amo
   assert.equal(ships.large, byId.CHN.destroyers + byId.CHN.cruisers);
   assert.equal(ships.submarines, byId.CHN.subsNuclear - byId.CHN.subsBallistic + byId.CHN.subsConv);
   assert.equal(Object.values(ships).reduce((sum, n) => sum + n, 0), state.sides.attacker.members[0].counts.ships);
+});
+
+test('nobody holds the air or the sea before the first week, nor where nobody is', () => {
+  assert.equal(hold(war('CHN', 'JPN', 0), 'defender', 'air'), null);
+  const state = war('CHN', 'JPN', 2);
+  assert.equal(hold(state, 'attacker', 'air'), state.airShare);
+  assert.equal(hold(state, 'defender', 'sea'), 1 - state.seaShare);
+  const inland = war('BOL', 'PRY', 2); // two countries without a coast
+  assert.equal(hold(inland, 'attacker', 'sea'), null);
 });
 
 test('the nuclear alert follows the risk of the calculation', () => {

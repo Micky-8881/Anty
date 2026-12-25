@@ -1,7 +1,7 @@
 // The two sides, their figures with sources, the diplomacy panel and warnings.
 import { coalitions } from '../engine/diplomacy.js';
 import { forcePool, medianSpendPerSoldier } from '../engine/forces.js';
-import { METRICS, figure, num, escapeHtml, withNames, NO_DATA } from './format.js';
+import { METRICS, figure, escapeHtml, list, withNames, NO_DATA } from './format.js';
 
 const fighting = (side) => side.members.filter((m) => m.role !== 'socio');
 const nameChip = (country) => `<span class="chip"><span aria-hidden="true">${country.flag}</span> ${
@@ -52,7 +52,7 @@ export function renderSide(element, war, side, { byId, you }) {
     <p class="principal"><span aria-hidden="true">${principal.flag}</span> ${escapeHtml(principal.name)}</p>
     <p class="coalition-note">${coalition.length > 1 ? `Cifras sumadas de ${coalition.length} países que combaten` : 'Cifras propias: sin aliados en combate'}</p>
     <dl class="headline">${rows}</dl>
-    <ul class="allies">${allies}</ul>`;
+    <ul class="joined">${allies}</ul>`;
 }
 
 /** Figure-by-figure comparison. scope: 'principal' | 'coalition'. */
@@ -174,26 +174,23 @@ export function renderDiplomacy(element, setup, war, { byId, treaties }) {
   const choosing = maybes.length || bound.attacker.length || bound.defender.length;
 
   element.innerHTML = `
-    <h2>Quién está con quién</h2>
+    <h3>Quién está con quién</h3>
     ${choosing ? '<p class="hint">Quitar o poner un aliado vuelve la guerra a la semana 0.</p>' : ''}
     ${bloc('attacker')}${bloc('defender')}
-    ${maybes.length ? `<h3>Podrían entrar</h3><ul class="toggles">${maybes.join('')}</ul>` : ''}
-    ${why.length ? `<h3>Por qué no entran otros</h3><ul class="notes">${why.join('')}</ul>` : ''}
-    ${notes.length ? `<h3>Sobre estos tratados</h3><ul class="notes">${notes.join('')}</ul>` : ''}`;
+    ${maybes.length ? `<h4>Podrían entrar</h4><ul class="toggles">${maybes.join('')}</ul>` : ''}
+    ${why.length ? `<h4>Por qué no entran otros</h4><ul class="notes">${why.join('')}</ul>` : ''}
+    ${notes.length ? `<h4>Sobre estos tratados</h4><ul class="notes">${notes.join('')}</ul>` : ''}`;
 }
 
 export function renderWarnings(element, war, { byId, countries, context }) {
   const median = medianSpendPerSoldier(countries);
+  const names = (ids) => escapeHtml(list(ids.map((id) => byId[id].name)));
   const messages = [];
-  const attacker = fighting(war.sides.attacker).map((m) => m.id);
-  const defender = fighting(war.sides.defender).map((m) => m.id);
-  for (const id of [war.attacker, war.defender]) {
-    if (forcePool(byId[id], median).known < 0.6) {
-      messages.push(`Hay pocos datos militares de ${escapeHtml(byId[id].name)}: el resultado es poco fiable.`);
-    }
-  }
-  for (const id of [...attacker, ...defender]) {
-    if (context.warnings[id]) messages.push(`${escapeHtml(byId[id].name)}. ${escapeHtml(context.warnings[id])}`);
+  const vague = [war.attacker, war.defender].filter((id) => forcePool(byId[id], median).known < 0.6);
+  if (vague.length) messages.push(`Hay pocos datos militares de ${names(vague)}: el resultado es poco fiable.`);
+  const warned = Object.values(war.sides).flatMap(fighting).map((m) => m.id).filter((id) => context.warnings[id]);
+  for (const text of new Set(warned.map((id) => context.warnings[id]))) {
+    messages.push(`${names(warned.filter((id) => context.warnings[id] === text))}. ${escapeHtml(text)}`);
   }
   for (const { sides: [one, two], note, url } of context.ongoing) {
     const meet = (a, b) => a.includes(war.attacker) && b.includes(war.defender);
@@ -201,10 +198,5 @@ export function renderWarnings(element, war, { byId, countries, context }) {
       messages.push(`${escapeHtml(note)} <a href="${url}" target="_blank" rel="noopener">Más</a>`);
     }
   }
-  element.innerHTML = [...new Set(messages)].map((m) => `<p>${m}</p>`).join('');
-}
-
-export function headlineLosses(losses) {
-  return [['Soldados', losses.soldiers], ['Tanques', losses.tanks], ['Aviones', losses.aircraft],
-    ['Buques', losses.ships]].map(([label, value]) => ({ label, value: num(value) }));
+  element.innerHTML = messages.map((m) => `<p>${m}</p>`).join('');
 }

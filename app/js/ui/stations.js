@@ -1,0 +1,197 @@
+// What each station of the command post shows, as HTML: the figures of its
+// branch and the orders it gives. The panel around them is post.js.
+import { aiOrders } from '../engine/ai.js';
+import { blockaded, shellWeeks } from '../engine/industry.js';
+import { R } from '../engine/params.js';
+import { fighting, other } from '../engine/roster.js';
+import { aircraftTypes, alert, arrivals, deployed, hold, submarines, warships } from './facts.js';
+import { decimal, escapeHtml, num, pct, pct1 } from './format.js';
+import { UNITS } from './units.js';
+
+const MOST = 6; // allies named one by one
+const POSTURES = [
+  { id: 'ofensiva', name: 'Ofensiva', own: R.offenseOwn, exposed: R.offenseExposed, pace: R.offenseAdvance },
+  { id: 'equilibrada', name: 'Equilibrada' },
+  { id: 'defensiva', name: 'Defensiva', own: R.defenseOwn, exposed: R.defenseExposed, pace: R.defenseAdvance },
+];
+const CLASSES = [['carriers', 'Portaaviones'], ['large', 'Cruceros y destructores'], ['small', 'Fragatas y corbetas'],
+  ['amphib', 'Buques anfibios'], ['submarines', 'Submarinos que combaten']];
+const DIVES = [['conventional', 'convencionales'], ['attack', 'nucleares de ataque'], ['cruise', 'nucleares con misiles de crucero']];
+
+const change = (x) => `${pct(Math.abs(x - 1))} ${x > 1 ? 'más' : 'menos'}`;
+const count = (n, [one, many]) => `${num(n)} ${Math.round(n) === 1 ? one : many}`;
+const rows = (pairs) => `<dl class="rows">${pairs.map(([label, value]) => `<div><dt>${label}</dt><dd>${value}</dd></div>`).join('')}</dl>`;
+const hint = (text) => (text ? `<p class="hint">${text}</p>` : '');
+const some = (now, all) => `${num(now)} de ${num(all)}`;
+
+const meter = (label, value, share, side) => `<div class="meter">
+  <div class="meter-label"><span>${label}</span><strong>${value}</strong></div>
+  <div class="track" aria-hidden="true"><span class="${side}" style="width:${100 * share}%"></span></div></div>`;
+
+const slider = (key, label, { orders, war }) => `<fieldset class="orders" ${war.over ? 'disabled' : ''}>
+  <label class="order" for="order-${key}">${label} <output id="out-${key}">${pct(orders[key])}</output></label>
+  <input type="range" id="order-${key}" data-domain="${key}" min="0" max="100" step="5" value="${Math.round(100 * orders[key])}"></fieldset>`;
+
+const inWords = (orders) => `postura ${orders.posture}, ejército al ${pct(orders.land)}, aviación al ${pct(orders.air)} y flota al ${pct(orders.sea)}`;
+
+function general({ war, orders, side, rival, me, foe, name, kept }) {
+  const advice = aiOrders(war, side);
+  const same = ['land', 'air', 'sea', 'posture'].every((key) => advice[key] === orders[key]);
+  const morale = (who, s) => meter(`Moral de ${who}`, Math.round(war.sides[s].morale), war.sides[s].morale / 100, s);
+  return `<h3>Cómo va la guerra</h3>
+    ${meter(`Territorio de ${name(war.defender)} ocupado`, pct1(war.control), war.control, 'attacker')}
+    ${morale(me, side)}${morale(foe, rival)}
+    ${hint(`Pierde quien se queda sin moral. El atacante también gana si ocupa el ${pct(R.objective)} del territorio.`)}
+    <fieldset class="orders postures" ${war.over ? 'disabled' : ''}><legend>Postura de tus fuerzas</legend>
+      ${POSTURES.map(({ id, name: called, own, exposed, pace }) => `<label class="option"><input type="radio" name="posture" id="posture-${id}" value="${id}" ${
+    orders.posture === id ? 'checked' : ''}><strong>${called}</strong><small>${own ? `Golpea ${change(own)}, recibe ${change(exposed)} y avanza ${change(pace)}`
+    : 'Sin ventaja ni riesgo'}</small></label>`).join('')}
+    </fieldset>
+    ${war.over ? '' : `<p class="advice">${same ? 'Tus órdenes son las que propone el Estado Mayor.'
+    : `El Estado Mayor propone ${inWords(advice)}. <button type="button" id="advice">Seguir el consejo</button>`}</p>`}
+    ${war.over ? '' : `<div class="actions"><button type="button" id="advance4">Avanzar 4 semanas</button>
+      <button type="button" id="restart">Otra partida</button></div>`}
+    ${hint(kept ? 'La partida se guarda sola en este navegador.' : 'Este navegador no permite guardar la partida: se pierde al cerrar la página.')}`;
+}
+
+const aircraftList = (id, side, { byId, data, icon }) => `<ul class="types">${aircraftTypes(id, { byId, air: data.air }).map(({ kind, n, models, generic }) => `<li>
+  <img src="${icon(kind, side)}" width="30" height="24" alt=""><span>${generic ? 'Aviones de combate' : UNITS[kind][n === 1 ? 0 : 1]}<small>${
+  generic ? 'Sin desglose por tipo: el mapa dibuja un caza genérico' : escapeHtml(models)}</small></span><strong>${num(n)}</strong></li>`).join('')}</ul>`;
+
+function air(b) {
+  const { war, side, mine, byId, flag } = b;
+  const [first, ...allies] = fighting(war.sides[side]).map(({ id }) => byId[id]);
+  const flying = allies.filter((c) => c.aircraft > 0).sort((x, y) => y.aircraft - x.aircraft);
+  const held = hold(war, side, 'air');
+  return `<h3>Aviación</h3>
+    ${slider('air', 'Aviación en combate', b)}
+    ${rows([['En el teatro ahora', some(mine.aircraft, mine.allAircraft)], ['Aviones perdidos', num(mine.lost.aircraft)],
+    ['Tu parte del aire', held === null ? 'sin combates' : pct(held)]])}
+    ${hint(`Con más del ${pct(R.bombingThreshold)} del aire, los bombardeos bajan la moral del otro bando y frenan su industria.`)}
+    <h4>${flag(first.id)}</h4>
+    ${first.aircraft > 0 || first.attackHelis > 0 ? aircraftList(first.id, side, b) : hint('No tiene aviones de combate.')}
+    ${flying.slice(0, MOST).map((c) => `<details class="ally" data-key="${c.id}"><summary>${flag(c.id)}<span>${count(c.aircraft, ['avión', 'aviones'])}</span></summary>${
+    aircraftList(c.id, side, b)}</details>`).join('')}
+    ${flying.length > MOST ? hint(`Y ${count(flying.length - MOST, ['país más', 'países más'])} con aviones.`) : ''}`;
+}
+
+function sea(b) {
+  const { war, side, rival, mine, theirs, byId, name } = b;
+  const [own, enemy] = [warships(war, side, byId), warships(war, rival, byId)];
+  const held = hold(war, side, 'sea');
+  const [a, d] = [name(war.attacker), name(war.defender)];
+  const block = !war.island ? `${d} tiene salida por tierra: no se le puede bloquear por mar.`
+    : blockaded(war) ? `${a} bloquea a ${d}: le quita moral cada semana y el ${pct(R.blockadeProd)} de su producción.`
+      : `${d} depende del mar: si ${a} domina el ${pct(R.blockadeThreshold)}, lo bloquea y le quita moral y producción.`;
+  return `<h3>Flota</h3>
+    ${slider('sea', 'Flota y submarinos en combate', b)}
+    ${rows([['En el teatro ahora', some(mine.ships, mine.allShips)], ['Tu parte del mar', held === null ? 'sin combates' : pct(held)]])}
+    <table class="fleet"><thead><tr><th>Al empezar</th><th class="${side}">Tu bando</th><th class="${rival}">Rival</th></tr></thead><tbody>
+      ${CLASSES.map(([key, label]) => `<tr><th scope="row">${label}</th><td>${num(own[key])}</td><td>${num(enemy[key])}</td></tr>`).join('')}
+      <tr class="lost"><th scope="row">Perdidos</th><td>${num(mine.lost.ships)}</td><td>${num(theirs.lost.ships)}</td></tr></tbody></table>
+    ${hint(block)}`;
+}
+
+function subs(b) {
+  const { war, side, rival, byId, name, foe } = b;
+  const own = submarines(war, side, byId);
+  const lines = own.flatMap((c) => DIVES.filter(([key]) => c[key] > 0).map(([key, label]) => [`${name(c.id)}, ${label}`, num(c[key])]));
+  const enemy = submarines(war, rival, byId);
+  const [fight, hidden] = [(c) => c.conventional + c.attack + c.cruise, (c) => c.ballistic]
+    .map((of) => enemy.reduce((sum, c) => sum + of(c), 0));
+  const armed = own.filter((c) => c.ballistic > 0);
+  const answer = armed.map((c) => [`Disuasión: ${count(c.ballistic, ['submarino', 'submarinos'])} de ${name(c.id)} con misiles nucleares, ocultos en el mar`, 'Activa']);
+  return `<h3>Submarinos</h3>
+    ${lines.length + answer.length ? rows([...lines, ...answer]) : hint('Tu bando no tiene submarinos.')}
+    ${answer.length ? hint('Los de misiles nucleares no combaten: garantizan la respuesta a un ataque nuclear.') : ''}
+    ${lines.length ? slider('sea', 'Flota y submarinos en combate', b) + hint('Navegan con la flota y siguen la misma orden que Mar.') : ''}
+    <h4>${foe} y sus aliados</h4>
+    ${fight + hidden ? rows([['Submarinos que combaten', num(fight)], ...(hidden ? [['Con misiles nucleares, ocultos', num(hidden)]] : [])])
+      + hint('En el mapa no los ves hasta que atacan.') : hint('No tienen submarinos.')}`;
+}
+
+function land(b) {
+  const { war, side, mine, name } = b;
+  const { access, expeditionary } = war.sides[side].members[0];
+  const { supply } = war.sides[side];
+  const weeks = shellWeeks(war, side);
+  const ashore = war.sides.attacker.members.some((m) => m.ground.theater > 0);
+  const notes = [];
+  if (side === 'attacker') {
+    notes.push(expeditionary ? `Lejos de casa puedes enviar como mucho el ${pct(R.expeditionGround)} de tu ejército.`
+      : `Como atacante puedes mover como mucho el ${pct(R.attackCommit)} de tu ejército: el resto cuida tus fronteras.`);
+    if (!access.land && access.sea && !ashore) {
+      notes.push(`Para desembarcar conviene dominar antes el aire y el mar: el Estado Mayor espera a tener el ${pct(R.invasionControl)} de los dos.`);
+    }
+  } else if (!ashore) notes.push(`Todavía no hay tropas enemigas en ${name(war.defender)}.`);
+  if (supply < 0.995) notes.push(`Faltan obuses: tus tropas pelean al ${pct(supply)}.`);
+  return `<h3>Ejército</h3>
+    ${slider('land', 'Ejército en el frente', b)}
+    ${rows([['Soldados en el frente', num(mine.front)], ['En camino', num(mine.coming)], ['En casa y en reserva', num(mine.home)],
+    ['Tanques', num(mine.tanks)], ['Soldados perdidos', num(mine.lost.soldiers)],
+    ['Reserva de obuses', weeks === null ? 'sin dato' : `${decimal(weeks)} semanas`]])}
+    ${notes.map(hint).join('')}`;
+}
+
+function nuclear({ war, side, rival, byId, name, me, foe }) {
+  const { level, risk } = alert(war);
+  const heads = (s) => fighting(war.sides[s]).filter((m) => m.nukes > 0).map((m) => [name(m.id), num(m.nukes)]);
+  const hidden = (s) => submarines(war, s, byId).reduce((sum, c) => sum + c.ballistic, 0);
+  const own = heads(side);
+  const enemy = heads(rival);
+  const block = (title, arms, s) => `<h4>${title}</h4>${arms.length ? rows([...arms.map(([who, n]) => [`Ojivas de ${who}`, n]),
+    ['Submarinos con misiles nucleares', num(hidden(s))]]) : hint('Sin armas nucleares.')}`;
+  const why = level === 'off' ? 'En esta guerra las armas nucleares están desactivadas. Puedes permitirlas en las opciones de la partida.'
+    : `En el modelo solo las usa uno de los dos países en guerra cuando está al borde: el defensor, con el ${pct(R.existentialControl)} de su territorio ocupado o la moral por debajo de ${
+      R.existentialMorale}; el atacante, con la moral por debajo de ${R.existentialMorale}. Si el otro bando también las tiene, ese riesgo baja al ${pct(R.deterrence)}.`;
+  return `<h3>Armas nucleares</h3>
+    ${level === 'off' ? '' : rows([[`Riesgo de que ${me} las use esta semana`, pct1(risk[side])], [`Riesgo de que ${foe} las use esta semana`, pct1(risk[rival])]])}
+    ${hint(why)}
+    ${block('Tu bando', own, side)}${block('El rival', enemy, rival)}
+    ${level === 'off' ? '' : hint('No hay una orden para usarlas: si alguien las usa, pierden todos.')}`;
+}
+
+function intel({ war, rival, theirs, foe, name }) {
+  const plan = aiOrders(war, rival);
+  const { troops, fleets } = arrivals(war, rival);
+  const weeks = shellWeeks(war, rival);
+  const when = (n) => (n === 1 ? 'en 1 semana' : `en ${n} semanas`);
+  const coming = [...troops.map((t) => [`${count(t.soldiers, ['soldado', 'soldados'])} de ${name(t.id)}`, when(t.weeks)]),
+    ...fleets.map((f) => [`La flota de ${name(f.id)}`, when(f.weeks)])];
+  return `<h3>Inteligencia sobre ${foe}</h3>
+    ${war.over ? '' : `<h4>Qué prepara para la semana que viene</h4>
+    ${rows([['Postura', plan.posture], ['Ejército en el frente', pct(plan.land)], ['Aviación en combate', pct(plan.air)], ['Flota en combate', pct(plan.sea)]])}`}
+    <h4>Qué tiene su bando</h4>
+    ${rows([['Moral', Math.round(war.sides[rival].morale)], ['Soldados en el frente', num(theirs.front)],
+    ['Soldados en casa y en reserva', num(theirs.home)], ['Tanques', num(theirs.tanks)],
+    ['Aviones en el teatro', some(theirs.aircraft, theirs.allAircraft)], ['Buques en el teatro', some(theirs.ships, theirs.allShips)],
+    ['Reserva de obuses', weeks === null ? 'sin dato' : `${decimal(weeks)} semanas`]])}
+    <h4>Refuerzos en camino</h4>
+    ${coming.length ? rows(coming.slice(0, MOST)) : hint('Ninguno.')}
+    ${coming.length > MOST ? hint(`Y ${count(coming.length - MOST, ['envío más', 'envíos más'])}.`) : ''}
+    ${hint('Tu inteligencia siempre acierta: es una regla del juego.')}`;
+}
+
+/** The stations in their order; the last one, diplomacy, has a panel of its own. */
+export const STATIONS = [
+  { id: 'general', name: 'General', icon: 'chief', branch: 'chief', show: general },
+  { id: 'air', name: 'Aire', icon: 'heavy', branch: 'air', show: air },
+  { id: 'sea', name: 'Mar', icon: 'destroyer', branch: 'sea', show: sea },
+  { id: 'subs', name: 'Submarinos', icon: 'sub', branch: 'sea', show: subs },
+  { id: 'land', name: 'Tierra', icon: 'tank', branch: 'land', show: land },
+  { id: 'nuclear', name: 'Nuclear', icon: 'nuclear', branch: 'chief', show: nuclear },
+  { id: 'intel', name: 'Inteligencia', icon: 'intel', branch: 'chief', show: intel },
+  { id: 'diplomacy', name: 'Diplomacia', icon: 'diplomacy', branch: 'chief', show: null },
+];
+
+/**
+ * What a station needs to know of a game { war, orders, side, kept (whether it
+ * can be saved) }; icon(shape, side) gives the address of a picture.
+ */
+export function survey({ war, orders, side, kept }, { byId, data, icon }) {
+  const rival = other(side);
+  const name = (id) => escapeHtml(byId[id].name);
+  return { war, orders, side, rival, kept, byId, data, icon, name, me: name(war[side]), foe: name(war[rival]),
+    flag: (id) => `<b><span aria-hidden="true">${byId[id].flag}</span> ${name(id)}</b>`,
+    mine: deployed(war, side), theirs: deployed(war, rival) };
+}

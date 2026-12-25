@@ -1,51 +1,60 @@
-// Loads the data, keeps the setup and draws the screen.
-import { createWar, playWeek, STATE_VERSION } from './engine/campaign.js';
+// Loads the data, keeps the game and draws the screen.
+import { createWar, playWeek } from './engine/campaign.js';
+import { aiOrders } from './engine/ai.js';
+import { play } from './engine/replay.js';
 import { createLand } from './anim/land.js';
 import { buildScene } from './anim/scene.js';
 import { createGlobe } from './ui/globe.js';
 import { createPlayer } from './ui/player.js';
+import { createSound } from './ui/sound.js';
 import { iconUrl } from './ui/sprites.js';
 import { renderSide, renderCompare, renderDiplomacy, renderWarnings } from './ui/cards.js';
-import { createCommand, startingOrders } from './ui/command.js';
-import { createAuto } from './ui/auto.js';
-import { createTabs } from './ui/tabs.js';
-import { createReport } from './ui/report.js';
+import { renderState, renderNews, renderPresent, renderLegend, renderEnding } from './ui/dashboard.js';
+import { createPost } from './ui/post.js';
 import { createStatecraft } from './ui/statecraft.js';
+import { createAuto } from './ui/auto.js';
+import { createReport } from './ui/report.js';
+import { createEvolution } from './ui/evolution.js';
 import { renderAbout } from './ui/about.js';
-import { RESULT_NAMES, escapeHtml, num, withIndustry, withNames } from './ui/format.js';
+import { checkedSetup, configOf, freshChoices, newSetup, sideOf } from './ui/setup.js';
+import { createStore, pack, unpack } from './ui/store.js';
+import { escapeHtml, withIndustry, withNames } from './ui/format.js';
 
 const FILES = ['countries', 'bases', 'points', 'treaties', 'context', 'sources', 'world',
   'industry', 'sea', 'airbases', 'air', 'posts'];
-// What the icons of the map stand for: silhouette, unit of the scene, one, many.
-const ICONS = [['light', 'aircraft', 'avión', 'aviones'], ['destroyer', 'ships', 'buque', 'buques'],
-  ['tank', 'soldiers', 'soldado en el frente', 'soldados en el frente'],
-  ['cargo', 'soldiers', 'soldado en camino por mar', 'soldados en camino por mar'],
-  ['truck', 'soldiers', 'soldado en camino por tierra', 'soldados en camino por tierra']];
+const BYTES = 1_700_000; // of all of them, more or less: to show how much has arrived
+const PHONE = 700; // px of a map that takes fewer icons
 const $ = (selector) => document.querySelector(selector);
 
 async function load() {
-  const files = [...FILES.map((name) => [name, `data/${name}.json`]), ['ground', 'ground/index.json']];
-  const entries = await Promise.all(files.map(async ([name, path]) => {
+  let received = 0;
+  const read = async ([name, path]) => {
     const response = await fetch(path);
     if (!response.ok) throw new Error(`No se pudo leer ${path}`);
-    return [name, await response.json()];
-  }));
-  return Object.fromEntries(entries);
+    if (!response.body) return [name, await response.json()];
+    const [reader, decoder] = [response.body.getReader(), new TextDecoder()];
+    let text = '';
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      text += decoder.decode(value, { stream: true });
+      received += value.length;
+      $('#loaded').value = Math.min(1, received / BYTES);
+    }
+    return [name, JSON.parse(text + decoder.decode())];
+  };
+  return Object.fromEntries(await Promise.all(
+    [...FILES.map((name) => [name, `data/${name}.json`]), ['ground', 'ground/index.json']].map(read)));
 }
 
-const freshChoices = () => ({ ambiguous: {}, excluded: [] });
-const setup = { me: 'JPN', rival: 'CHN', who: 'rival', mode: 'command', nuclear: true, seed: 1,
-  choices: freshChoices(), scope: 'principal' };
-let war = null;
-let orders = null;
-let replay = null; // automatic mode plays its own war, the computer on both sides
-let replays = 0;
-
-function config() {
-  const [attacker, defender] = setup.who === 'me' ? [setup.me, setup.rival] : [setup.rival, setup.me];
-  return { attacker, defender, seed: setup.seed, choices: { ...setup.choices, nuclear: setup.nuclear } };
+// Some browsers refuse even to be asked for their storage.
+function storage() {
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
 }
-const mySide = () => (setup.who === 'me' ? 'attacker' : 'defender');
 
 async function main() {
   const data = await load();
@@ -56,97 +65,196 @@ async function main() {
     select.append(...sorted.map((c) => new Option(`${c.flag} ${c.name}`, c.id)));
   }
 
+  let setup = newSetup();
+  let war = null; // the one you command
+  let moves = []; // what you have decided in it
+  let orders = null; // yours for the coming week
+  let other = null; // automatic mode plays a war of its own, the computer on both sides
+  let others = 0;
+  let kept = true; // whether the browser lets the game be saved
+  let scene = null;
+  let heard = 1; // moment of the week up to which its hits have sounded
+  let closed = false; // the player put away the card of the ending
+  let told = null; // the war that card is about
+  let lineup = ''; // who is on each side in the cards on the screen
+  const store = createStore(storage());
+
+  const mySide = () => sideOf(setup);
+  const oneCountry = () => setup.me === setup.rival;
+  const commanding = () => setup.mode === 'command';
+  // The war on the map: yours, or the one automatic mode plays.
+  function shown() {
+    if (commanding()) return war;
+    other ??= createWar({ ...configOf(setup), seed: setup.seed + others }, data);
+    return other;
+  }
+  const game = () => pack({ setup, moves, orders, war });
+  const save = () => { kept = store.save(game()); };
+  // Every decision goes through here, so that the war can be played again from them.
+  function decide(move) {
+    war = play(war, mySide(), move, data).state;
+    moves = [...moves, move];
+    save();
+  }
+  const week = () => decide({ do: 'week', orders: { ...orders } });
+
   const globe = createGlobe({ ground: $('#ground'), still: $('#still'), icons: $('#globe'), tip: $('#map-tip') }, data);
+  const sound = createSound($('#sound'));
   const player = createPlayer($('#play'), {
     week() {
-      if (setup.mode === 'command') {
-        war = playWeek(war, { [mySide()]: orders });
-      } else if (replay.over) {
-        replays += 1;
-        replay = createWar({ ...config(), seed: setup.seed + replays }, data);
+      heard = 0;
+      if (commanding()) {
+        week();
+      } else if (other.over) {
+        others += 1;
+        other = null;
       } else {
-        replay = playWeek(replay);
+        other = playWeek(other);
       }
+      closed = false;
+      $('#notice').hidden = true;
       render();
       return !shown().over;
     },
-    frame: (t) => globe.frame(t),
+    frame(t) {
+      globe.frame(t);
+      hear(t);
+    },
+    rest() {
+      globe.rest();
+      hear(1);
+      renderEnd();
+    },
   });
-  // Something you did in the war, on any of the tabs.
-  const apply = (changes) => {
-    player.stop();
-    war = changes.war;
-    render();
-  };
-  const command = createCommand($('#command'), {
+  // The hits of the week up to its moment t; those of a kind that come together sound as one.
+  function hear(t) {
+    if (t < heard) heard = 0; // the week starts again
+    const now = scene.hits.filter(({ start }) => start > heard && start <= t);
+    for (const kind of new Set(now.map((hit) => hit.kind))) sound.hit(kind);
+    heard = t;
+  }
+
+  const post = createPost($('#post'), {
     byId,
-    apply,
-    restart() {
-      setup.seed += 1;
-      if (newWar()) render();
+    data,
+    restart,
+    ordered: save,
+    advance(weeks) {
+      reveal();
+      if (weeks === 1) {
+        player.once();
+        return;
+      }
+      player.stop();
+      for (let i = 0; i < weeks && !war.over; i++) week();
+      closed = false;
+      $('#notice').hidden = true;
+      player.show(render); // the last of those weeks
+    },
+    diplomacy({ statecraft: talking }) {
+      if (talking) statecraft.render({ war, side: mySide(), orders });
+      renderDiplomacy($('#allies'), configOf(setup), shown(), { byId, treaties: data.treaties });
+    },
+  });
+  const statecraft = createStatecraft($('#statecraft'), {
+    byId,
+    data,
+    ordered: save,
+    act(move) {
+      player.stop();
+      decide(move);
+      render();
+      return war;
     },
   });
   const auto = createAuto($('#auto'), { byId, data });
-  const report = createReport($('#panel-report'), { byId, data });
-  const statecraft = createStatecraft($('#statecraft'), { byId, data, apply });
-  createTabs($('#tabs'), renderTab);
+  const report = createReport($('#toll'), $('#factories'), { byId, data });
+  const evolution = createEvolution($('#weeks'));
   renderAbout($('#about'), data);
 
-  const oneCountry = () => setup.me === setup.rival;
-  // The war on the map: yours, or the one automatic mode plays.
-  const shown = () => {
-    if (setup.mode === 'command') return war;
-    replay ??= createWar({ ...config(), seed: setup.seed + replays }, data);
-    return replay;
-  };
+  // Below the panels, the page goes back up to the map to see the week.
+  function reveal() {
+    const box = $('.map').getBoundingClientRect();
+    const seen = Math.min(box.bottom, window.innerHeight) - Math.max(box.top, 0);
+    if (seen > 0.6 * box.height) return;
+    const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    $('.map').scrollIntoView({ block: 'start', behavior: calm ? 'auto' : 'smooth' });
+  }
+
+  function restart() {
+    if (!commanding()) {
+      player.once();
+      return;
+    }
+    setup.seed += 1;
+    newWar();
+  }
 
   // With the same country on both sides there is no war: the game is put away.
   function newWar() {
     player.stop();
-    replay = null;
-    const error = $('#setup-error');
-    error.textContent = 'Elige dos países distintos para que haya guerra.';
-    error.hidden = !oneCountry();
-    $('#board').hidden = oneCountry();
-    $('#warnings').hidden = oneCountry();
-    if (oneCountry()) return false;
-    war = createWar(config(), data);
-    orders = startingOrders(war, mySide());
-    return true;
+    other = null;
+    closed = false;
+    $('#notice').hidden = true;
+    $('#setup-error').hidden = !oneCountry();
+    for (const id of ['#board', '#warnings']) $(id).hidden = oneCountry();
+    if (oneCountry()) return;
+    war = createWar(configOf(setup), data);
+    moves = [];
+    orders = aiOrders(war, mySide());
+    save();
+    measure();
+    const draw = () => render({ recentre: true });
+    if (war.over) draw(); // it cannot even start
+    else player.show(draw);
+  }
+
+  // The part of the map that the panels leave free.
+  function measure() {
+    const map = $('.map').getBoundingClientRect();
+    if (!map.width) return false;
+    const [state, bar, news, panel, zoom] = ['#state', '#bar', '#news', '#post', '.zoom'].map((id) => $(id).getBoundingClientRect());
+    const over = (box) => box.width > 0 && box.top < map.bottom - 1 && box.bottom > map.top + 1;
+    const before = JSON.stringify(globe.free());
+    globe.inset({ top: state.bottom - map.top, bottom: map.bottom - bar.top,
+      left: over(news) ? news.right - map.left : 0, right: over(panel) ? map.right - panel.left : 0 },
+    [{ x0: zoom.left - map.left, y0: zoom.top - map.top, x1: zoom.right - map.left, y1: zoom.bottom - map.top }]);
+    return JSON.stringify(globe.free()) !== before;
   }
 
   function render({ recentre = false } = {}) {
     if (oneCountry()) return;
-    $('#command').hidden = setup.mode !== 'command';
-    $('#auto').hidden = setup.mode !== 'auto';
-    renderWarnings($('#warnings'), war, { byId, countries: data.countries, context: data.context });
-    for (const side of ['attacker', 'defender']) {
-      renderSide($(`#side-${side}`), war, side, { byId, you: side === mySide() });
-    }
-    renderCompare($('#compare'), war, { byId, sources: data.sources, scope: setup.scope });
-    auto.reset(config(), war);
-    renderTab();
+    const seen = shown();
+    renderLineup(seen);
+    renderState($('#state'), seen, mySide());
+    renderNews($('#news'), seen, byId);
+    post.render({ war, orders, side: mySide(), mode: setup.mode, kept });
+    auto.reset(configOf(setup), war);
+    report.render(seen);
+    evolution.render(seen);
     renderMap({ recentre });
-    $('#log').innerHTML = [...shown().log].reverse().map((event) => `<li><span class="when">Semana ${
+    $('#log').innerHTML = [...seen.log].reverse().map((event) => `<li><span class="when">Semana ${
       event.week}</span> ${escapeHtml(withNames(event.text, byId))}</li>`).join('');
   }
 
-  // Only the tab on the screen; the others are drawn when they are opened.
-  function renderTab() {
-    if (oneCountry()) return;
-    if (!$('#panel-war').hidden) command.render({ war, orders, side: mySide() });
-    if (!$('#panel-report').hidden) report.render(shown());
-    if (!$('#panel-diplomacy').hidden) {
-      statecraft.render({ war, side: mySide(), orders, mode: setup.mode });
-      renderDiplomacy($('#allies'), config(), shown(), { byId, treaties: data.treaties });
+  // Who fights and with what: it only changes when somebody joins.
+  function renderLineup(seen) {
+    const members = ['attacker', 'defender'].flatMap((side) => seen.sides[side].members.map((m) => [m.id, m.role]));
+    const now = JSON.stringify([members, mySide(), setup.scope]);
+    if (now === lineup) return;
+    lineup = now;
+    renderWarnings($('#warnings'), seen, { byId, countries: data.countries, context: data.context });
+    for (const side of ['attacker', 'defender']) {
+      renderSide($(`#side-${side}`), seen, side, { byId, you: side === mySide() });
     }
+    renderCompare($('#compare'), seen, { byId, sources: data.sources, scope: setup.scope });
   }
 
-  function renderMap({ recentre }) {
+  function renderMap({ recentre = false } = {}) {
     const seen = shown();
-    const mine = setup.mode === 'command';
-    const scene = buildScene(seen, data, mine ? { [mySide()]: orders } : {},
-      { viewer: mine ? mySide() : null, small: $('#globe').clientWidth < 700 });
+    const mine = commanding();
+    scene = buildScene(seen, data, mine ? { [mySide()]: orders } : {},
+      { viewer: mine ? mySide() : null, small: $('.map').clientWidth < PHONE, free: globe.free() });
     globe.show({
       attackerId: seen.attacker,
       defenderId: seen.defender,
@@ -155,24 +263,27 @@ async function main() {
       defenders: seen.sides.defender.members.map(({ id, role }) => ({ id, role })),
       scene,
     }, { recentre });
-
-    $('#legend-usa').hidden = !Object.values(seen.sides)
-      .some((side) => side.members.some((m) => m.id === 'USA' && m.role !== 'socio'));
-
-    const { over } = seen;
-    const auto = setup.mode === 'auto';
-    $('#play-week').textContent = `Semana ${seen.week}${over ? ` · ${RESULT_NAMES[over.result]}` : ''}`;
+    renderPresent($('#present'), scene, iconUrl);
+    renderLegend($('#legend'), scene, { icon: iconUrl, usa: Object.values(seen.sides)
+      .some((side) => side.members.some((m) => m.id === 'USA' && m.role !== 'socio')) });
     player.offer({
       // A war nobody can reach ends before it starts: there is nothing to play.
-      playable: !over || (auto && seen.week > 0),
-      label: over && auto ? 'Ver otra guerra' : 'Reproducir',
+      playable: !seen.over || (!mine && seen.week > 0),
+      label: seen.over && !mine ? 'Ver otra guerra' : 'Reproducir',
     });
-    const present = { light: scene.air, destroyer: scene.fleets, tank: scene.troops,
-      cargo: scene.convoys.filter((c) => !c.land), truck: scene.convoys.filter((c) => c.land) };
-    $('#map-units').innerHTML = ICONS.filter(([kind]) => present[kind].length).map(([kind, unit, one, many]) => {
-      const n = scene.unit[unit];
-      return `<li><img src="${iconUrl(kind)}" width="30" height="24" alt="">= ${num(n)} ${n === 1 ? one : many}</li>`;
-    }).join('');
+    renderEnd();
+  }
+
+  // The card of the ending waits until the map is at rest.
+  function renderEnd() {
+    const seen = shown();
+    const card = $('#ending');
+    const visible = Boolean(seen.over) && !closed && !player.busy();
+    if (visible && told !== seen) {
+      told = seen;
+      renderEnding(card, seen, byId, { again: commanding() ? 'Otra partida' : 'Ver otra guerra' });
+    }
+    card.hidden = !visible;
   }
 
   function syncForm() {
@@ -184,8 +295,7 @@ async function main() {
   }
 
   $('#setup').addEventListener('submit', (event) => event.preventDefault());
-  $('#setup').addEventListener('change', (event) => {
-    const { target } = event;
+  $('#setup').addEventListener('change', ({ target }) => {
     if (target.id === 'me' || target.id === 'rival') {
       setup[target.id] = target.value;
       setup.choices = freshChoices();
@@ -197,14 +307,21 @@ async function main() {
       setup.nuclear = target.checked;
     } else if (target.name === 'mode') {
       setup.mode = target.value;
+      if (oneCountry()) return;
       player.stop();
-      render();
+      closed = false;
+      save();
+      render({ recentre: true });
       return;
     }
-    if (newWar()) render({ recentre: true });
+    newWar();
   });
-  $('#allies').addEventListener('change', (event) => {
-    const { target } = event;
+  $('#options').addEventListener('click', () => {
+    const open = $('#options').getAttribute('aria-expanded') !== 'true';
+    $('#options').setAttribute('aria-expanded', open);
+    $('#more').classList.toggle('open', open);
+  });
+  $('#allies').addEventListener('change', ({ target }) => {
     if (target.dataset.ally) {
       const out = new Set(setup.choices.excluded);
       if (target.checked) out.delete(target.dataset.ally);
@@ -213,42 +330,75 @@ async function main() {
     } else if (target.dataset.ambiguous) {
       setup.choices.ambiguous[target.dataset.ambiguous] = target.value;
     }
-    if (newWar()) render();
+    newWar();
+    document.getElementById(target.id)?.focus({ preventScroll: true });
   });
   $('#compare').addEventListener('click', (event) => {
     const scope = event.target.closest('[data-scope]')?.dataset.scope;
     if (!scope) return;
     setup.scope = scope;
-    renderCompare($('#compare'), war, { byId, sources: data.sources, scope });
+    save();
+    renderLineup(shown());
+  });
+  $('#ending').addEventListener('click', ({ target }) => {
+    const chosen = target.dataset.end;
+    if (!chosen) return;
+    if (chosen === 'again') restart();
+    if (chosen === 'losses') $('#toll').scrollIntoView();
+    if (chosen === 'map') {
+      closed = true;
+      renderEnd();
+    }
+    if (chosen !== 'losses' && commanding()) $('#advance').focus({ preventScroll: true });
+  });
+  function legend(open) {
+    $('#legend').hidden = !open;
+    $('#legend-toggle').setAttribute('aria-expanded', open);
+  }
+  $('#legend-toggle').addEventListener('click', () => legend($('#legend').hidden));
+  $('.map').addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape' || $('#legend').hidden) return;
+    legend(false);
+    $('#legend-toggle').focus();
   });
   $('#zoom-in').addEventListener('click', () => globe.zoomBy(1.4));
   $('#zoom-out').addEventListener('click', () => globe.zoomBy(1 / 1.4));
   $('#view-front').addEventListener('click', () => globe.look('front'));
   $('#view-all').addEventListener('click', () => globe.look('all'));
-  const scheme = matchMedia('(prefers-color-scheme: dark)');
-  scheme.addEventListener('change', () => globe.redraw());
-  new MutationObserver(() => globe.redraw())
-    .observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+  new ResizeObserver(() => {
+    if (war && !oneCountry() && measure()) renderMap();
+  }).observe($('.theater'));
 
-  // A new version of the page keeps the game being played.
-  const start = (saved) => {
-    if (saved?.war?.version === STATE_VERSION) {
-      Object.assign(setup, saved.setup);
-      ({ war, orders } = saved);
-      replay = saved.replay ?? null;
+  // The game goes on where it was: what the page held when it was updated or,
+  // if not, what this browser saved.
+  function begin(held) {
+    const saved = held?.setup ? held : store.load();
+    const found = saved && unpack(saved, data);
+    if (found) {
+      ({ setup, war, moves, orders } = found);
+    } else {
+      setup = (saved && checkedSetup(saved.setup, data.countries)) ?? newSetup();
+    }
+    $('#loading').hidden = true;
+    syncForm();
+    if (found) {
+      $('#board').hidden = false;
+      kept = store.save(game());
+      measure();
+      render({ recentre: true });
     } else {
       newWar();
     }
-    syncForm();
-    $('#loading').hidden = true;
-    $('#board').hidden = oneCountry();
-    render({ recentre: true });
+    if (saved && !found) {
+      $('#notice').textContent = 'Tu partida guardada era de otra versión del juego. Empieza una guerra nueva con los mismos países.';
+      $('#notice').hidden = false;
+    }
     document.documentElement.dataset.ready = '1';
-  };
+  }
   const hot = window.claude?.hot;
-  hot?.snapshot?.(() => ({ setup, war, orders, replay }));
-  if (hot?.ready) hot.ready(start);
-  else start(hot?.data ?? {});
+  hot?.snapshot?.(() => (war ? game() : {}));
+  if (hot?.ready) hot.ready(begin);
+  else begin(hot?.data);
 }
 
 main().catch((error) => {

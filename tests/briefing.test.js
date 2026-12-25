@@ -63,6 +63,25 @@ test('the report says who gains ground and why', () => {
   assert.ok(Math.abs(written(ratio) - (1 + now.edge) / (1 - now.edge)) < 0.06);
 });
 
+test('before the first week the report says who attacks, who joins and who helps', () => {
+  const start = (a, d) => briefing(createWar({ attacker: a, defender: d, seed: 1 }, data));
+  const japan = start('CHN', 'JPN');
+  assert.deepEqual(japan[0], { branch: 'start', text: '{CHN} ataca a {JPN} por mar y aire.' });
+  assert.equal(start('ARG', 'GBR')[0].text, '{ARG} ataca a {GBR} por mar.'); // out of reach of its aircraft
+  assert.equal(start('SWZ', 'LSO')[0].text, '{SWZ} ataca a {LSO}, pero no tiene aviones ni paso por tierra o por mar.');
+  assert.ok(japan.some((l) => l.branch === 'allies' && /^\{USA\} entra en la guerra por «.+»\.$/.test(l.text)), JSON.stringify(japan));
+  const ukraine = start('RUS', 'UKR');
+  assert.equal(ukraine[0].text, '{RUS} ataca a {UKR} por tierra.');
+  assert.ok(ukraine.some((l) => l.branch === 'support' && /^Envían material a \{UKR\}: \{USA\}, \{\w+\} y \d+ países más\.$/.test(l.text)), JSON.stringify(ukraine));
+  const poland = start('RUS', 'POL');
+  assert.ok(poland.length <= 5 && poland.some((l) => /^Entran en la guerra \{USA\}, .* países más por «/.test(l.text)), JSON.stringify(poland));
+  assert.deepEqual(start('BOL', 'JPN'), [{ branch: 'start', text: '{BOL} no puede llegar a {JPN}: no hay guerra.' }]);
+  // What is negotiated before the first week is told too.
+  let state = createWar({ attacker: 'RUS', defender: 'UKR', seed: 1 }, data);
+  state = act(state, 'defender', { kind: 'asamblea', target: 'RUS' }, data).state;
+  assert.ok(briefing(state).some((l) => l.branch === 'diplomacy' && /Asamblea General/.test(l.text)), JSON.stringify(briefing(state)));
+});
+
 test('a front that does not move says that the forces are even', () => {
   const war = states('RUS', 'UKR', 3).at(-1);
   const { control } = war.history.at(-2);
@@ -174,8 +193,8 @@ test('a war without invasion says who had the air and the sea when it stopped', 
   const war = states('CHN', 'JPN').at(-1);
   assert.equal(war.over.cause, 'sin_invasion');
   const { airShare, seaShare } = war.history.at(-1);
-  assert.match(epilogue(war).why, new RegExp(`el bando de \\{JPN\\} dominaba el ${Math.round(100 * (1 - seaShare))} % del mar`));
-  assert.ok(epilogue(war).why.includes(`${Math.round(100 * Math.max(airShare, 1 - airShare))} % del aire`), epilogue(war).why);
+  assert.match(epilogue(war).why, new RegExp(`el bando de \\{JPN\\} dominaba el ${Math.round(100 * (1 - seaShare))}\\s% del mar`));
+  assert.match(epilogue(war).why, new RegExp(`${Math.round(100 * Math.max(airShare, 1 - airShare))}\\s% del aire`));
   assert.ok(epilogue(war).turning.some(({ text }) => /La semana más dura: [\d.]+ aviones perdidos/.test(text)), JSON.stringify(epilogue(war).turning));
 });
 

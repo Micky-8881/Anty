@@ -18,19 +18,28 @@ const SCREENS = {
   large: { width: 816, height: 580, room: 28, most: { aircraft: 16, ships: 14, soldiers: 16 }, extra: { aircraft: 8, ships: 5 } },
   small: { width: 330, height: 290, room: 21, most: { aircraft: 10, ships: 8, soldiers: 10 }, extra: { aircraft: 6, ships: 4 } },
 };
+const CROWD = [0.7, 1.3]; // how much fewer or more icons a map of another size takes
 const MOST_HELICOPTERS = 3; // icons per country
 const SIDES = ['attacker', 'defender'];
 const GOLDEN = 0.618034;
 const OFFSHORE = { attacker: 4, defender: 1.5 }; // from the port to the station, in gaps between ships
 const LANES = { warships: 3, transports: 4 }; // columns of a fleet under way
 const ROW = 1.3; // from one ship to the next of its column, in gaps
-const CONTACT = 0.45; // part of the week that a submarine of the enemy stays in sight after it attacks
+const CONTACT = 0.1; // part of the week before it attacks when a submarine of the enemy comes in sight
 
 // Kilometres between ships so that they do not cover each other on a map that
 // shows these places. In steps of 8 %, so that it does not change every week.
 function spacing(places, { width, height, room }) {
   const { wide, tall } = extent(places);
   return clamp(1.08 ** Math.ceil(Math.log(room * Math.max(wide / width, tall / height)) / Math.log(1.08)), 6, 200);
+}
+
+// The same screen with another room: fewer icons where they would not fit.
+function fitted(screen, free) {
+  if (!free) return screen;
+  const crowd = clamp(Math.sqrt((free.width * free.height) / (screen.width * screen.height)), ...CROWD);
+  const scaled = (kinds) => Object.fromEntries(Object.entries(kinds).map(([kind, n]) => [kind, Math.round(crowd * n)]));
+  return { ...free, room: screen.room, most: scaled(screen.most), extra: scaled(screen.extra) };
 }
 
 /** The smallest of 1, 2, 5 × a power of ten that is at least x. */
@@ -99,11 +108,11 @@ function patrol(member, side, state, geo, gap, data) {
 /**
  * Everything the map draws for this week of the war. `orders` are the ones the
  * player has set for the coming week, if any. `viewer` is the player's side,
- * who only sees a submarine of the other one while it attacks. A `small` map
- * takes fewer icons, further apart.
+ * who only sees a submarine of the other one once it attacks. A `small` map
+ * takes fewer icons, further apart; `free` is the room there is, { width, height }.
  */
-export function buildScene(state, data, orders = {}, { viewer = null, small = false } = {}) {
-  const screen = SCREENS[small ? 'small' : 'large'];
+export function buildScene(state, data, orders = {}, { viewer = null, small = false, free = null } = {}) {
+  const screen = fitted(SCREENS[small ? 'small' : 'large'], free);
   const byId = new Map(data.countries.map((c) => [c.id, c]));
   const geo = theatre(state, data);
   const groups = { aircraft: {}, ships: {}, soldiers: {} };
@@ -355,7 +364,7 @@ function sail(ship, t) {
 /**
  * Where every icon is at moment `t`: 0 to 1 covers the week (ships and convoys
  * advance), and aircraft keep flying their sorties, one per unit of t. On a map
- * that stands still (`resting`) a submarine that attacked shows all the time.
+ * that stands still (`resting`) a submarine that attacked shows as well.
  */
 export function place(scene, t = 0, resting = false) {
   const week = clamp(t);
@@ -394,8 +403,8 @@ export function place(scene, t = 0, resting = false) {
     out.push(sprite('ship', ship, at, next, { sailing: ship.sailing }));
   }
   for (const sub of scene.subs) {
-    // One of the enemy is only seen around the moment it attacks.
-    if (sub.contact !== undefined && !resting && fract(t - sub.contact + 0.1) > CONTACT) continue;
+    // One of the enemy is only seen once it attacks.
+    if (sub.contact !== undefined && !resting && t < sub.contact - CONTACT) continue;
     const { at, next } = sail(sub, t);
     out.push(sprite('sub', sub, at, next, { contact: sub.contact !== undefined }));
   }

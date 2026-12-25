@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { big, exact } from '../app/js/ui/format.js';
+import { big, exact, pct, pct1, withNames } from '../app/js/ui/format.js';
 
 test('the model constants are written exactly, not rounded to one decimal', () => {
   assert.equal(exact(0.06), '0,06');
@@ -9,6 +9,13 @@ test('the model constants are written exactly, not rounded to one decimal', () =
   assert.equal(exact(1.8), '1,8');
   assert.equal(exact(20000), '20.000');
   assert.equal(exact(104), '104');
+});
+
+test('a percentage never breaks before its sign', () => {
+  assert.equal(pct(0.5), '50\u00a0%');
+  assert.equal(pct1(0.0412), '4,1\u00a0%');
+  assert.equal(withNames('{JPN} ocupa el 25 % del territorio.', { JPN: { name: 'Japón' } }), 'Japón ocupa el 25\u00a0% del territorio.');
+  assert.equal(withNames('Tratado de Seguridad EE. UU.–Japón (art. 5)', {}), 'Tratado de Seguridad EE.\u00a0UU.–Japón (art.\u00a05)');
 });
 
 test('large figures are written in words, without decimals when they have five digits before them', () => {

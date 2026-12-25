@@ -134,7 +134,8 @@ export function createStill({ byId, land, outlines, bases }) {
   // `busy` places as it can.
   function countryNames(c, camera, view, free, busy, shields) {
     const names = [];
-    const inside = ({ x0, x1, y0, y1 }) => x0 >= free.x0 && x1 <= free.x1 && y0 >= free.y0 && y1 <= free.y1;
+    const inside = (box) => box.x0 >= free.x0 && box.x1 <= free.x1 && box.y0 >= free.y0 && box.y1 <= free.y1
+      && !free.boxes.some((covered) => over(box, covered));
     const members = [...view.attackers.map((m) => ({ ...m, side: 'attacker' })), ...view.defenders.map((m) => ({ ...m, side: 'defender' }))]
       .filter((m) => m.role !== 'socio').sort((a, b) => (b.role === 'principal') - (a.role === 'principal')).slice(0, NAMES);
     for (const { id, role, side } of members) {
@@ -164,8 +165,9 @@ export function createStill({ byId, land, outlines, bases }) {
   return {
     /**
      * Draws it all and returns what can be pointed at and the names of the
-     * countries, which go over the icons: { spots, names }. `plain` leaves out
-     * the details while the globe is moving.
+     * countries, which go over the icons: { spots, names }. `free` is the part
+     * without panels, less the `boxes` of the ones inside it; `plain` leaves
+     * out the details while the globe is moving.
      */
     paint(c, camera, view, { free, plain = false, small = false }) {
       const { scene } = view;
@@ -227,12 +229,12 @@ export function createStill({ byId, land, outlines, bases }) {
       const spots = [...strips.map((s) => ({ x: s.x, y: s.y, icon: { ...s, kind: 'base' } })),
         ...posts.map((p) => ({ x: p.px, y: p.py, icon: { ...p, kind: 'post' } }))];
       const shields = posts.map((p) => around(p.px, p.py, r));
-      const icons = place(scene, 0, true).map(at).filter(Boolean).map(({ x, y }) => around(x, y, 10));
+      const icons = place(scene, 1, true).map(at).filter(Boolean).map(({ x, y }) => around(x, y, 10));
       const names = countryNames(c, camera, view, free, [...strips.map((s) => around(s.x, s.y, 6)), ...icons], shields);
       if (plain) return { spots, names };
 
       // The names of the headquarters and, where there is room left, of the bases.
-      const taken = [...names.map((n) => n.box), ...shields, ...strips.map((s) => around(s.x, s.y, 5))];
+      const taken = [...free.boxes, ...names.map((n) => n.box), ...shields, ...strips.map((s) => around(s.x, s.y, 5))];
       const [bold, thin] = [`600 15px ${DISPLAY}`, `500 12px ${BODY}`];
       const measured = (text, font) => {
         c.font = font;

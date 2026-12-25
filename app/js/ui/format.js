@@ -10,8 +10,9 @@ export const num = (x) => (x === null || x === undefined ? NO_DATA : whole.forma
 export const decimal = (x) => oneDecimal.format(x);
 /** A constant of the model, with every decimal it has. */
 export const exact = (x) => precise.format(x);
-export const pct = (x) => `${whole.format(Math.round(100 * x))} %`;
-export const pct1 = (x) => `${oneDecimal.format(100 * x)} %`;
+// A figure and its sign stay on the same line: the space between them does not break.
+export const pct = (x) => `${whole.format(Math.round(100 * x))}\u00a0%`;
+export const pct1 = (x) => `${oneDecimal.format(100 * x)}\u00a0%`;
 
 /** Large figures in words: 1,4 millones, 788.452 millones, 4,4 billones (10¹²). */
 export function big(x) {
@@ -28,8 +29,15 @@ export function big(x) {
 export const escapeHtml = (text) => String(text).replace(/[&<>"']/g,
   (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
-/** Replace {ISO3} with the country's name. */
-export const withNames = (text, byId) => text.replace(/\{([A-Z]{3})\}/g, (_, id) => byId[id]?.name ?? id);
+/**
+ * A text of the engine as it is written on the screen: with the name of the
+ * country in place of {ISO3}, and without breaking «25 %», «EE. UU.» or «art. 5».
+ */
+export const withNames = (text, byId) => text.replace(/\{([A-Z]{3})\}/g, (_, id) => byId[id]?.name ?? id)
+  .replace(/\d (?=%)|EE\. (?=UU)|art\. (?=\d)/g, (part) => `${part.slice(0, -1)}\u00a0`);
+
+/** «Rusia, China y Japón». */
+export const list = (words) => (words.length > 1 ? `${words.slice(0, -1).join(', ')} y ${words.at(-1)}` : words[0]);
 
 export const RESULT_NAMES = {
   agresor: 'Gana el atacante',
@@ -55,6 +63,7 @@ export const METRICS = [
   { key: 'cruisers', label: 'Cruceros' },
   { key: 'amphib', label: 'Buques de desembarco' },
   { key: 'subsNuclear', label: 'Submarinos nucleares' },
+  { key: 'subsBallistic', label: 'De ellos, con misiles nucleares' },
   { key: 'subsConv', label: 'Submarinos convencionales' },
   { key: 'nukes', label: 'Ojivas nucleares' },
   { key: 'pop', label: 'Población' },
