@@ -80,9 +80,10 @@ export function access(country, theater, data) {
 
   const bases = (data.bases ?? []).filter((base) => base.owner === country.id);
   const within = (base, km) => gapKm(base.host, theater.id, data, base) <= km;
-  const basedTroops = bases.filter((base) => within(base, v('theaterKm')))
-    .reduce((sum, base) => sum + base.troops, 0);
-  const airNear = gapKm(country.id, theater.id, data) <= v('airRangeKm')
-    || bases.some((base) => base.air > 0 && within(base, v('airRangeKm')));
-  return { land, sea, weeks, basedTroops, airNear };
+  const inTheater = bases.filter((base) => within(base, v('theaterKm')));
+  const basedTroops = inTheater.reduce((sum, base) => sum + base.troops, 0);
+  const basedGround = inTheater.reduce((sum, base) => sum + base.army + base.marines, 0);
+  const airHome = gapKm(country.id, theater.id, data) <= v('airRangeKm');
+  const airNear = airHome || bases.some((base) => base.air > 0 && within(base, v('airRangeKm')));
+  return { land, sea, weeks, basedTroops, basedGround, airHome, airNear };
 }

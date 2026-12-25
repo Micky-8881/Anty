@@ -66,3 +66,11 @@ test('a landlocked country can be reached through the ports of a friendly neighb
   assert.equal(way.sea, true);
   assert.ok(way.weeks >= 3, `${way.weeks}`);
 });
+
+test('air range from home is told apart from range from bases abroad', () => {
+  const near = go('CHN', 'JPN');
+  const far = go('USA', 'JPN');
+  assert.equal(near.airHome, true);
+  assert.equal(far.airHome, false);
+  assert.equal(far.airNear, true);
+});
