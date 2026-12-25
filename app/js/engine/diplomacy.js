@@ -17,7 +17,8 @@ export const CALLED = 'coalición';
 
 /**
  * config = { attacker, defender, choices: { ambiguous: { ID: 'si' | 'no' },
- *   joined: { attacker, defender } } }, lists of alliances (blocs.js) and countries
+ *   joined and helping: { attacker, defender } } }, lists of alliances (blocs.js) and
+ *   countries that the player brings to fight and to send material alone
  * → { attackers, defenders: [{id, role, via}], ambiguous: [{id, via, note}], notes }
  * role: 'principal' | 'aliado' (sends forces) | 'socio' (material support)
  */
@@ -72,7 +73,7 @@ export function coalitions({ attacker, defender, choices = {} }, treaties) {
       notes.push(`{${id}} tiene acuerdos con los dos bandos y se mantiene al margen.`);
     }
   }
-  gather(choices.joined, { attacker: attackers, defender: defenders }, { ambiguous, notes }, treaties);
+  gather(choices, { attacker: attackers, defender: defenders }, { ambiguous, notes }, treaties);
 
   for (const [id, entry] of [...ambiguous]) {
     if (defenders.get(id)?.role === 'aliado' && defenders.get(id).via !== entry.via) ambiguous.delete(id);
@@ -86,34 +87,41 @@ export function coalitions({ attacker, defender, choices = {} }, treaties) {
   };
 }
 
-// Puts on each side the countries and the alliances that the player joined to it.
-function gather(joined, sides, { ambiguous, notes }, treaties) {
-  if (!joined) return;
-  const called = { attacker: joined.attacker.filter((id) => !blocOf(id)), defender: joined.defender.filter((id) => !blocOf(id)) };
+// Puts on each side the countries and the alliances that the player brought to it.
+function gather({ joined, helping }, sides, { ambiguous, notes }, treaties) {
+  const ways = [['aliado', joined], ['socio', helping]].filter(([, lists]) => lists);
+  if (!ways.length) return;
   const principals = [...sides.attacker.values(), ...sides.defender.values()].filter((e) => e.role === 'principal').map((e) => e.id);
-  const byName = new Set([...principals, ...called.attacker, ...called.defender]);
-  const enter = (side, id, via) => {
+  const byName = new Set(principals);
+  const enter = (side, id, role, via) => {
     sides[other(side)].delete(id);
     ambiguous.delete(id);
-    sides[side].set(id, { id, role: 'aliado', via });
+    sides[side].set(id, { id, role, via });
   };
   // By its name, a country leaves any other commitment.
-  for (const side of SIDES) {
-    for (const id of called[side]) if (!principals.includes(id)) enter(side, id, CALLED);
+  for (const [role, lists] of ways) {
+    for (const side of SIDES) {
+      for (const id of lists[side].filter((one) => !blocOf(one) && !byName.has(one))) {
+        byName.add(id);
+        enter(side, id, role, CALLED);
+      }
+    }
   }
-  const blocs = Object.fromEntries(SIDES.map((side) => [side, joined[side].filter(blocOf)]));
-  const coming = Object.fromEntries(SIDES.map((side) => [side, new Set(blocs[side].flatMap((id) => membersOf(id, treaties)))]));
+  const brought = (side) => ways.flatMap(([, lists]) => lists[side].filter(blocOf)).flatMap((id) => membersOf(id, treaties));
+  const coming = Object.fromEntries(SIDES.map((side) => [side, new Set(brought(side))]));
   const torn = [];
-  for (const side of SIDES) {
-    for (const bloc of blocs[side]) {
-      for (const id of membersOf(bloc, treaties)) {
-        if (byName.has(id)) continue;
-        // With its alliance it does not fight whom it is bound to defend…
-        const bound = SIDES.find((s) => sides[s].get(id)?.role === 'aliado');
-        if (bound) continue;
-        // …and one with friends on both sides stays out.
-        if (coming[other(side)].has(id)) torn.push(id);
-        else enter(side, id, blocOf(bloc).name);
+  for (const [role, lists] of ways) {
+    for (const side of SIDES) {
+      for (const bloc of lists[side].filter(blocOf)) {
+        for (const id of membersOf(bloc, treaties)) {
+          if (byName.has(id)) continue;
+          // With its alliance it does not fight whom it is bound to defend…
+          const bound = SIDES.find((s) => sides[s].get(id)?.role === 'aliado');
+          if (bound) continue;
+          // …and one with friends on both sides stays out.
+          if (coming[other(side)].has(id)) torn.push(id);
+          else enter(side, id, role, blocOf(bloc).name);
+        }
       }
     }
   }

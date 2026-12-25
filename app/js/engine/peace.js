@@ -41,20 +41,22 @@ export function odds(state, land) {
     - (armed ? R.peaceArmed : 0) - (victory ? 0 : R.peaceTruce) + (state.mediator ? R.mediationBonus : 0) - (blamed ? R.peaceCondemned : 0), 0.02, R.peaceNothing);
 }
 
-// What the land that it occupies is worth to a computer without a treaty.
-const unsigned = ({ held }) => R.peaceDeFacto * held;
+// What the land that it occupies is worth to a computer without a treaty: almost
+// all of it if it has held it for years.
+const unsigned = ({ peace: { held }, front }) => (front ? R.longWarGrip : R.peaceDeFacto) * held;
 
 /** The chance that a computer that won takes `land` instead of what it asks for. */
-export function offerOdds({ peace }, land) {
+export function offerOdds(state, land) {
+  const { peace } = state;
   if (land >= peace.ask) return 1;
-  const least = unsigned(peace);
+  const least = unsigned(state);
   return peace.ask > least ? clamp((R.peaceOffer * (land - least)) / (peace.ask - least), 0.02, R.peaceOffer) : 0.02;
 }
 
 /** What a computer asks for: what it expects the most from, and less after each no. */
 export function demand(state) {
   const { peace } = state;
-  const least = unsigned(peace);
+  const least = unsigned(state);
   if (peace.limit !== null) return round(Math.max(least, R.peaceYield * peace.limit));
   let best = { land: 0, worth: -1 };
   for (let land = STEP; land < peace.most + STEP; land += STEP) {

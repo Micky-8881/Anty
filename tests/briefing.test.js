@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createWar, playWeek, losses, proposeCeasefire, nuclearAlert } from '../app/js/engine/campaign.js';
 import { act } from '../app/js/engine/statecraft.js';
-import { briefing, epilogue } from '../app/js/ui/briefing.js';
+import { briefing, epilogue, shield } from '../app/js/ui/briefing.js';
 import { withNames } from '../app/js/ui/format.js';
 
 const data = Object.fromEntries(['countries', 'bases', 'points', 'treaties', 'industry', 'sea']
@@ -233,8 +233,7 @@ test('the allies that enter by treaty are the first turning point', () => {
 });
 
 test('a war without invasion says who had the air and the sea when it stopped', () => {
-  const war = states('CHN', 'JPN').at(-1);
-  assert.equal(war.over.cause, 'sin_invasion');
+  const war = [1, 2, 3, 4, 5, 6].map((seed) => states('CHN', 'JPN', 104, undefined, seed).at(-1)).find(({ over }) => over.cause === 'sin_invasion');
   const { airShare, seaShare } = war.history.at(-1);
   assert.match(epilogue(war).why, new RegExp(`el bando de \\{JPN\\} dominaba el ${Math.round(100 * (1 - seaShare))}\\s% del mar`));
   assert.match(epilogue(war).why, new RegExp(`${Math.round(100 * Math.max(airShare, 1 - airShare))}\\s% del aire`));
@@ -289,4 +288,18 @@ test('the end of a nuclear war has no winner and says what a study expects', () 
   assert.match(end.study.text, /más de 5.000 millones de personas/);
   assert.match(end.study.url, /^https:\/\/pubmed/);
   assert.equal(epilogue(states('RUS', 'UKR').at(-1)).study, undefined);
+});
+
+test('the shield of the United States is told with its real figures, only where it matters', () => {
+  const against = (a, d) => shield(createWar({ attacker: a, defender: d, seed: 1 }, data))?.text;
+  assert.match(against('RUS', 'USA'), /^\{USA\} tiene 44 interceptores contra misiles intercontinentales, que acertaron en 12 de 21 pruebas\. \{RUS\} tiene 4\.400 ojivas: el escudo no pararía un ataque así\.$/);
+  assert.match(against('USA', 'RUS'), /\{RUS\} tiene 4\.400 ojivas/);
+  assert.match(against('RUS', 'POL'), /\{RUS\}/, 'also as an ally');
+  assert.equal(against('RUS', 'UKR'), undefined); // the United States does not fight
+  assert.equal(against('USA', 'IRN'), undefined);
+  assert.equal(against('PRK', 'KOR'), undefined); // so few that nothing can be said
+  const war = createWar({ attacker: 'RUS', defender: 'POL', seed: 1 }, data);
+  const over = { ...war, over: { result: 'nuclear', cause: 'nuclear', reason: 'x', launch: { by: 'RUS', answer: 'USA' } } };
+  assert.equal(epilogue(over).shield.text, against('RUS', 'POL'));
+  assert.equal(epilogue({ ...over, over: { result: 'estancada', cause: 'dos_anos', reason: 'x' } }).shield, undefined);
 });

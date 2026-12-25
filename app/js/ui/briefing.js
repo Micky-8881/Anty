@@ -37,6 +37,18 @@ const small = (x, article) => (x > 0 && x < 0.0005 ? 'menos del 0,1 %' : `${arti
 const TENSE = [null, null, 'en tensión', 'en crisis', 'al borde'];
 const STUDY = { text: 'Un estudio de 2022 calcula que una guerra nuclear entre Estados Unidos y Rusia podría matar de hambre a más de 5.000 millones de personas.',
   url: 'https://pubmed.ncbi.nlm.nih.gov/37118594/' };
+// The defence of the United States against intercontinental missiles, at the end of 2023.
+const SHIELD = { interceptors: 44, hits: 12, tests: 21, url: 'https://en.wikipedia.org/wiki/Ground-Based_Midcourse_Defense' };
+
+/** What the shield of the United States is worth against the nuclear country it is fighting: { text, url }, or null. */
+export function shield(war) {
+  const side = SIDES.find((s) => fighting(war.sides[s]).some((m) => m.id === 'USA'));
+  if (!side || !war.nuclear) return null;
+  const enemy = war.sides[side === 'attacker' ? 'defender' : 'attacker'].members[0];
+  if (!(enemy.nukes > 2 * SHIELD.interceptors)) return null;
+  return { text: `{USA} tiene ${SHIELD.interceptors} interceptores contra misiles intercontinentales, que acertaron en ${SHIELD.hits} de ${
+    SHIELD.tests} pruebas. {${enemy.id}} tiene ${num(enemy.nukes)} ojivas: el escudo no pararía un ataque así.`, url: SHIELD.url };
+}
 
 const TROOPS = ['soldiers', 'sailors', 'airmen'];
 const total = (entry, war, side, kind) => (kind === 'troops'
@@ -167,7 +179,9 @@ function opening(war) {
   const across = fighting(war.sides.attacker).some((m) => m.access.land && m.ground.initial > 0);
   const how = access.land ? ' por tierra' : across ? ` por tierra${access.sea ? flies ? ', mar y aire' : ' y mar' : flies ? ' y aire' : ''}` : access.sea ? ` por mar${flies ? ' y aire' : ''}`
     : flies ? ' solo desde el aire' : ', pero no tiene aviones ni paso por tierra o por mar';
-  const lines = [{ rank: 0, branch: 'start', text: `${a} ataca a ${d}${how}.` },
+  const start = war.front ? `${a} y ${d} siguen en guerra desde ${war.front.since}: ${a} ya ocupa el ${pct(war.front.occupied)} de ${d}.`
+    : `${a} ataca a ${d}${how}.`;
+  const lines = [{ rank: 0, branch: 'start', text: start },
     ...joined(war).slice(0, 3).map(({ text }) => ({ rank: 1, branch: 'allies', text }))];
   for (const side of SIDES) {
     const helpers = war.sides[side].members.filter((m) => m.role === 'socio').sort((x, y) => y.milex - x.milex).map((m) => `{${m.id}}`);
@@ -314,7 +328,7 @@ function moments(war) {
 /**
  * How a war that is over ended: { headline, why, turning: [{ week, text }],
  * cost: { attacker, defender } } and, if it was with nuclear weapons, a `study`
- * { text, url } on what that would mean.
+ * { text, url } on what that would mean and what the `shield` was worth.
  */
 export function epilogue(war) {
   return {
@@ -322,6 +336,6 @@ export function epilogue(war) {
     why: reason(war),
     turning: moments(war),
     cost: Object.fromEntries(SIDES.map((side) => [side, losses(war, side)])),
-    ...(war.over.result === 'nuclear' ? { study: STUDY } : {}),
+    ...(war.over.result === 'nuclear' ? { study: STUDY, shield: shield(war) } : {}),
   };
 }

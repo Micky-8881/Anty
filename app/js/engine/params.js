@@ -108,6 +108,13 @@ export const PARAMS = {
   displacedMax: { value: 0.5, label: 'Máximo de la población que se desplaza' },
   outcryFrom: { value: 10000, label: 'Civiles afectados a partir de los que reacciona el resto del mundo' },
   outcry: { value: 0.1, label: 'Suma a las sanciones y a la condena de la Asamblea pasar de esa cifra' },
+  // A war that has gone on for years over the same front, set so that Russia and Ukraine go like in 2023-2026
+  dugInLosses: { value: 0.3, label: 'Parte de las bajas normales que sufre quien defiende un frente atrincherado' },
+  dugInAdvance: { value: 0.02, label: 'Parte del avance normal contra un frente atrincherado, sin una ventaja aplastante' },
+  longWarRecruits: { value: 0.00005, label: 'Parte de la población que recluta cada semana quien ataca en una guerra que lleva años' },
+  longWarPace: { value: 0.1, label: 'Intensidad en el aire y el mar de una guerra que lleva años' },
+  longWarMorale: { value: 0.25, label: 'Parte del desgaste normal de la moral en una guerra que lleva años' },
+  longWarGrip: { value: 0.9, label: 'Lo que vale para la computadora, sin tratado, la tierra que ocupa desde hace años' },
   // Morale, economy and end of the war
   maxWeeks: { value: 104, label: 'Semanas máximas antes de declarar estancamiento' },
   moraleLosses: { value: 150, label: 'Moral que cuesta perder todas las fuerzas' },
@@ -145,8 +152,9 @@ export const PARAMS = {
   sigmaWeek: { value: 0.15, label: 'Ruido de suerte en cada semana' },
   ambiguousOdds: { value: 0.5, label: 'Probabilidad de que un aliado ambiguo entre si se deja al azar' },
   // Nuclear escalation (game parameters, not real estimates)
-  nuclearExistential: { value: 0.03, label: 'Probabilidad semanal de uso nuclear, como máximo, por el país atacado (crece con el cuadrado del peligro)' },
-  nuclearAttacker: { value: 0.004, label: 'Probabilidad semanal de uso nuclear, como máximo, por el atacante (crece con el cuadrado del peligro)' },
+  nuclearExistential: { value: 0.03, label: 'Probabilidad semanal de uso nuclear, como máximo, por el país atacado o en un choque directo entre potencias nucleares (crece con el cuadrado del peligro)' },
+  nuclearAttacker: { value: 0.004, label: 'Probabilidad semanal de uso nuclear, como máximo, por un atacante que no se enfrenta a otra potencia nuclear (crece con el cuadrado del peligro)' },
+  brinkGrowth: { value: 0.5, label: 'Cuánto suma al riesgo nuclear, en veces, cada semana seguida al borde sin hablar' },
   deterrence: { value: 0.3, label: 'Reducción por disuasión si el enemigo también tiene armas nucleares' },
   existentialControl: { value: 0.4, label: 'Territorio perdido con el que el peligro nuclear es máximo' },
   existentialMorale: { value: 20, label: 'Moral con la que el peligro nuclear es máximo' },
@@ -157,8 +165,8 @@ export const PARAMS = {
   hotlineCeasefire: { value: 0.15, label: 'Suma a un alto el fuego estar hablando por el teléfono rojo' },
   hotlineAlarm: { value: 0.75, label: 'Peligro nuclear (de 0 a 1) con el que la computadora llama por el teléfono rojo' },
   hotlineCall: { value: 0.5, label: 'Probabilidad semanal de que llame entonces cada bando de la computadora' },
-  airCeasefireAfter: { value: 8, label: 'Semanas sin invasión antes de buscar un alto el fuego' },
-  airCeasefireOdds: { value: 0.06, label: 'Probabilidad semanal de alto el fuego si no hay invasión' },
+  airCeasefireAfter: { value: 26, label: 'Semanas sin invasión antes de buscar un alto el fuego' },
+  airCeasefireOdds: { value: 0.03, label: 'Probabilidad semanal de alto el fuego si no hay invasión' },
   // Diplomacy
   ceasefireBase: { value: 0.05, label: 'Probabilidad base de que acepten un alto el fuego' },
   partnerBase: { value: 0.15, label: 'Probabilidad base de que un socio acepte entrar en la guerra' },

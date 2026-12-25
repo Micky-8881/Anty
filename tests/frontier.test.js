@@ -89,3 +89,23 @@ test('with an ally at the border the front is there, not at the port of the prin
   assert.ok(away(start(['TUR'])) < 150, String(away(start(['TUR']))));
   assert.ok(away(start([])) > 800, String(away(start([]))));
 });
+
+test('a war already going on is drawn on its real front', () => {
+  const today = { ...data, context: load('context') };
+  const { occupied } = buildScene(createWar({ attacker: 'RUS', defender: 'UKR', seed: 1 }, today), today);
+  const held = (at) => Math.min(...occupied.entry.map((p) => km(p, at))) <= occupied.km;
+  for (const [city, at] of Object.entries({ Donetsk: [37.8, 48], Luhansk: [39.3, 48.57], Melitopol: [35.37, 46.85], Mariupol: [37.55, 47.1] })) {
+    assert.ok(held(at), `${city} is occupied`);
+  }
+  for (const [city, at] of Object.entries({ Kherson: [32.6, 46.65], Zaporizhzhia: [35.15, 47.85], Kramatorsk: [37.55, 48.73], Kharkiv: [36.25, 50],
+    Dnipro: [35.05, 48.45], Odesa: [30.7, 46.5], Kyiv: [30.5, 50.45], Sumy: [34.8, 50.9] })) {
+    assert.ok(!held(at), `${city} is not occupied`);
+  }
+  // The submarines with nuclear missiles are with the Northern Fleet, not in a closed sea.
+  const [hidden] = buildScene(createWar({ attacker: 'RUS', defender: 'UKR', seed: 1 }, today), today).subs.filter((s) => s.shape === 'missileSub' && s.member === 'RUS');
+  assert.ok(hidden.at[1] > 65, `${hidden.at}`);
+  // The map draws Crimea apart, so the part painted is the rest: 19 % less 4.5 %.
+  const points = spread('UKR', 2000);
+  const drawn = points.filter(held).length / points.length;
+  assert.ok(Math.abs(drawn - 0.152) <= 0.012, `${drawn}`);
+});

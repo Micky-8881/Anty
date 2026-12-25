@@ -1,8 +1,8 @@
 // What is chosen before a war starts.
 import { blocOf } from '../engine/blocs.js';
 
-/** `joined` holds the alliances (blocs.js) and countries that the player added to each side. */
-export const freshChoices = () => ({ ambiguous: {}, excluded: [], joined: { attacker: [], defender: [] } });
+/** The alliances (blocs.js) and countries that the player added to each side: `joined` to fight, `helping` to send material. */
+export const freshChoices = () => ({ ambiguous: {}, excluded: [], joined: { attacker: [], defender: [] }, helping: { attacker: [], defender: [] } });
 export const newSetup = () => ({ me: 'JPN', rival: 'CHN', who: 'rival', mode: 'command', nuclear: true, seed: 1,
   choices: freshChoices(), scope: 'principal' });
 
@@ -21,10 +21,10 @@ export function checkedSetup(kept, countries) {
   if (!known.has(kept?.me) || !known.has(kept?.rival)) return null;
   const fresh = newSetup();
   const one = (key, values) => (values.includes(kept[key]) ? kept[key] : fresh[key]);
-  const { ambiguous, excluded, joined } = kept.choices ?? {};
-  // Each one once, on one side, and neither of the two countries at war.
+  const { ambiguous, excluded, joined, helping } = kept.choices ?? {};
+  // Each one once, on one side and in one way, and neither of the two countries at war.
   const seen = new Set([kept.me, kept.rival]);
-  const joinedTo = (side) => (Array.isArray(joined?.[side]) ? joined[side] : [])
+  const addedTo = (lists, side) => (Array.isArray(lists?.[side]) ? lists[side] : [])
     .filter((id) => (known.has(id) || blocOf(id)) && !seen.has(id) && seen.add(id));
   return {
     me: kept.me,
@@ -37,7 +37,8 @@ export function checkedSetup(kept, countries) {
       ambiguous: Object.fromEntries(Object.entries(ambiguous ?? {})
         .filter(([id, choice]) => known.has(id) && ['azar', 'si', 'no'].includes(choice))),
       excluded: Array.isArray(excluded) ? excluded.filter((id) => known.has(id)) : [],
-      joined: { attacker: joinedTo('attacker'), defender: joinedTo('defender') },
+      joined: { attacker: addedTo(joined, 'attacker'), defender: addedTo(joined, 'defender') },
+      helping: { attacker: addedTo(helping, 'attacker'), defender: addedTo(helping, 'defender') },
     },
     scope: one('scope', ['principal', 'coalition']),
   };

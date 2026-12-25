@@ -44,10 +44,10 @@ const spread = (values) => ({ p10: percentile(values, 0.1), p50: percentile(valu
   p90: percentile(values, 0.9) });
 
 // Everyone who would fight next to either side if every ambiguous ally joined.
-function allAllies({ attacker, defender, choices: { joined } = {} }, treaties) {
+function allAllies({ attacker, defender, choices: { joined, helping } = {} }, treaties) {
   const ambiguous = Object.fromEntries(
-    coalitions({ attacker, defender, choices: { joined } }, treaties).ambiguous.map((a) => [a.id, 'si']));
-  const lineup = coalitions({ attacker, defender, choices: { ambiguous, joined } }, treaties);
+    coalitions({ attacker, defender, choices: { joined, helping } }, treaties).ambiguous.map((a) => [a.id, 'si']));
+  const lineup = coalitions({ attacker, defender, choices: { ambiguous, joined, helping } }, treaties);
   return [...lineup.attackers, ...lineup.defenders].filter((e) => e.role === 'aliado').map((e) => e.id);
 }
 

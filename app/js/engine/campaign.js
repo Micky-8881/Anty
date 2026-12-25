@@ -9,9 +9,9 @@ import { CALLED, coalitions } from './diplomacy.js';
 import { aiOrders } from './ai.js';
 import { weeklyOutput, blockaded, sanctionWeight } from './industry.js';
 import { SIDES, other, sum, clamp, fighting, makeMember, losses } from './roster.js';
-import { commitment, present, fight } from './combat.js';
+import { commitment, present, fight, settled } from './combat.js';
 import { harm } from './civilians.js';
-import { nuclearRisk, hangUp, closeWeek } from './escalation.js';
+import { answerer, nuclearRisk, hangUp, closeWeek } from './escalation.js';
 import { convene } from './peace.js';
 
 export { losses };
@@ -65,7 +65,7 @@ function stage(state) {
         // Across a border the army is already massed; across the sea it sails
         // only when it is ordered to.
         if (way.land) {
-          const wave = member.ground.home * R.stagingShare;
+          const wave = member.ground.home * (state.front ? R.attackCommit : R.stagingShare);
           member.ground.home -= wave;
           member.ground.theater += wave;
         }
@@ -97,7 +97,7 @@ export function createWar({ attacker, defender, choices = {}, seed = 1 }, data) 
       byChance.push(id);
     }
   }
-  const lineup = coalitions({ attacker, defender, choices: { ambiguous: decided, joined: choices.joined } }, data.treaties);
+  const lineup = coalitions({ attacker, defender, choices: { ambiguous: decided, joined: choices.joined, helping: choices.helping } }, data.treaties);
   const theater = byId[defender];
   // "What if they stay out?": allies the player removes from the war.
   const excluded = new Set((choices.excluded ?? []).filter((id) => id !== attacker && id !== defender));
@@ -124,6 +124,9 @@ export function createWar({ attacker, defender, choices = {}, seed = 1 }, data) 
     };
   };
 
+  // A war already going on starts where it is, with nobody taken by surprise.
+  const front = data.context?.ongoing.map((war) => war.front)
+    .find((f) => f?.attacker === attacker && f.defender === defender) ?? null;
   const state = {
     version: STATE_VERSION,
     attacker,
@@ -135,9 +138,10 @@ export function createWar({ attacker, defender, choices = {}, seed = 1 }, data) 
     areaFactor: Math.min(1, Math.sqrt(R.advanceRefArea / Math.max(1, theater.areaKm2 ?? 1))),
     island: isIsland(theater, lineup.attackers),
     ammo: Boolean(data.industry),
-    control: 0,
-    deepest: 0, // the most territory the attacker has held
-    struck: null, // the week of the first strike
+    front, // of a war that was already going on: { since, occupied (part of the country), from (points of the land held), apart (the part of it that the map does not draw), fleet (the part of its fleet that the attacker has there) }
+    control: front?.occupied ?? 0,
+    deepest: front?.occupied ?? 0, // the most territory the attacker has held
+    struck: front ? 0 : null, // the week of the first strike
     airShare: 0.5, // attacker's share of what is left in the air after each week
     seaShare: 0.5,
     un: null,
@@ -149,12 +153,14 @@ export function createWar({ attacker, defender, choices = {}, seed = 1 }, data) 
     history: [],
     asked: {},
     alarm: 0, // the highest level the nuclear alert has reached
+    brink: { attacker: 0, defender: 0 }, // weeks in a row at the edge of using nuclear weapons
     hotline: { left: 0, ringing: null }, // weeks of calm to go and the side that is calling
     over: null,
     peace: null, // the talks once it is over (peace.js)
   };
 
   const log = (text) => state.log.push({ week: 0, text });
+  if (front) log(`La guerra sigue desde ${front.since}: {${attacker}} ya ocupa el ${Math.round(100 * front.occupied)} % de {${defender}}.`);
   for (const side of SIDES) {
     for (const member of state.sides[side].members.slice(1)) {
       log(member.via === CALLED ? `{${member.id}} se suma a la coalición.`
@@ -236,6 +242,15 @@ function deploy(state, side, order, teams) {
       member.recruits += recruits / R.conscriptValue;
     }
 
+    // In a war of years who attacks also replaces the fallen.
+    if (state.front && member.id === state.attacker) {
+      const recruits = R.longWarRecruits * member.pop;
+      g.home += recruits * member.quality;
+      g.called += recruits * member.quality;
+      member.added.ground += recruits * member.quality;
+      member.recruits += recruits;
+    }
+
     if (g.transit.some((t) => t.arrives <= state.week)) {
       for (const convoy of g.transit.filter((t) => t.arrives <= state.week)) g.theater += convoy.pts;
       g.transit = g.transit.filter((t) => t.arrives > state.week);
@@ -293,7 +308,9 @@ function advance(state, orders, { groundRate, mass }) {
       edge = (a - d) / (a + d || 1);
       const band = R.stalemateBand;
       const balance = Math.sign(edge) * Math.max(0, Math.abs(edge) - band) / (1 - band);
-      state.control = clamp(state.control + step * pace(balance > 0 ? 'attacker' : 'defender') * balance, 0, 1);
+      // Trenches hold unless the advantage is overwhelming.
+      const through = state.front ? R.dugInAdvance + (1 - R.dugInAdvance) * balance ** 2 : 1;
+      state.control = clamp(state.control + step * pace(balance > 0 ? 'attacker' : 'defender') * balance * through, 0, 1);
     }
   } else if (mass.defender > 0) {
     state.control = Math.max(0, state.control - step);
@@ -326,6 +343,8 @@ const lostSoFar = (team) => team.map(lostValue);
 // Moves the morale of both sides and returns what each cause has added or taken.
 function morale(state, orders, before, gained, teams) {
   const causes = {};
+  // Who has been at war for years is used to it, until somebody else comes in.
+  const worn = settled(state) ? R.longWarMorale : 1;
   for (const side of SIDES) {
     const s = state.sides[side];
     // The part of the forces of `members` (the first ones of the team) lost this week.
@@ -338,10 +357,10 @@ function morale(state, orders, before, gained, teams) {
       && state.control < 0.02;
     const why = {
       // Half for the coalition, half for the country the war is about.
-      losses: -R.moraleLosses * (part(teams[side]) + part(teams[side].slice(0, 1))) / 2
+      losses: -R.moraleLosses * worn * (part(teams[side]) + part(teams[side].slice(0, 1))) / 2
         * (side === 'defender' ? R.homeResolve : 1),
       territory: R.moraleTerritory * (mine < 0 ? mine : 0.3 * mine),
-      weariness: -(side === 'attacker' ? R.wearinessAttacker : R.wearinessDefender) * economy(state, side),
+      weariness: -worn * (side === 'attacker' ? R.wearinessAttacker : R.wearinessDefender) * economy(state, side),
       bombing: -Math.min(bombing, Math.max(0, s.morale - R.bombingFloor)),
       blockade: side === 'defender' && blockaded(state) ? -R.blockadeEffect : 0,
       stalled: stalled ? -R.stalledPenalty : 0,
@@ -356,8 +375,8 @@ function morale(state, orders, before, gained, teams) {
 /** The chance, each week, that `side` uses nuclear weapons as the war stands now. */
 export const nuclearAlert = nuclearRisk;
 
-function finish(state, result, cause, reason) {
-  state.over = { result, cause, reason };
+function finish(state, result, cause, reason, more = {}) {
+  state.over = { result, cause, reason, ...more };
   state.log.push({ week: state.week, text: reason });
 }
 
@@ -370,7 +389,9 @@ function judge(state, rng, teams) {
   const d = state.sides.defender;
   for (const side of SIDES) {
     if (rng() < nuclearRisk(state, side)) {
-      return finish(state, 'nuclear', 'nuclear', `{${state[side]}} usa armas nucleares: pierden todos.`);
+      const answer = answerer(state, side);
+      return finish(state, 'nuclear', 'nuclear', `{${state[side]}} lanza el primer ataque nuclear${answer ? ` y {${answer}} responde` : ''}: pierden todos.`,
+        { launch: { by: state[side], answer } });
     }
   }
   if (a.morale <= 0 && d.morale <= 0) return finish(state, 'estancada', 'ambos_derrumbe', 'Los dos bandos se derrumban a la vez.');
@@ -391,7 +412,7 @@ function judge(state, rng, teams) {
   if (a.morale < 35 && d.morale < 35 && rng() < 0.1) {
     return finish(state, 'alto_el_fuego', 'agotamiento', 'Los dos bandos, agotados, acuerdan un alto el fuego.');
   }
-  if (state.week >= R.maxWeeks) return finish(state, 'estancada', 'dos_anos', 'Dos años de guerra sin desenlace.');
+  if (state.week >= R.maxWeeks) return finish(state, 'estancada', 'dos_anos', `Dos años${state.front ? ' más' : ''} de guerra sin desenlace.`);
   return null;
 }
 

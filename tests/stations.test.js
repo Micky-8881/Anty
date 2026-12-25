@@ -110,8 +110,8 @@ test('land: what is occupied, who lives there and how many soldiers watch them',
 
 test('before the first week the general station says who fights with each side and leads to the alliances', () => {
   const said = text('general', war('RUS', 'POL'), 'attacker');
-  assert.match(said, /Alianzas Combaten con Rusia: nadie Combaten con Polonia: Estados Unidos, Alemania y 30 países más Sumar o quitar países/);
-  assert.match(text('general', war('CHN', 'JPN'), 'defender'), /Combaten con China: nadie Combaten con Japón: Estados Unidos Sumar/);
+  assert.match(said, /Alianzas Combaten con Rusia: nadie Envían material: China, Irán y 2 países más Combaten con Polonia: Estados Unidos, Alemania y 30 países más Envían material: Austria, Irlanda y Malta Elegir quién apoya a cada bando/);
+  assert.match(text('general', war('CHN', 'JPN'), 'defender'), /Combaten con China: nadie Envían material: [^:]+ Combaten con Japón: Estados Unidos/);
   assert.doesNotMatch(text('general', war('RUS', 'POL', 1), 'attacker'), /Alianzas/);
 });
 
@@ -133,10 +133,13 @@ test('nuclear: the risk of the coming week, who has them and the rule', () => {
   assert.match(calm, /No hay una orden para usarlas/);
   const state = war('RUS', 'POL');
   const worn = { ...state, sides: { ...state.sides, attacker: { ...state.sides.attacker, morale: 10 } } };
-  assert.match(text('nuclear', worn, 'attacker'), /Riesgo de que Rusia las use esta semana 0,1 %/); // 0.4 % × 0.3
-  assert.match(text('nuclear', worn, 'attacker'), /En 10 semanas así, de que las use alguno 1,2 %/);
+  assert.match(text('nuclear', worn, 'attacker'), /Riesgo de que Rusia las use esta semana 0,9 %/); // 3 % × 0.3
+  assert.match(text('nuclear', worn, 'attacker'), /En 10 semanas así, de que las use alguno 8,6 %/);
   const drop = { ...state, sides: { ...state.sides, attacker: { ...state.sides.attacker, morale: 80 } } };
-  assert.match(text('nuclear', drop, 'attacker'), /Riesgo de que Rusia las use esta semana menos del 0,1 %/);
+  assert.match(text('nuclear', drop, 'attacker'), /Riesgo de que Rusia las use esta semana 0,1 %/); // 3 % × 0.3 × 0.25²
+  const edge = { ...worn, brink: { attacker: 4, defender: 0 } };
+  assert.match(text('nuclear', edge, 'attacker'), /Rusia lleva 4 semanas seguidas al borde/);
+  assert.doesNotMatch(text('nuclear', worn, 'attacker'), /Rusia lleva/);
   const off = text('nuclear', war('CHN', 'JPN', 0, { choices: { nuclear: false } }), 'defender');
   assert.match(off, /están desactivadas/);
   assert.doesNotMatch(off, /Riesgo/);

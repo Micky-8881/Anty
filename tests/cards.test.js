@@ -20,7 +20,9 @@ test('countries with the same warning share one line', () => {
   assert.equal(said.filter((text) => /cambian rápido/.test(text)).length, 1, said.join('\n'));
   assert.match(said[0], /^Rusia y Ucrania\. En guerra: sus cifras cambian rápido\.$/);
   assert.match(said[1], /^Rusia y Ucrania están en guerra desde 2022.*<a href="https:/);
+  assert.match(said[1], /cerca del 19\s% de Ucrania.*<a href="https:\/\/www\.russiamatters\.org/);
   assert.equal(said.length, 2);
+  assert.doesNotMatch(warnings('UKR', 'RUS').join(' '), /19\s%/);
 });
 
 test('two countries with little data are named together', () => {
@@ -48,7 +50,8 @@ test('either side offers the alliances and the countries that can join it', () =
   assert.match(attacker, /<option value="eu">Unión Europea \(27 países\)<\/option>/);
   assert.match(attacker, /<option value="BRA">/);
   assert.doesNotMatch(attacker + defender, /<option value="(USA|IRN)">/);
-  assert.match(attacker, /data-add="attacker"/);
+  assert.match(attacker, /data-add="attacker" data-as="joined"/);
+  assert.match(attacker, /data-add="attacker" data-as="helping"/);
   assert.ok(attacker.indexOf('data-add') < attacker.indexOf('Envían material'), 'before who only helps');
 });
 
@@ -59,8 +62,21 @@ test('an alliance that joined is named with its source, its members and a way to
   assert.match(attacker, /id="ally-GBR" data-ally="GBR" checked/);
   assert.match(attacker, /id="ally-ESP" data-ally="ESP" >/);
   assert.match(attacker, /data-drop="ISR"/);
-  assert.doesNotMatch(attacker, /<option value="(nato|ISR|GBR)">/);
+  assert.doesNotMatch(attacker, /<option value="(nato|ISR)">/);
+  assert.match(attacker, /<option value="GBR">/); // it can go on with material alone
   assert.match(defender, /<option value="GBR">/);
   assert.match(attacker, /Ningún tratado obliga a atacar/);
   assert.doesNotMatch(defender, /Ningún tratado obliga a atacar/);
+});
+
+test('who sends material can be taken out one by one, and those that the player added as a whole', () => {
+  const { attacker, defender } = diplomacy('RUS', 'UKR', { excluded: ['BLR', 'POL'], helping: { attacker: ['IND'], defender: ['nato'] } });
+  const help = (html) => html.slice(html.indexOf('Envían material'));
+  assert.match(help(attacker), /id="ally-BLR" data-ally="BLR" >/); // out, but still there to bring back
+  assert.match(help(attacker), /id="ally-CHN" data-ally="CHN" checked/);
+  assert.match(help(attacker), /India.*data-drop="IND"/);
+  assert.match(help(defender), /OTAN<\/a> <button[^>]*data-drop="nato"/);
+  assert.match(help(defender), /id="ally-POL" data-ally="POL" >/);
+  assert.match(help(defender), /id="ally-ESP" data-ally="ESP" checked/);
+  assert.doesNotMatch(attacker, /<option value="IND">/);
 });

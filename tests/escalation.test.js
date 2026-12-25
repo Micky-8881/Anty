@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createWar, playWeek, cloneState, nuclearAlert, proposeCeasefire } from '../app/js/engine/campaign.js';
-import { danger, ladder, line } from '../app/js/engine/escalation.js';
+import { closeWeek, danger, ladder, line } from '../app/js/engine/escalation.js';
 import { options, act } from '../app/js/engine/statecraft.js';
 import { replay } from '../app/js/engine/replay.js';
 import { R } from '../app/js/engine/params.js';
@@ -35,7 +35,8 @@ test('the risk of each week is the most of the model times the square of the dan
   const war = start('USA', 'RUS');
   const half = at(war, { control: R.existentialControl / 2, attacker: 60 });
   near(nuclearAlert(half, 'defender'), R.nuclearExistential * 0.25 * R.deterrence);
-  near(nuclearAlert(half, 'attacker'), R.nuclearAttacker * danger(half, 'attacker') ** 2 * R.deterrence);
+  // Two nuclear powers face to face: as much for who attacks as for who is attacked.
+  near(nuclearAlert(half, 'attacker'), R.nuclearExistential * danger(half, 'attacker') ** 2 * R.deterrence);
   // Nobody to answer it: without the reduction.
   const alone = at(start('RUS', 'UKR'), { attacker: 20 });
   near(nuclearAlert(alone, 'attacker'), R.nuclearAttacker);
@@ -117,7 +118,40 @@ test('a call without an answer changes nothing but the log, and there is one a w
 test('it does not calm the weapons of a third country', () => {
   const war = at(start('CHN', 'IND'), { attacker: 20 });
   war.hotline.left = 3;
-  near(nuclearAlert(war, 'attacker'), R.nuclearAttacker * R.deterrence);
+  near(nuclearAlert(war, 'attacker'), R.nuclearExistential * R.deterrence);
+});
+
+test('each week in a row at the edge brings the first launch closer, and talking resets it', () => {
+  const risk = (war) => nuclearAlert(war, 'attacker');
+  let war = at(start('CHN', 'IND'), { attacker: 10 });
+  const first = risk(war);
+  for (const weeks of [1, 2, 3]) {
+    war = cloneState(war);
+    closeWeek(war, { attacker: true, defender: true });
+    assert.equal(war.brink.attacker, weeks);
+    near(risk(war), first * (1 + weeks * R.brinkGrowth));
+  }
+  war = at(war, { attacker: 60 }); // away from the edge
+  closeWeek(war, { attacker: true, defender: true });
+  assert.equal(war.brink.attacker, 0);
+  const talks = at(start('USA', 'RUS'), { attacker: 10 });
+  talks.hotline.left = 3;
+  closeWeek(talks, { attacker: false, defender: false });
+  assert.equal(talks.brink.attacker, 0);
+});
+
+test('the end says who launched first and who answers', () => {
+  const end = (a, d, side, seed) => {
+    let war = at(start(a, d, seed), { attacker: side === 'attacker' ? 5 : 90, defender: side === 'defender' ? 5 : 90 });
+    war.brink[side] = 1e6;
+    war = playWeek(war);
+    return war.over;
+  };
+  const answered = end('CHN', 'IND', 'attacker', 1);
+  assert.equal(answered.reason, '{CHN} lanza el primer ataque nuclear y {IND} responde: pierden todos.');
+  assert.deepEqual(answered.launch, { by: 'CHN', answer: 'IND' });
+  const alone = end('PRK', 'KOR', 'attacker', 1);
+  assert.match(alone.reason, /^\{PRK\} lanza el primer ataque nuclear/);
 });
 
 test('in a crisis the computer calls, and the player decides whether to answer', () => {

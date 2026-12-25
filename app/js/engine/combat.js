@@ -25,6 +25,10 @@ function seaShareOf(state, member) {
   const way = member.access;
   if (member.id === state.defender) return 1;
   if (!way.sea) return 0;
+  // In a closed sea the ships that are lost cannot be replaced.
+  if (state.front && member.id === state.attacker) {
+    return Math.max(0, state.front.fleet * member.navy.initial - member.lost.navy) / Math.max(1, member.navy.pts);
+  }
   const most = member.expeditionary ? R.expeditionNavy : 1;
   if (state.week >= member.joinWeek + way.weeks) return most;
   return way.basedTroops > 0 ? R.basedNavyShare : 0;
@@ -79,6 +83,10 @@ function meets(state, teams) {
   return both((m) => m.airNow > 0) || both((m) => m.seaNow > 0) || both((m) => m.ground.theater > 0);
 }
 
+/** A war that has gone on for years between the same two, without anybody new. */
+export const settled = (state) => Boolean(state.front)
+  && SIDES.every((side) => state.sides[side].members.every((m) => m.role !== 'aliado'));
+
 /** Air, sea and land battles of the week, on `state` itself. */
 export function fight(state, orders, rng, teams) {
   const rate = {};
@@ -112,14 +120,15 @@ export function fight(state, orders, rng, teams) {
     });
     return result.left;
   };
+  const lull = settled(state) ? R.longWarPace : 1; // in the air and at sea each one keeps its distance
   state.airShare = share(domain('air', 'airNow', {
-    attacker: R.airRate * rate.attacker,
-    defender: R.airRate * rate.defender * R.airDefenseBonus,
+    attacker: lull * R.airRate * rate.attacker,
+    defender: lull * R.airRate * rate.defender * R.airDefenseBonus,
   }));
   const overSea = (s) => 0.75 + 0.5 * s;
   state.seaShare = share(domain('navy', 'seaNow', {
-    attacker: R.seaRate * rate.attacker * overSea(state.airShare),
-    defender: R.seaRate * rate.defender * overSea(1 - state.airShare),
+    attacker: lull * R.seaRate * rate.attacker * overSea(state.airShare),
+    defender: lull * R.seaRate * rate.defender * overSea(1 - state.airShare),
   }));
 
   const inTheater = {};
@@ -145,9 +154,12 @@ export function fight(state, orders, rng, teams) {
     defender: R.groundRate * rate.defender * support(1 - state.airShare) * R.defenderBonus
       * state.sides.defender.supply,
   };
+  // On a front of years the side with fewer troops is dug in, and falls less.
+  const shots = { ...groundRate };
+  if (state.front) shots[inTheater.attacker < inTheater.defender ? 'defender' : 'attacker'] *= R.dugInLosses;
   let left = engaged;
   if (engaged.attacker > 0 && engaged.defender > 0) {
-    const result = fire(state, groundRate, [engaged.attacker, engaged.defender]);
+    const result = fire(state, shots, [engaged.attacker, engaged.defender]);
     left = result.left;
     for (const side of SIDES) {
       suffer(teams[side], inTheater[side], result.lost[side], (m, part) => {

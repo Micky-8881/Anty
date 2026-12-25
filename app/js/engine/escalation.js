@@ -21,14 +21,23 @@ export function danger(state, side) {
   return clamp(Math.max(despair, lost), 0, 1);
 }
 
-/** The chance, each week, that `side` uses them as the war stands now. */
+/** Who would answer a nuclear attack of `side`: of those it is fighting, the country with the most weapons. */
+export const answerer = (state, side) => fighting(state.sides[other(side)])
+  .reduce((best, m) => (m.nukes > (best?.nukes ?? 0) ? m : best), null)?.id ?? null;
+
+/**
+ * The chance, each week, that `side` uses them as the war stands now. Fear of the
+ * answer lowers it, and every week in a row at the edge without talking raises it.
+ */
 export function nuclearRisk(state, side) {
   const near = danger(state, side);
   if (!near) return 0;
-  const most = side === 'defender' ? R.nuclearExistential : R.nuclearAttacker;
-  const deterred = fighting(state.sides[other(side)]).some((m) => m.nukes > 0);
+  const deterred = answerer(state, side) !== null;
+  // Two nuclear powers face to face: who attacks has as much to lose as who is attacked.
+  const most = side === 'defender' || deterred ? R.nuclearExistential : R.nuclearAttacker;
   const talking = state.hotline.left > 0 && LINE.includes(state[side]);
-  return most * near ** 2 * (deterred ? R.deterrence : 1) * (talking ? R.hotlineCalm : 1);
+  return Math.min(1, most * near ** 2 * (1 + R.brinkGrowth * state.brink[side])
+    * (deterred ? R.deterrence : 1) * (talking ? R.hotlineCalm : 1));
 }
 
 const worst = (state) => Math.max(danger(state, 'attacker'), danger(state, 'defender'));
@@ -79,6 +88,8 @@ export function hangUp(state) {
 export function closeWeek(state, machine) {
   if (state.over) return;
   if (state.hotline.left) state.hotline = { ...state.hotline, left: state.hotline.left - 1 };
+  const calm = (side) => state.hotline.left > 0 && LINE.includes(state[side]);
+  state.brink = Object.fromEntries(SIDES.map((side) => [side, danger(state, side) >= 1 && !calm(side) ? state.brink[side] + 1 : 0]));
   const level = ladder(state);
   if (level > state.alarm) {
     state.alarm = level;

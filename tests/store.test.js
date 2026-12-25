@@ -10,7 +10,7 @@ import { newSetup, configOf, sideOf, checkedSetup } from '../app/js/ui/setup.js'
 const data = Object.fromEntries(['countries', 'bases', 'points', 'treaties', 'industry', 'sea']
   .map((name) => [name, JSON.parse(readFileSync(new URL(`../app/data/${name}.json`, import.meta.url), 'utf8'))]));
 const setup = { me: 'JPN', rival: 'CHN', who: 'rival', mode: 'command', nuclear: true, seed: 3,
-  choices: { ambiguous: {}, excluded: ['USA'], joined: { attacker: ['PRK'], defender: ['PHL'] } }, scope: 'principal' };
+  choices: { ambiguous: {}, excluded: ['USA'], joined: { attacker: ['PRK'], defender: ['PHL'] }, helping: { attacker: ['IRN'], defender: ['eu'] } }, scope: 'principal' };
 const config = { attacker: 'CHN', defender: 'JPN', seed: 3, choices: { ...setup.choices, nuclear: true } };
 const orders = (sea) => ({ land: 1, air: 0.8, sea, posture: 'defensiva', sanctions: sea > 0.5 });
 const moves = [{ do: 'week', orders: orders(0.4) }, { do: 'ayuda', target: 'AUS' }, { do: 'week', orders: orders(1) },
@@ -100,7 +100,7 @@ test('the countries and options of a game that cannot go on are kept, without an
   assert.equal(checkedSetup({ ...setup, rival: '<b>' }, data.countries), null);
   assert.equal(checkedSetup(undefined, data.countries), null);
   assert.deepEqual(checkedSetup({ me: 'ESP', rival: 'MAR', who: 'x', mode: 9, seed: 'a', scope: 1, choices: { ambiguous: { USA: 'quizá', XXX: 'si', FRA: 'no' }, excluded: 'USA' } }, data.countries),
-    { ...newSetup(), me: 'ESP', rival: 'MAR', choices: { ambiguous: { FRA: 'no' }, excluded: [], joined: { attacker: [], defender: [] } } });
+    { ...newSetup(), me: 'ESP', rival: 'MAR', choices: { ambiguous: { FRA: 'no' }, excluded: [], joined: { attacker: [], defender: [] }, helping: { attacker: [], defender: [] } } });
   assert.deepEqual(checkedSetup({ me: 'ESP', rival: 'MAR', nuclear: false, choices: null }, data.countries),
     { ...newSetup(), me: 'ESP', rival: 'MAR', nuclear: false });
 });

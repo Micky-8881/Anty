@@ -50,7 +50,9 @@ export function soil(id, entry, { land }, key = `${id}|${entry}`) {
 /**
  * The land of the invaded country from where the attackers come in: across the
  * border, their own or that of the country they go through, or from the port
- * where they land. Null if it is too small for the map.
+ * where they land. A war that was already going on has its real front, and a part
+ * of what is occupied can lie outside what the map draws as that country.
+ * Null if it is too small for the map.
  */
 export function invaded(state, data, landing = null) {
   const { land } = data;
@@ -60,8 +62,11 @@ export function invaded(state, data, landing = null) {
   const neighbours = [...new Set([...fighting(state.sides.attacker).map((m) => m.id), access.via])]
     .filter((id) => borders.includes(id));
   const border = access.land || access.via ? land.border(state.defender, neighbours) : [];
-  const entry = border.length ? border : [landing ?? approach(state, data).landing];
-  return { ...soil(state.defender, entry, data, `${state.defender}|${border.length ? neighbours : entry}`), border, neighbours };
+  const { front } = state;
+  const entry = front?.from ?? (border.length ? border : [landing ?? approach(state, data).landing]);
+  const ground = soil(state.defender, entry, data, `${state.defender}|${front ? 'front' : border.length ? neighbours : entry}`);
+  const outside = front?.apart ?? 0;
+  return { ...ground, reach: (share) => ground.reach(Math.max(0, (share - outside) / (1 - outside))), border, neighbours };
 }
 
 // The first places of a list that are at least `apart` km from each other and from `others`.

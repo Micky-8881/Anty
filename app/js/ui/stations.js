@@ -7,6 +7,7 @@ import { garrison } from '../engine/occupation.js';
 import { occupiedNow } from '../engine/peace.js';
 import { R } from '../engine/params.js';
 import { SIDES, fighting, other } from '../engine/roster.js';
+import { shield } from './briefing.js';
 import { aircraftTypes, alert, arrivals, deployed, drafted, hold, hotline, submarines, warships } from './facts.js';
 import { big, chance, decimal, escapeHtml, list, num, pct, pct1 } from './format.js';
 import { UNITS } from './units.js';
@@ -37,15 +38,19 @@ const slider = (key, label, { orders, war }) => `<fieldset class="orders" ${war.
 
 const inWords = (orders) => `postura ${orders.posture}, ejército al ${pct(orders.land)}, aviación al ${pct(orders.air)} y flota al ${pct(orders.sea)}`;
 
-// Who fights with each side before the first week, and the way to change it.
+// Who fights with each side and who helps it before the first week, and the way to change it.
 function alliances(war, name) {
+  const some = (members) => {
+    const names = members.sort((x, y) => y.milex - x.milex).map((m) => name(m.id));
+    return names.length ? list(names.length > 3 ? [...names.slice(0, 2), `${names.length - 2} países más`] : names) : 'nadie';
+  };
   const said = SIDES.map((side) => {
-    const allies = fighting(war.sides[side]).slice(1).sort((x, y) => y.milex - x.milex).map((m) => name(m.id));
-    const some = allies.length > 3 ? [...allies.slice(0, 2), `${allies.length - 2} países más`] : allies;
-    return `<li>Combaten con ${name(war[side])}: <b>${some.length ? list(some) : 'nadie'}</b></li>`;
+    const helpers = war.sides[side].members.filter((m) => m.role === 'socio');
+    return `<li>Combaten con ${name(war[side])}: <b>${some(fighting(war.sides[side]).slice(1))}</b>${
+      helpers.length ? ` <br>Envían material: <b>${some(helpers)}</b>` : ''}</li>`;
   });
   return `<div class="alliances"><h3>Alianzas</h3><ul>${said.join('')}</ul>
-    <button type="button" id="alliances">Sumar o quitar países</button></div>`;
+    <button type="button" id="alliances">Elegir quién apoya a cada bando</button></div>`;
 }
 
 function general({ war, orders, side, rival, me, foe, name, kept }) {
@@ -199,6 +204,10 @@ function telephone({ war, side, name }) {
 function nuclear(b) {
   const { war, side, rival, byId, name, me, foe } = b;
   const { level, step, risk, soon } = alert(war);
+  // Each week in a row at the edge brings the first launch closer.
+  const edge = level === 'on' ? [[me, side], [foe, rival]].filter(([, s]) => war.brink[s] > 0).map(([who, s]) => (
+    `<p class="ringing">${who} lleva ${war.brink[s] === 1 ? '1 semana' : `${war.brink[s]} semanas seguidas`} al borde: el riesgo sube cada semana que pasa sin hablar.</p>`)).join('') : '';
+  const guard = shield(war);
   const heads = (s) => fighting(war.sides[s]).filter((m) => m.nukes > 0).map((m) => [name(m.id), num(m.nukes)]);
   const hidden = (s) => submarines(war, s, byId).reduce((sum, c) => sum + c.ballistic, 0);
   const own = heads(side);
@@ -207,13 +216,14 @@ function nuclear(b) {
     ['Submarinos con misiles nucleares', num(hidden(s))]]) : hint('Sin armas nucleares.')}`;
   const why = level === 'off' ? 'En esta guerra las armas nucleares están desactivadas. Puedes permitirlas en las opciones de la partida.'
     : `En el modelo solo puede usarlas uno de los dos países en guerra. El peligro crece con la moral que pierde, hasta el máximo con ${
-      R.existentialMorale}, y con el territorio que le ocupan al defensor, hasta el máximo con el ${pct(R.existentialControl)}. Si el otro bando también las tiene, el riesgo baja al ${pct(R.deterrence)}.`;
+      R.existentialMorale}, y con el territorio que le ocupan al defensor, hasta el máximo con el ${pct(R.existentialControl)}. Desde ahí, cada semana seguida sin hablar suma un ${pct(R.brinkGrowth)} a ese riesgo: tarde o temprano, alguien lanza el primer ataque. Si el otro bando también las tiene, el riesgo baja al ${pct(R.deterrence)}.`;
   return `<h3>Armas nucleares</h3>
-    ${level === 'on' ? ladder(step) : ''}
+    ${level === 'on' ? ladder(step) : ''}${edge}
     ${level === 'off' ? '' : rows([[`Riesgo de que ${me} las use esta semana`, chance(risk[side])], [`Riesgo de que ${foe} las use esta semana`, chance(risk[rival])],
     ['En 10 semanas así, de que las use alguno', chance(soon)]])}
     ${level === 'off' ? '' : telephone(b)}
     ${hint(why)}
+    ${guard ? hint(`${guard.text.replace(/\{(\w+)\}/g, (_, id) => name(id))} <a href="${guard.url}" target="_blank" rel="noopener">Fuente</a>`) : ''}
     ${block('Tu bando', own, side)}${block('El rival', enemy, rival)}
     ${level === 'off' ? '' : hint('No hay una orden para usarlas: si alguien las usa, pierden todos.')}`;
 }

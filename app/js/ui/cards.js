@@ -2,7 +2,7 @@
 import { BLOCS, blocOf, membersOf, treatyOf } from '../engine/blocs.js';
 import { CALLED, coalitions } from '../engine/diplomacy.js';
 import { forcePool, medianSpendPerSoldier } from '../engine/forces.js';
-import { METRICS, figure, escapeHtml, list, withNames, NO_DATA } from './format.js';
+import { METRICS, figure, escapeHtml, list, pct, withNames, NO_DATA } from './format.js';
 
 const HELP = 'Envían material';
 const MANY = 8; // allies of one treaty that are shown without unfolding them
@@ -118,21 +118,23 @@ export function renderCompare(element, war, { byId, sources, scope }) {
 }
 
 /**
- * Who is with whom and by which treaty, with the player's say: keep an ally out,
- * decide an ambiguous one, or join alliances and countries to either side.
+ * Who is with whom and by which treaty, with the player's say: keep a country out,
+ * decide an ambiguous one, or bring alliances and countries to either side, to
+ * fight or to send material alone.
  * setup = { attacker, defender, choices }.
  */
 export function renderDiplomacy(element, setup, war, { byId, treaties }) {
   const { attacker, defender, choices } = setup;
   const { joined } = choices;
+  const helping = choices.helping ?? { attacker: [], defender: [] };
   const unfolded = new Set([...element.querySelectorAll('details[open]')].map((d) => d.dataset.key));
-  const open = coalitions({ attacker, defender, choices: { joined } }, treaties).ambiguous;
+  const open = coalitions({ attacker, defender, choices: { joined, helping } }, treaties).ambiguous;
   const allYes = Object.fromEntries(open.map((a) => [a.id, 'si']));
-  const lineup = coalitions({ attacker, defender, choices: { ambiguous: allYes, joined } }, treaties);
+  const lineup = coalitions({ attacker, defender, choices: { ambiguous: allYes, joined, helping } }, treaties);
   const out = new Set(choices.excluded);
   const isAmbiguous = new Set(open.map((a) => a.id));
   const bound = Object.fromEntries(['attacker', 'defender'].map((side) => (
-    [side, lineup[`${side}s`].filter((e) => e.role === 'aliado' && !isAmbiguous.has(e.id))])));
+    [side, lineup[`${side}s`].filter((e) => e.role !== 'principal' && !isAmbiguous.has(e.id))])));
 
   const because = (via) => {
     const bloc = BLOCS.find((b) => b.name === via);
@@ -144,10 +146,11 @@ export function renderDiplomacy(element, setup, war, { byId, treaties }) {
   const toggle = ({ id }) => `<label class="chip"><input type="checkbox" id="ally-${id}" data-ally="${id}" ${
     out.has(id) ? '' : 'checked'}> <span aria-hidden="true">${byId[id].flag}</span> ${escapeHtml(byId[id].name)}</label>`;
 
-  // What can still be joined to a side: whole alliances, and the countries that do not fight with it.
+  // What can still be brought to a side: whole alliances and countries, also those
+  // that are there by treaty, to change how they take part.
   const adding = (side) => {
-    const with_ = new Set([attacker, defender, ...bound[side].map((e) => e.id)]);
-    const blocs = BLOCS.filter(({ id }) => !joined[side].includes(id)).map(({ id, name }) => {
+    const with_ = new Set([attacker, defender, ...joined[side], ...helping[side]]);
+    const blocs = BLOCS.filter(({ id }) => !with_.has(id)).map(({ id, name }) => {
       const n = membersOf(id, treaties).filter((m) => m !== setup[side]).length;
       return `<option value="${id}">${name} (${n} países)</option>`;
     });
@@ -156,7 +159,8 @@ export function renderDiplomacy(element, setup, war, { byId, treaties }) {
       <div><select id="add-${side}"><option value="">Alianza o país…</option>
         <optgroup label="Alianzas">${blocs.join('')}</optgroup>
         <optgroup label="Países">${others.map(({ id, flag, name }) => `<option value="${id}">${flag} ${escapeHtml(name)}</option>`).join('')}</optgroup></select>
-        <button type="button" data-add="${side}">Sumar</button></div></div>`;
+        </div><div><button type="button" data-add="${side}" data-as="joined">Que combata</button>
+        <button type="button" data-add="${side}" data-as="helping">Que envíe material</button></div></div>`;
   };
   const drop = (id, name) => `<button type="button" class="drop" data-drop="${id}" aria-label="Quitar ${escapeHtml(name)}">Quitar</button>`;
 
@@ -171,22 +175,25 @@ export function renderDiplomacy(element, setup, war, { byId, treaties }) {
       groups.get(key).items.push(html);
     };
     for (const entry of bound[side]) {
+      const helps = entry.role === 'socio';
       if (entry.via === CALLED) {
-        add('Los sumaste tú', entry, `<span class="chip called"><span aria-hidden="true">${byId[entry.id].flag}</span> ${
+        add(helps ? HELP : 'Los sumaste tú', entry, `<span class="chip called"><span aria-hidden="true">${byId[entry.id].flag}</span> ${
           escapeHtml(byId[entry.id].name)} ${drop(entry.id, byId[entry.id].name)}</span>`);
-      } else add('Entran en la guerra', entry, toggle(entry));
+      } else add(helps ? HELP : 'Entran en la guerra', entry, toggle(entry));
     }
     for (const m of rest) add(m.role === 'socio' ? HELP : 'Aceptaron combatir', m, nameChip(byId[m.id]));
     const principal = byId[war[side]];
     // An alliance that the player brought and of which nobody can come is still there to take out.
-    for (const id of joined[side].filter(blocOf)) {
-      const { name } = blocOf(id);
-      if (![...groups.values()].some(({ via }) => via === name)) groups.set(id, { key: `${side}|${id}`, title: 'Los sumaste tú', via: name, items: [] });
+    for (const [title, list] of [['Los sumaste tú', joined[side]], [HELP, helping[side]]]) {
+      for (const id of list.filter(blocOf)) {
+        const { name } = blocOf(id);
+        if (![...groups.values()].some(({ via }) => via === name)) groups.set(id, { key: `${side}|${id}`, title, via: name, items: [] });
+      }
     }
     const pact = ({ key, title, via, items }) => {
-      const bloc = BLOCS.find((b) => b.name === via && joined[side].includes(b.id));
+      const bloc = BLOCS.find((b) => b.name === via && (title === HELP ? helping : joined)[side].includes(b.id));
       const chips = `<div class="chips">${items.join('')}</div>`;
-      return `<div class="pact"><p>${bloc ? 'Los sumaste tú' : title}${via === CALLED ? '' : `: ${because(via)}`}${bloc ? ` ${drop(bloc.id, bloc.name)}` : ''}</p>
+      return `<div class="pact"><p>${bloc && title !== HELP ? 'Los sumaste tú' : title}${via === CALLED ? '' : `: ${because(via)}`}${bloc ? ` ${drop(bloc.id, bloc.name)}` : ''}</p>
         ${items.length > MANY ? `<details data-key="${key}" ${unfolded.has(key) ? 'open' : ''}><summary>${items.length} países</summary>${chips}</details>`
     : items.length ? chips : '<p class="muted">Sus miembros ya están en la guerra o en dos bandos.</p>'}</div>`;
     };
@@ -218,7 +225,7 @@ export function renderDiplomacy(element, setup, war, { byId, treaties }) {
 
   element.innerHTML = `
     <h3>Quién está con quién</h3>
-    <p class="hint">${war.week ? 'Quitar o sumar un país aquí vuelve la guerra a la semana 0.' : 'Suma alianzas o países a cualquiera de los dos bandos, para defender o para atacar.'}</p>
+    <p class="hint">${war.week ? 'Quitar o sumar un país aquí vuelve la guerra a la semana 0.' : 'Elige qué países apoyan a cada bando: unos combaten y otros solo envían material. Los que ya tienen un tratado están puestos; puedes quitarlos.'}</p>
     ${bloc('attacker')}${bloc('defender')}
     ${maybes.length ? `<h4>Podrían entrar</h4><ul class="toggles">${maybes.join('')}</ul>` : ''}
     ${why.length ? `<h4>Por qué no entran otros</h4><ul class="notes">${why.join('')}</ul>` : ''}
@@ -235,10 +242,12 @@ export function renderWarnings(element, war, { byId, countries, context }) {
   for (const text of new Set(warned.map((id) => context.warnings[id]))) {
     messages.push(`${names(warned.filter((id) => context.warnings[id] === text))}. ${escapeHtml(text)}`);
   }
-  for (const { sides: [one, two], note, url } of context.ongoing) {
+  for (const { sides: [one, two], note, url, front } of context.ongoing) {
     const meet = (a, b) => a.includes(war.attacker) && b.includes(war.defender);
     if (meet(one, two) || meet(two, one)) {
-      messages.push(`${escapeHtml(note)} <a href="${url}" target="_blank" rel="noopener">Más</a>`);
+      const today = war.front && front ? ` La partida empieza con el frente de hoy: ${names([war.attacker])} ocupa cerca del ${
+        pct(front.occupied)} de ${names([war.defender])}. <a href="${front.url}" target="_blank" rel="noopener">Fuente</a>` : '';
+      messages.push(`${escapeHtml(note)} <a href="${url}" target="_blank" rel="noopener">Más</a>${today}`);
     }
   }
   element.innerHTML = messages.map((m) => `<p>${m}</p>`).join('');

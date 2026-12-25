@@ -331,7 +331,8 @@ export function buildScene(war, data, orders = {}, { viewer = null, small = fals
     const { subsBallistic: count } = byId.get(member.id);
     const port = data.sea?.ports[member.id]?.[0];
     if (!(count > 0) || !port) continue;
-    const spot = fleet?.station ?? offing([port[1], port[2]], data.sea.nodes, data.land);
+    // Those of a country whose fleet fights in a closed sea stay in their own port.
+    const spot = (state.front ? null : fleet?.station) ?? offing([port[1], port[2]], data.sea.nodes, data.land);
     submerged.push({ side, member: member.id, shape: 'missileSub', icons: 1, count, spot, course: heading(geo.front[0], spot) });
   }
   for (const { icons, spot, ...sub } of submerged.filter((s) => s.icons)) {

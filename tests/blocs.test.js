@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { BLOCS, membersOf, treatyOf } from '../app/js/engine/blocs.js';
-import { coalitions } from '../app/js/engine/diplomacy.js';
+import { CALLED, coalitions } from '../app/js/engine/diplomacy.js';
 import { createWar, playWeek } from '../app/js/engine/campaign.js';
 import { aiOrders } from '../app/js/engine/ai.js';
 import { act, options } from '../app/js/engine/statecraft.js';
@@ -79,6 +79,43 @@ test('nobody is on both sides whatever is chosen', () => {
       }
     }
   }
+});
+
+test('a country or an alliance can support a side with material, without fighting', () => {
+  const role = (list, id) => list.find((e) => e.id === id)?.role;
+  const help = (a, d, helping, more = {}) => coalitions({ attacker: a, defender: d, choices: { helping: { attacker: [], defender: [], ...helping }, ...more } }, treaties);
+  // Those who already send material and those who did not: all of them help, nobody fights.
+  const { attackers, defenders } = help('RUS', 'UKR', { defender: ['nato'], attacker: ['IND'] });
+  for (const id of nato) assert.equal(role(defenders, id), 'socio', id);
+  assert.equal(role(attackers, 'IND'), 'socio');
+  assert.equal(attackers.find((e) => e.id === 'IND').via, CALLED);
+  // By its name a country leaves what it was bound to do, to the same side or to the other.
+  assert.equal(role(help('CHN', 'JPN', { defender: ['USA'] }).defenders, 'USA'), 'socio');
+  const turned = help('CHN', 'JPN', { attacker: ['USA'] });
+  assert.equal(role(turned.attackers, 'USA'), 'socio');
+  assert.equal(role(turned.defenders, 'USA'), undefined);
+  // With its alliance, who is already fighting goes on fighting.
+  assert.equal(role(help('CHN', 'JPN', { defender: ['nato'] }).defenders, 'USA'), 'aliado');
+  const both = { joined: { attacker: [], defender: ['nato'] } };
+  assert.equal(role(help('RUS', 'UKR', { defender: ['eu'] }, both).defenders, 'FRA'), 'aliado');
+  assert.equal(role(help('RUS', 'UKR', { defender: ['eu'] }, both).defenders, 'AUT'), 'socio');
+  // In two alliances of opposite sides, it stays out even if it was only going to help.
+  const torn = help('IND', 'CHN', { attacker: ['eu'] }, { joined: { attacker: [], defender: ['nato'] } });
+  assert.ok(![...torn.attackers, ...torn.defenders].some((e) => e.id === 'FRA'));
+});
+
+test('all the material of NATO helps Ukraine, and the setup keeps who helps', () => {
+  const choices = { helping: { attacker: [], defender: ['nato'] }, excluded: ['HUN'] };
+  const war = createWar({ attacker: 'RUS', defender: 'UKR', seed: 1, choices }, data);
+  const helpers = war.sides.defender.members.filter((m) => m.role === 'socio').map((m) => m.id);
+  assert.ok(nato.filter((id) => id !== 'HUN').every((id) => helpers.includes(id)));
+  assert.ok(!helpers.includes('HUN'));
+  assert.ok(war.sides.defender.members.every((m) => m.role !== 'aliado'));
+  const setup = { ...newSetup(), me: 'RUS', rival: 'UKR', who: 'me' };
+  assert.deepEqual(setup.choices.helping, { attacker: [], defender: [] });
+  setup.choices = { ...setup.choices, joined: { attacker: ['PRK'], defender: [] }, helping: { attacker: ['PRK', 'IND'], defender: ['nato', 'IND', 'RUS', 9] } };
+  const kept = checkedSetup(setup, data.countries).choices;
+  assert.deepEqual([kept.joined, kept.helping], [{ attacker: ['PRK'], defender: [] }, { attacker: ['IND'], defender: ['nato'] }]);
 });
 
 test('the war is played with those who were joined, and it can leave one of them out', () => {

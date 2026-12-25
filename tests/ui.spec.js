@@ -13,7 +13,7 @@ let app;
 test.before(async () => { app = await start(); });
 test.after(() => app.close());
 
-const data = Object.fromEntries(['countries', 'bases', 'points', 'treaties', 'industry', 'sea', 'airbases', 'tech']
+const data = Object.fromEntries(['countries', 'bases', 'points', 'treaties', 'industry', 'sea', 'airbases', 'tech', 'context']
   .map((name) => [name, JSON.parse(readFileSync(new URL(`app/data/${name}.json`, root), 'utf8'))]));
 const STATIONS = ['general', 'air', 'sea', 'subs', 'land', 'nuclear', 'intel', 'diplomacy'];
 const ALL = { land: 1, air: 1, sea: 1, posture: 'equilibrada' };
@@ -163,6 +163,44 @@ test('an ally can be kept out of the war', async () => {
   await page.close();
 });
 
+test('a country or an alliance can be chosen to send only material to either side', async () => {
+  const { page, errors } = await open(390);
+  await page.selectOption('#me', 'RUS');
+  await page.selectOption('#rival', 'UKR');
+  await page.click('#options');
+  await page.check('#who-me');
+  await page.click('#friends');
+  assert.equal(await page.getAttribute('#tab-diplomacy', 'aria-selected'), 'true');
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'add-attacker');
+  await page.selectOption('#add-defender', 'nato');
+  await page.click('[data-add="defender"][data-as="helping"]');
+  await page.selectOption('#add-attacker', 'IND');
+  await page.click('[data-add="attacker"][data-as="helping"]');
+  const choices = () => page.evaluate(() => JSON.parse(localStorage.getItem('simulador-de-guerra')).setup.choices);
+  assert.deepEqual((await choices()).helping, { attacker: ['IND'], defender: ['nato'] });
+  // The war of today starts where it is.
+  assert.match(await text(page, '#warnings'), /ocupa cerca del 19\s% de Ucrania/);
+  assert.match(await text(page, '#news'), /siguen en guerra desde 2022/);
+  assert.match(await text(page, '#state'), /19\s%/);
+  assert.doesNotMatch(await text(page, '#state'), /aliado/, 'nobody else fights');
+  await page.uncheck('#ally-CHN');
+  assert.deepEqual((await choices()).excluded, ['CHN']);
+  await page.reload();
+  await page.waitForSelector('html[data-ready]');
+  assert.deepEqual((await choices()).helping, { attacker: ['IND'], defender: ['nato'] });
+  // To the other side, and from helping to fighting.
+  await page.click('#tab-diplomacy');
+  await page.selectOption('#add-defender', 'IND');
+  await page.click('[data-add="defender"][data-as="joined"]');
+  assert.deepEqual((await choices()).helping, { attacker: [], defender: ['nato'] });
+  assert.deepEqual((await choices()).joined, { attacker: [], defender: ['IND'] });
+  assert.match(await text(page, '#state'), /1\u00a0aliado/);
+  await page.click('[data-drop="nato"]');
+  assert.deepEqual((await choices()).helping, { attacker: [], defender: [] });
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
 test('an alliance can be joined to who attacks, member by member, and taken out again', async () => {
   const { page, errors } = await open();
   await page.selectOption('#me', 'USA');
@@ -172,10 +210,10 @@ test('an alliance can be joined to who attacks, member by member, and taken out 
   assert.equal(await page.getAttribute('#tab-diplomacy', 'aria-selected'), 'true');
   assert.equal(await page.evaluate(() => document.activeElement.id), 'add-attacker');
   const joined = () => page.evaluate(() => JSON.parse(localStorage.getItem('simulador-de-guerra')).setup.choices.joined);
-  await page.click('[data-add="attacker"]'); // nobody chosen: nothing happens
+  await page.click('[data-add="attacker"][data-as="joined"]'); // nobody chosen: nothing happens
   assert.deepEqual(await joined(), { attacker: [], defender: [] });
   await page.selectOption('#add-attacker', 'nato');
-  await page.click('[data-add="attacker"]');
+  await page.click('[data-add="attacker"][data-as="joined"]');
   assert.match(await text(page, '#state'), /Ataca · tú · 31\u00a0aliados/);
   assert.match(await text(page, '#news'), /por «OTAN», al lado de Estados Unidos/);
   await page.click('.bloc.attacker summary');
@@ -183,12 +221,12 @@ test('an alliance can be joined to who attacks, member by member, and taken out 
   assert.match(await text(page, '#state'), /30\u00a0aliados/);
   assert.equal(await page.isVisible('#ally-ESP'), true, 'it stays unfolded');
   await page.selectOption('#add-defender', 'RUS');
-  await page.click('[data-add="defender"]');
+  await page.click('[data-add="defender"][data-as="joined"]');
   assert.match(await text(page, '#state'), /Se defiende · 1\u00a0aliado/);
   assert.deepEqual(await joined(), { attacker: ['nato'], defender: ['RUS'] });
   // On the other side it leaves the first one; and the automatic mode plays it too.
   await page.selectOption('#add-defender', 'nato');
-  await page.click('[data-add="defender"]');
+  await page.click('[data-add="defender"][data-as="joined"]');
   assert.deepEqual(await joined(), { attacker: [], defender: ['RUS', 'nato'] });
   await page.check('#mode-auto');
   assert.equal(await page.isVisible('#add-attacker'), true);
@@ -517,7 +555,7 @@ test('pointing at an icon says what it is, the models of the country and the exa
 
 test('pointing at a column says how many tanks it takes; at occupied land, who holds it', async () => {
   for (const [attacker, defender, weeks, pattern] of [
-    ['RUS', 'UKR', 6, /^Rusia · columna hacia el frente \| [\d.]+ soldados y [\d.]+ tanques por tierra\.$/],
+    ['RUS', 'POL', 2, /^Rusia · columna hacia el frente \| [\d.]+ soldados y [\d.]+ tanques por tierra\.$/],
     ['VEN', 'GUY', 6, /^Guyana \| Zona ocupada por Venezuela: [\d,]+\u00a0% del país\.$/]]) {
     const { page } = await open(1280, saved(attacker, defender, weeks));
     const said = await tips(page);
@@ -606,7 +644,7 @@ test('a war that is over cannot be played', async () => {
 });
 
 test('▶ goes on with a war that has just opened, also after another one that ended', async () => {
-  const { game } = saved('CHN', 'JPN', 104, { short: 1 });
+  const { game } = saved('RUS', 'KAZ', 104, { short: 1 });
   const { page } = await open(1280, { game });
   await page.click('#advance'); // its last week
   await page.click('#peace-leave');
@@ -776,11 +814,11 @@ test('when a war ends the map plays its last week and then says how it ended', a
 const won = (attacker, defender) => saved(attacker, defender, 104).game;
 
 test('at the peace table who wins chooses the land, sees its odds and the border moves', async () => {
-  const { page, errors } = await open(1280, { game: won('RUS', 'UKR') });
+  const { page, errors } = await open(1280, { game: won('RUS', 'KAZ') });
   await page.waitForSelector('#peace', { state: 'visible' });
   assert.equal(await page.isVisible('#ending'), false);
   assert.equal(await page.isVisible('#news'), false);
-  assert.match(await text(page, '#peace'), /Mesa de paz\s+Ronda 1 de 3\s+Gana Rusia\. Ocupas el [\d,]+\u00a0% de Ucrania\./);
+  assert.match(await text(page, '#peace'), /Mesa de paz\s+Ronda 1 de 3\s+Gana Rusia\. Ocupas el [\d,]+\u00a0% de Kazajistán\./);
   const painted = () => page.evaluate(() => {
     // The plain red of the land that would change hands.
     const canvas = document.querySelector('#still');
@@ -820,7 +858,7 @@ test('at the peace table who wins chooses the land, sees its odds and the border
 });
 
 test('at the peace table who loses can sign what it is asked, and the new border stays on the map', async () => {
-  const setup = { ...newSetup(), me: 'UKR', rival: 'RUS', who: 'rival' };
+  const setup = { ...newSetup(), me: 'KAZ', rival: 'RUS', who: 'rival' };
   let war = createWar(configOf(setup), data);
   const moves = [];
   while (!war.over) {
@@ -830,7 +868,7 @@ test('at the peace table who loses can sign what it is asked, and the new border
   assert.ok(war.peace.ask > 0, JSON.stringify(war.peace));
   const { page, errors } = await open(390, { game: pack({ setup, moves, orders: ALL, war }), isMobile: true, hasTouch: true });
   await page.waitForSelector('#peace', { state: 'visible' });
-  assert.match(await text(page, '#peace'), /Rusia ocupa el [\d,]+\u00a0% de Ucrania\. Pide quedarse con el [\d,]+\u00a0%\./);
+  assert.match(await text(page, '#peace'), /Rusia ocupa el [\d,]+\u00a0% de Kazajistán\. Pide quedarse con el [\d,]+\u00a0%\./);
   assert.equal(await sideways(page), 0);
   await page.focus('#peace-land');
   await page.keyboard.press('ArrowLeft');
@@ -839,7 +877,7 @@ test('at the peace table who loses can sign what it is asked, and the new border
   await page.keyboard.press('ArrowRight');
   await page.click('#peace-go');
   await page.waitForSelector('#ending', { state: 'visible' });
-  assert.match(await text(page, '#ending'), /Cambia la frontera\s+Ucrania firma la paz y cede a Rusia/);
+  assert.match(await text(page, '#ending'), /Cambia la frontera\s+Kazajistán firma la paz y cede a Rusia/);
   assert.match(await text(page, '#state'), /Cedido [\d,]+\u00a0%/);
   await page.click('#ending [data-end="map"]');
   await page.click('#legend-toggle');
