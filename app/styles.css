@@ -395,6 +395,8 @@ progress { accent-color: var(--defender); }
 .by-country tbody th { padding-left: 8px; hyphens: none; }
 .by-country .total th, .by-country .total td { font-weight: 600; }
 .by-country td small, .by-country th small { display: block; }
+.rebuild small { white-space: nowrap; }
+#rebuild .hint, #ending .rebuild + .hint, #ending .scroll + .hint { margin-top: 8px; }
 #branches, #people { margin-top: 10px; }
 #branches .by-country { margin-top: 0; }
 #people .meter, #people .rows { margin-top: 10px; }

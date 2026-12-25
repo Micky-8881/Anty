@@ -57,15 +57,17 @@ function landWay(from, to, byId, friends) {
  * data = { byId, bases, points, friends, sea } — friends are the ids whose
  * territory may be crossed or whose ports may be used; with `sea` (the network
  * of shipping lanes) the voyage is measured along it, else in a straight line.
+ * `hosts` are the friends that fight on the side of who attacks: they lend their
+ * air bases and, next to the theater, their ports.
  * `via` is the third country from whose land the war is entered, or null.
  */
 export function access(country, theater, data) {
   const friends = new Set(data.friends ?? []);
   const crossing = landWay(country.id, theater.id, data.byId, friends);
   const land = crossing !== null;
-  const port = theater.landlocked
-    ? theater.borders.map((id) => data.byId[id]).find((c) => friends.has(c.id) && !c.landlocked)
-    : theater;
+  const hosts = (data.hosts ?? []).filter((id) => id !== country.id && id !== theater.id);
+  const nextDoor = (ids) => theater.borders.map((id) => data.byId[id]).find((c) => c && ids.has(c.id) && !c.landlocked);
+  const port = (!land && nextDoor(new Set(hosts))) || (theater.landlocked ? nextDoor(friends) : theater);
   const sea = !country.landlocked && Boolean(port);
 
   const route = sea && data.sea ? seaRoute(data.sea, [country.id], port.id) : null;
@@ -82,7 +84,8 @@ export function access(country, theater, data) {
   const basedTroops = inTheater.reduce((sum, base) => sum + base.troops, 0);
   const basedGround = inTheater.reduce((sum, base) => sum + base.army + base.marines, 0);
   const airHome = gapKm(country.id, theater.id, data) <= R.airRangeKm;
-  const airNear = airHome || bases.some((base) => base.air > 0 && within(base, R.airRangeKm));
+  const airNear = airHome || hosts.some((id) => gapKm(id, theater.id, data) <= R.airRangeKm)
+    || bases.some((base) => base.air > 0 && within(base, R.airRangeKm));
   const last = land ? crossing.last : port?.id;
   const via = last && last !== country.id && last !== theater.id ? last : null;
   return { land, sea, weeks, km, route, port: port?.id ?? null, via, basedTroops, basedGround, airHome, airNear };

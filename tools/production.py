@@ -26,6 +26,13 @@ SOURCES = {
                    "url": WIKI + "List_of_countries_by_steel_production"},
     "sipri-top100": {"name": "SIPRI: 100 mayores empresas de armas", "year": 2025,
                      "url": "https://www.sipri.org/databases/armsindustry", "license": "uso no comercial con cita"},
+    "yards": {"name": "UNCTAD, El transporte marítimo en 2025: buques mercantes entregados en 2024", "year": 2024,
+              "url": "https://unctad.org/system/files/official-document/rmt2025ch2_en.pdf"},
+    "yards-small": {"name": "StatRanker, con datos de la UNCTAD: buques mercantes entregados en 2024", "year": 2024,
+                    "url": "https://statranker.org/economy/global-shipbuilding-industry-in-2025-top-10-leading-countries/"},
+    "yards-sgp": {"name": "National Maritime Foundation, con datos de la UNCTAD: buques mercantes entregados en 2024",
+                  "year": 2024,
+                  "url": "https://maritimeindia.org/enhancing-indias-shipbuilding-capacity-an-offshoring-strategy/"},
     "prod-j20": {"name": "Wikipedia: Chengdu J-20 (100–120 al año)", "year": 2025, "url": WIKI + "Chengdu_J-20"},
     "prod-rusi": {"name": "RUSI: poder aéreo ruso y chino (J-16 y J-15, según prensa)", "year": 2025,
                   "url": "https://www.rusi.org/explore-our-research/publications/insights-papers/evolution-russian-and-chinese-air-power-threats",
@@ -91,6 +98,13 @@ PUBLISHED = {
     "PAK": {"aircraft": rate(16, "prod-jf17", 2016, "JF-17 entregados al año; la planta admite 25")},
     "KOR": {"tanks": rate(100, "prod-k2", 2026, "Ritmo actual del K2; capacidad de 120 a 200", press=True)},
     "TUR": {"tanks": rate(96, "prod-altay", 2025, "Capacidad de la línea del Altay", press=True, capacity=True)},
+}
+
+# Percent of the gross tonnage of merchant ships delivered in the world in 2024.
+YARDS = {
+    "yards": {"CHN": 54.6, "KOR": 28.0, "JPN": 12.6, "USA": 0.04},
+    "yards-small": {"VNM": 1.01, "PHL": 0.93, "ITA": 0.64, "DEU": 0.26, "TUR": 0.12, "IND": 0.06, "NOR": 0.04},
+    "yards-sgp": {"SGP": 0.22},
 }
 
 # Countries with a production line of their own, with the article about it.
@@ -192,6 +206,9 @@ def build(raw, countries):
     for kind, listed in MAKES.items():
         for cid, (model, article) in listed.items():
             rows.setdefault(cid, {}).setdefault("makes", {})[kind] = {"model": model, "url": WIKI + article}
+    for source, listed in YARDS.items():
+        for cid, share in listed.items():
+            rows.setdefault(cid, {}).update(yards=share, yardsSrc=source)
     for cid, figures in PUBLISHED.items():
         rows.setdefault(cid, {}).update(figures)
     return {cid: rows[cid] for cid in sorted(rows)}

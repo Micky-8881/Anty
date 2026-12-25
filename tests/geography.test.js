@@ -35,6 +35,16 @@ test('neighbours cross by land at once', () => {
   assert.equal(way.airNear, true);
 });
 
+test('an ally next door lends its air bases and its ports to who attacks', () => {
+  const alone = go('USA', 'IRN');
+  assert.deepEqual([alone.port, alone.via], ['IRN', null]);
+  const hosted = access(byId.USA, byId.IRN, { ...data, friends: ['IRQ'], hosts: ['IRQ'] });
+  assert.deepEqual([hosted.port, hosted.via, hosted.land], ['IRQ', 'IRQ', false]);
+  const cuba = access(byId.CHN, byId.USA, { ...data, friends: ['CUB'], hosts: ['CUB'] });
+  assert.deepEqual([cuba.airNear, cuba.port], [true, 'USA']); // within range, but an island
+  assert.equal(access(byId.CHN, byId.USA, { ...data, friends: ['CUB'] }).airNear, false); // it only sends material
+});
+
 test('a landlocked country far away cannot reach an island', () => {
   const way = go('BOL', 'JPN');
   assert.equal(way.land, false);

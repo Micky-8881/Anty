@@ -48,7 +48,7 @@ test('on its own it goes on like the real one: slowly, and the attacker loses mo
   assert.ok(years.length >= 57, `${years.length} last a year`);
   const [russia, ukraine] = [0, 1].map((k) => median(years.map((y) => y.toll[k])) / 52);
   // CSIS: 1.4 million and 525,000-625,000 in 227 weeks; some 7,700 and 1,000 a week in the first half of 2026.
-  assert.ok(russia > 5500 && russia < 9000, `Russia ${russia}`);
+  assert.ok(russia > 5500 && russia < 8500, `Russia ${russia}`);
   assert.ok(ukraine > 1000 && ukraine < 3500, `Ukraine ${ukraine}`);
   // From November 2022 to December 2026 the part occupied went from 18 % to 19 %.
   const moved = median(years.map((y) => y.control)) - 0.19;
@@ -71,7 +71,7 @@ test('a war without an invasion lasts more than a few months', () => {
   const wars = play('CHN', 'JPN', {}, 60).map((w) => w.war);
   const weeks = median(wars.map((war) => war.week));
   assert.ok(weeks > 35, `${weeks} weeks`);
-  const stopped = wars.filter((war) => war.over.cause === 'sin_invasion');
+  const stopped = wars.filter((war) => ['sin_invasion', 'renuncia', 'paz_impuesta'].includes(war.over.cause));
   assert.ok(stopped.length > 20 && stopped.every((war) => war.week >= R.airCeasefireAfter));
 });
 

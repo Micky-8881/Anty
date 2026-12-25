@@ -230,7 +230,7 @@ test('an ally with a border opens the way by land', () => {
   const lost = (state) => playWeek(state, orders).sides.defender.members[0].toll.soldiers;
   const byLand = start(['TUR']);
   const bySea = structuredClone(byLand);
-  bySea.sides.attacker.members.find((m) => m.id === 'TUR').access.land = false;
+  for (const { access } of bySea.sides.attacker.members) Object.assign(access, { land: false, via: null });
   assert.ok(lost(byLand) > 1.3 * lost(bySea), `${lost(byLand)} ${lost(bySea)}`);
 });
 

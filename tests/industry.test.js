@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { productionRate, surge, damage } from '../app/js/engine/industry.js';
+import { productionRate, surge, damage, yards, replacement, weeklyOutput } from '../app/js/engine/industry.js';
 import { createWar, playWeek, losses } from '../app/js/engine/campaign.js';
 
 const load = (name) => JSON.parse(readFileSync(new URL(`../app/data/${name}.json`, import.meta.url), 'utf8'));
@@ -73,8 +73,39 @@ test('mobilisation raises a peace rate over a year, not a wartime one', () => {
   assert.equal(surge('shells', 104, 1, false), 3);
   assert.equal(surge('tanks', 26, 1, false), 1.5);
   assert.equal(surge('aircraft', 52, 0.5, false), 1.25);
-  assert.equal(surge('ships', 52, 1, false), 1);
+  assert.equal(surge('ships', 52, 1, false), 3);
+  assert.equal(surge('ships', 52, 0, false), 1);
   assert.equal(surge('shells', 52, 1, true), 1);
+});
+
+test('only the countries with big civil shipyards build warships faster in a war', () => {
+  assert.equal(yards(industry.CHN), 1);
+  assert.equal(yards(industry.USA), 0.04);
+  assert.equal(yards(undefined), 0);
+  const speed = (id) => surge('ships', 52, yards(industry[id]), false);
+  assert.ok(speed('CHN') > 2.5 * speed('USA'), `${speed('CHN')} ${speed('USA')}`);
+});
+
+test('how long a country needs to have again what it lost goes by what it builds now', () => {
+  const state = run(war('USA', 'CHN'), 20);
+  const usa = state.sides.attacker.members[0];
+  const { aircraft, ships } = replacement(state, 'attacker', usa);
+  const pace = weeklyOutput(state, 'attacker', usa);
+  assert.ok(near(aircraft.years, (usa.toll.aircraft - usa.built.aircraft) / (52 * pace.aircraft)), JSON.stringify(aircraft));
+  assert.ok(near(ships.years, (usa.toll.ships - usa.built.ships) / (52 * pace.ships)), JSON.stringify(ships));
+  // Nothing left to replace; it does not build them; nobody knows.
+  const alike = (toll, built, rate) => replacement(state, 'attacker', { ...usa, toll: { ...usa.toll, aircraft: toll },
+    built: { ...usa.built, aircraft: built }, rates: { ...usa.rates, aircraft: rate } }).aircraft.years;
+  assert.equal(alike(3, 5, usa.rates.aircraft), 0);
+  assert.equal(alike(3, 0, { perYear: 0, basis: 'none' }), Infinity);
+  assert.equal(alike(3, 0, { perYear: 0, basis: 'unknown' }), null);
+});
+
+test('for the same losses China has its ships again several times sooner than the United States', () => {
+  const state = run(war('USA', 'CHN'), 52);
+  const [usa, china] = [state.sides.attacker.members[0], state.sides.defender.members[0]];
+  const after = (side, member) => replacement(state, side, { ...member, toll: { ...member.toll, ships: 50 }, built: { ...member.built, ships: 0 } }).ships.years;
+  assert.ok(after('attacker', usa) > 3 * after('defender', china), `${after('attacker', usa)} ${after('defender', china)}`);
 });
 
 test('occupied land produces nothing', () => {

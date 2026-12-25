@@ -20,6 +20,13 @@ export const pct1 = (x) => `${tenths(100 * x)}\u00a0%`;
 /** The same for a chance: one that is not zero is never written as zero. */
 export const chance = (x) => (x > 0 && x < 0.0005 ? 'menos del 0,1\u00a0%' : pct1(x));
 
+/** A time in years: «7 meses», «8,4 años», «22 años», «más de 100 años». */
+export function span(years) {
+  const months = Math.max(1, Math.round(12 * years));
+  if (months < 24) return `${months} ${months === 1 ? 'mes' : 'meses'}`;
+  return years > 100 ? 'más de 100 años' : `${years < 10 ? tenths(years) : whole.format(years)} años`;
+}
+
 /** Large figures in words: 1,4 millones, 788.452 millones, 4,4 billones (10¹²). */
 export function big(x) {
   if (x === null || x === undefined) return NO_DATA;

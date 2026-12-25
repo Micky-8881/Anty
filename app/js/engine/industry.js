@@ -5,22 +5,23 @@ import { R } from './params.js';
 
 const WEEKS_PER_YEAR = 52;
 
-export const KINDS = ['tanks', 'aircraft', 'ships', 'shells'];
-
 // Which weight turns each type of ship into points of sea power. The submarines
 // with ballistic missiles (subsBallistic) have none: they do not fight.
 const SHIP_WEIGHT = {
   carriers: 'perCarrier', amphib: 'perAmphib', cruisers: 'perCruiser', destroyers: 'perDestroyer',
   frigates: 'perFrigate', corvettes: 'perCorvette', subsNuclear: 'perSubNuclear', subsConv: 'perSubConv',
 };
-// How many times over wartime mobilisation can raise each kind (ships take years).
-const CEILING = { shells: 'shellSurgeMax', tanks: 'tankSurgeMax', aircraft: 'airSurgeMax' };
+// How many times over wartime mobilisation can raise each kind.
+const CEILING = { shells: R.shellSurgeMax, tanks: R.tankSurgeMax, aircraft: R.airSurgeMax, ships: R.shipSurgeMax };
 
 /** How far its factories could cover its military spending, 0 to 1; null if unknown. */
 export function depth(country, row) {
   if (!(row?.mva > 0) || !(country?.milex > 0)) return null;
   return Math.min(1, row.mva / (R.industryScale * country.milex * 1e6));
 }
+
+/** How far its civil shipyards can turn to warships, 0 to 1. */
+export const yards = (row) => Math.min(1, (row?.yards ?? 0) / R.yardsFull);
 
 function equipment(row, kind, inventory) {
   const published = row?.[kind];
@@ -64,18 +65,22 @@ export function productionRate(country, row, ground) {
 
 /**
  * How many times the peace rate is reached in `week`: the deeper the industry
- * (`h`), the more. Rates already measured in wartime, and maximum capacities,
+ * (`h`; for the ships, the shipyards), the more. Rates already measured in wartime, and maximum capacities,
  * stay as they are (`steady`).
  */
 export function surge(kind, week, h, steady) {
   if (steady || !CEILING[kind]) return 1;
-  return 1 + (R[CEILING[kind]] - 1) * h * Math.min(1, week / R.surgeWeeks);
+  return 1 + (CEILING[kind] - 1) * h * Math.min(1, week / R.surgeWeeks);
 }
 
 /** An island whose sea the attacker controls cannot import what it needs. */
 export const blockaded = (state) => state.island && state.seaShare >= R.blockadeThreshold;
 
-const gdpOf = (side) => side.members.reduce((total, m) => total + m.gdp, 0);
+const gdpOf = (side) => {
+  let total = 0;
+  for (const m of side.members) total += m.gdp;
+  return total;
+};
 
 /** The economic weight of those sanctioning `side`: the rival coalition and third countries. */
 export function sanctionWeight(state, side) {
@@ -113,16 +118,36 @@ export function damage(state, side, member, wartime = false) {
 
 /** What one member turns out this week: units, and points of sea power. */
 export function weeklyOutput(state, side, member) {
-  const out = { tanks: 0, aircraft: 0, ships: 0, navy: 0, shells: 0 };
-  for (const kind of KINDS) {
-    const rate = member.rates[kind];
-    if (!rate.perYear) continue;
-    const steady = rate.wartime || rate.capacity;
-    const factor = surge(kind, state.week, member.depth, steady) * damage(state, side, member, rate.wartime);
-    out[kind] = (rate.perYear / WEEKS_PER_YEAR) * factor;
-    if (kind === 'ships') out.navy = (rate.points / WEEKS_PER_YEAR) * factor;
-  }
-  return out;
+  // Every kind suffers the same but those measured in wartime: worked out once, as every week needs it.
+  let [peace, wartime] = [null, null];
+  const suffers = (rate) => (rate.wartime ? wartime ??= damage(state, side, member, true)
+    : peace ??= damage(state, side, member));
+  const pace = (kind, rate, h) => (rate.perYear
+    ? surge(kind, state.week, h, rate.wartime || rate.capacity) * suffers(rate) : 0);
+  const { tanks, aircraft, ships, shells: rounds } = member.rates;
+  const launched = pace('ships', ships, member.yards);
+  return {
+    tanks: (tanks.perYear / WEEKS_PER_YEAR) * pace('tanks', tanks, member.depth),
+    aircraft: (aircraft.perYear / WEEKS_PER_YEAR) * pace('aircraft', aircraft, member.depth),
+    ships: (ships.perYear / WEEKS_PER_YEAR) * launched,
+    navy: (ships.points / WEEKS_PER_YEAR) * launched,
+    shells: (rounds.perYear / WEEKS_PER_YEAR) * pace('shells', rounds, member.depth),
+  };
+}
+
+/**
+ * How long a member of `side` needs to have again the { tanks, aircraft, ships }
+ * it has `lost` in the war, less what it has `built`, at the pace of this week:
+ * `years` is Infinity if it does not build them and null if nobody knows.
+ */
+export function replacement(state, side, member) {
+  const now = weeklyOutput(state, side, member);
+  return Object.fromEntries(['tanks', 'aircraft', 'ships'].map((kind) => {
+    const [lost, built] = [member.toll[kind], member.built[kind]];
+    const left = Math.max(0, lost - built);
+    const years = left === 0 ? 0 : member.rates[kind].basis === 'unknown' ? null : left / (WEEKS_PER_YEAR * now[kind]);
+    return [kind, { lost, built, years }];
+  }));
 }
 
 /**

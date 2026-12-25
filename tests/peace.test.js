@@ -11,9 +11,9 @@ const data = Object.fromEntries(['countries', 'bases', 'points', 'treaties', 'in
 const near = (a, b, tolerance = 1e-9) => assert.ok(Math.abs(a - b) <= tolerance, `${a} != ${b}`);
 
 // A war that has just ended as it is told; `player` is the side a person commands, if any.
-function ended(result, { control = 0, attacker = 50, defender = 0, player = null, seed = 1, ids = ['PER', 'ECU'] } = {}) {
+function ended(result, { control = 0, attacker = 50, defender = 0, player = null, seed = 1, ids = ['PER', 'ECU'], cause = 'x' } = {}) {
   const state = cloneState(createWar({ attacker: ids[0], defender: ids[1], seed }, data));
-  Object.assign(state, { week: 30, control, over: { result, cause: 'x', reason: 'Fin.' } });
+  Object.assign(state, { week: 30, control, over: { result, cause, reason: 'Fin.' } });
   state.sides.attacker.morale = attacker;
   state.sides.defender.morale = defender;
   convene(state, { attacker: player !== 'attacker', defender: player !== 'defender' });
@@ -42,6 +42,11 @@ test('who won asks for land, as much as it occupies or as Germany lost in 1919',
   assert.equal(defended.winner, 'defender');
   near(defended.held, 0);
   near(defended.most, R.peaceBeyond);
+});
+
+test('a war won without setting foot in the other country moves no border', () => {
+  assert.equal(ended('agresor', { cause: 'paz_impuesta', player: 'attacker' }).peace, null);
+  assert.equal(ended('defensor', { cause: 'renuncia', player: 'defender', defender: 60 }).peace, null);
 });
 
 test('after a ceasefire who attacked talks about the land it holds, if there is some', () => {

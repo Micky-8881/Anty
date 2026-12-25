@@ -1099,6 +1099,7 @@ test('what each country builds can show its source and what it adds to the war',
   assert.match(await text(page, '#industry-source'), /Rusia.*250.*2025.*según prensa/s);
   assert.equal(await page.locator('#industry-source a').count(), 1);
   assert.match(await text(page, '#shells'), /Rusia.*semanas.*Ucrania.*semanas/s);
+  assert.match(await text(page, '#rebuild'), /Cuánto tarda en reponer lo perdido.*Rusia.*perdió.*Ucrania.*no los fabrica/s);
   await page.close();
 });
 
@@ -1174,7 +1175,7 @@ test('the red telephone between the United States and Russia can be called once 
 });
 
 test('when the red telephone rings the war waits, and it can be answered over the map', async () => {
-  const { page, errors } = await open(1280, saved('USA', 'RUS', 21));
+  const { page, errors } = await open(1280, saved('USA', 'RUS', 25));
   assert.equal(await page.isVisible('#ring'), false);
   await page.click('#play');
   await page.waitForSelector('#ring:not([hidden])');

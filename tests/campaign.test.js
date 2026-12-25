@@ -155,11 +155,12 @@ test('a big country does not collapse within weeks', () => {
   }
 });
 
-test('bombing alone does not make a country surrender', () => {
+test('bombing alone does not make a country surrender: at most it accepts the peace of the other', () => {
   for (let seed = 1; seed <= 10; seed++) {
     let state = war('ISR', 'IRN', { seed });
     state = fight(state, 200, { attacker: { land: 0, air: 1, sea: 1 } });
-    assert.notEqual(state.over.result, 'agresor', `seed ${seed}: ${state.over.reason}`);
+    if (state.over.result === 'agresor') assert.equal(state.over.cause, 'paz_impuesta', `seed ${seed}: ${state.over.reason}`);
+    assert.equal(state.control, 0);
   }
 });
 
@@ -183,7 +184,7 @@ test('a country surrenders only after real defeats', () => {
   for (let seed = 1; seed <= 20; seed++) {
     for (const [a, b] of [['RUS', 'UKR'], ['CHN', 'IND'], ['USA', 'IRN']]) {
       const state = fight(war(a, b, { seed }));
-      if (state.over.result !== 'agresor') continue;
+      if (state.over.result !== 'agresor' || state.over.cause === 'paz_impuesta') continue;
       const army = member(state, 'defender', b);
       const lost = army.lost.ground / army.ground.initial;
       assert.ok(state.control >= 0.25 || lost >= 0.4,
@@ -280,9 +281,10 @@ test('convoys remember when they sailed', () => {
   for (const convoy of convoys) assert.ok(convoy.left <= state.week && convoy.left < convoy.arrives, JSON.stringify(convoy));
 });
 
-test('the thousand-war runs can leave the per-country history out', () => {
+test('the thousand-war runs can leave the history out', () => {
   const state = bigWar('CHN', 'JPN');
   state.lite = true;
   const next = playWeek(state);
-  assert.equal(next.history.at(-1).members, undefined);
+  assert.equal(next.week, 1);
+  assert.equal(next.history.length, state.history.length);
 });

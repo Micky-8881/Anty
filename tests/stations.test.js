@@ -39,7 +39,7 @@ test('general: the staff gives its advice only when your orders are different', 
   assert.match(text('general', state, 'defender'), /Tus órdenes son las que propone el Estado Mayor/);
   const orders = { ...aiOrders(state, 'defender'), air: 0.2, posture: 'ofensiva' };
   const other = text('general', state, 'defender', { orders });
-  assert.match(other, /El Estado Mayor propone postura defensiva, ejército al 100 %, aviación al 90 % y flota al 90 %\. Seguir el consejo/);
+  assert.match(other, /El Estado Mayor propone postura defensiva, ejército al 100 %, aviación al 40 % y flota al 90 %\. Seguir el consejo/);
   const over = war('BOL', 'JPN');
   assert.doesNotMatch(text('general', over, 'attacker'), /Estado Mayor|Avanzar 4 semanas/);
   assert.match(html('general', over, 'attacker'), /<fieldset class="orders postures" disabled>/);

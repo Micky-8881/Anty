@@ -128,7 +128,7 @@ test('the tanks of a side are at the front, on their way or at home', () => {
     near(tanksFront + tanksComing + tanksHome, tanks);
     assert.ok(tanksFront > 0 && tanksHome >= 0);
   }
-  const abroad = deployed(war('USA', 'IRN', 2), 'attacker');
+  const abroad = deployed(war('USA', 'CUB', 2), 'attacker');
   assert.ok(abroad.tanksComing > 0, `${abroad.tanksComing}`);
 });
 

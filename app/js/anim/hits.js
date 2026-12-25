@@ -4,6 +4,7 @@ import { fract, dist, between, shifted } from './paths.js';
 
 const GOLDEN = 0.618034;
 const MOST = 5; // of each kind, per side
+const EACH = 4; // explosions for the losses that an icon of the map stands for
 const SIZE = { least: 0.8, most: 1.5, grows: 0.3 }; // of an explosion, with what it stands for
 // Parts of the week: the first strike lands within these, and it is answered after.
 const STRIKE = { from: 0.14, to: 0.4 };
@@ -44,8 +45,8 @@ export function hitsOf(state, scene, teams, stations, gap, { dry = () => false, 
       const hurt = teams[side].filter(({ id }) => lost(id) > 0).sort((a, b) => lost(b.id) - lost(a.id));
       const total = hurt.reduce((sum, { id }) => sum + lost(id), 0);
       if (total < 0.5) return;
-      const n = Math.max(1, Math.min(MOST, Math.round((2 * total) / unit)));
-      const size = Math.max(SIZE.least, Math.min(SIZE.most, ((2 * total) / unit / n) ** SIZE.grows));
+      const n = Math.max(1, Math.min(MOST, Math.round((EACH * total) / unit)));
+      const size = Math.max(SIZE.least, Math.min(SIZE.most, ((EACH * total) / unit / n) ** SIZE.grows));
       for (let i = 0; i < n; i++) {
         // The hardest hit first; each one where it has something.
         const member = hurt[i % Math.min(hurt.length, n)].id;

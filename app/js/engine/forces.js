@@ -6,10 +6,13 @@ const n = (figure) => figure ?? 0;
 // Figures that tell how well a country is documented.
 const KEY_FIELDS = ['milex', 'active', 'tanks', 'aircraft', 'frigates'];
 
+// In dollars of what things cost in the United States: `prices` is how dear they are there.
+const spendPerSoldier = (c) => (c.milex * 1e6) / (c.prices ?? R.pricesUnknown) / c.active;
+
 export function medianSpendPerSoldier(countries) {
   const spends = countries
     .filter((c) => c.milex > 0 && c.active > 0)
-    .map((c) => (c.milex * 1e6) / c.active)
+    .map(spendPerSoldier)
     .sort((a, b) => a - b);
   if (spends.length === 0) return 0;
   const mid = Math.floor(spends.length / 2);
@@ -18,7 +21,7 @@ export function medianSpendPerSoldier(countries) {
 
 export function qualityFactor(country, median) {
   if (!(country.milex > 0 && country.active > 0 && median > 0)) return 1;
-  const ratio = (country.milex * 1e6) / country.active / median;
+  const ratio = spendPerSoldier(country) / median;
   return Math.min(R.qualityMax, Math.max(R.qualityMin, ratio ** R.qualityExponent));
 }
 

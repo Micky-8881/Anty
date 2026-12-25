@@ -45,6 +45,8 @@ SOURCES = {
                   "url": "https://en.wikipedia.org/wiki/United_States_military_deployments"},
     "wb": {"name": "Banco Mundial (población y PIB)", "year": 2025,
            "url": "https://data.worldbank.org", "license": "CC BY 4.0"},
+    "wb-ppp": {"name": "Banco Mundial (PIB a precios de mercado entre PIB a poder de compra)", "year": 2025,
+               "url": "https://data.worldbank.org/indicator/NY.GDP.MKTP.PP.CD", "license": "CC BY 4.0"},
     "wc": {"name": "world-countries (nombres, fronteras, coordenadas)", "year": 2026,
            "url": "https://github.com/mledoze/countries", "license": "ODbL"},
     # What the map is drawn from (maps.py and ground.py).
@@ -112,7 +114,7 @@ NAVY_LISTS = {
     "PAK": "List_of_active_Pakistan_Navy_ships", "NLD": "List_of_active_Royal_Netherlands_Navy_ships",
 }
 
-FIELDS = ["pop", "gdp", "milex", "active", "reserve", "paramilitary", "tanks", "aircraft",
+FIELDS = ["pop", "gdp", "prices", "milex", "active", "reserve", "paramilitary", "tanks", "aircraft",
           "attackHelis", "carriers", "amphib", "cruisers", "destroyers", "frigates", "corvettes",
           "subsNuclear", "subsBallistic", "subsCruise", "subsConv", "nukes"]
 
@@ -189,13 +191,21 @@ def column(header, *words):
 
 
 def load_world_bank(raw, countries):
-    for field in ("pop", "gdp"):
+    latest = {}
+    for field in ("pop", "gdp", "gdpppp"):
         with open(os.path.join(raw, f"wb_{field}.json"), encoding="utf-8") as handle:
             _, rows = json.load(handle)
         for row in rows:
             cid = {"XKX": "UNK"}.get(row["countryiso3code"], row["countryiso3code"])
             if cid in countries.rows and row["value"] is not None:
-                countries.set(cid, field, round(row["value"]), "wb")
+                latest.setdefault(field, {})[cid] = (row["date"], row["value"])
+                if field != "gdpppp":
+                    countries.set(cid, field, round(row["value"]), "wb")
+    # How dear things are next to the United States: 0.5 means that a dollar buys twice as much.
+    for cid, (year, bought) in latest["gdpppp"].items():
+        date, paid = latest["gdp"].get(cid, (None, None))
+        if date == year:
+            countries.set(cid, "prices", round(paid / bought, 3), "wb-ppp")
 
 
 def load_missing_economy(raw, countries):

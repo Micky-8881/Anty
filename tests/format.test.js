@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { big, decimal, exact, num, pct, pct1, withNames } from '../app/js/ui/format.js';
+import { big, decimal, exact, num, pct, pct1, span, withNames } from '../app/js/ui/format.js';
 
 test('the model constants are written exactly, not rounded to one decimal', () => {
   assert.equal(exact(0.06), '0,06');
@@ -9,6 +9,16 @@ test('the model constants are written exactly, not rounded to one decimal', () =
   assert.equal(exact(1.8), '1,8');
   assert.equal(exact(20000), '20.000');
   assert.equal(exact(104), '104');
+});
+
+test('a time is told in months up to two years and then in years', () => {
+  assert.equal(span(0.01), '1 mes');
+  assert.equal(span(0.5), '6 meses');
+  assert.equal(span(1.9), '23 meses');
+  assert.equal(span(1.99), '2 años');
+  assert.equal(span(8.44), '8,4 años');
+  assert.equal(span(21.6), '22 años');
+  assert.equal(span(160), 'más de 100 años');
 });
 
 test('a percentage never breaks before its sign', () => {

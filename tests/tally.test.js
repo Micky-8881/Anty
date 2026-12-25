@@ -65,7 +65,7 @@ test('the losses of the weeks add up to the total, also for who joined late', ()
 test('the reserve of shells starts at the weeks the model says and runs down', () => {
   assert.ok(Math.abs(shellWeeks(war('RUS', 'UKR', 0), 'attacker') - 12) < 1e-9);
   const later = war('IND', 'PAK', 12);
-  assert.ok(shellWeeks(later, 'attacker') < 12);
+  assert.ok(later.sides.attacker.shells < later.sides.attacker.shellsStart);
   assert.ok(shellWeeks(later, 'attacker') >= 0);
 });
 

@@ -8,7 +8,7 @@ import { casualties, population } from '../app/js/engine/tally.js';
 import { techIndex, techLevels } from '../app/js/engine/technology.js';
 import { scores } from '../app/js/ui/facts.js';
 import { technologyHtml } from '../app/js/ui/technology.js';
-import { peopleHtml, branchesHtml } from '../app/js/ui/report.js';
+import { peopleHtml, branchesHtml, rebuildHtml } from '../app/js/ui/report.js';
 
 const read = (name) => JSON.parse(readFileSync(new URL(`../app/data/${name}.json`, import.meta.url), 'utf8'));
 const data = Object.fromEntries(['countries', 'bases', 'points', 'treaties', 'industry', 'sea', 'air', 'tech', 'sources'].map((name) => [name, read(name)]));
@@ -35,6 +35,28 @@ test('the scoreboard has the same losses as the table of countries, week by week
     assert.deepEqual(scores(state, 4), scores(war(a, d, 4)));
     assert.deepEqual(scores(state, 0).attacker, { troops: 0, civilians: 0, aircraft: 0, ships: 0 });
   }
+});
+
+test('the first strike is told with the same figures as the scoreboard', () => {
+  for (let seed = 1; seed <= 25; seed++) {
+    let state = createWar({ attacker: 'CHN', defender: 'JPN', seed }, data);
+    while (state.struck === null || state.struck > state.week || state.week === 0) state = playWeek(state, invasion);
+    const { text } = state.log.find((entry) => /da el primer golpe/.test(entry.text));
+    assert.equal(Number(/pierde ([\d.]+) militares/.exec(text)[1].replaceAll('.', '')), scores(state).defender.troops, `${seed}: ${text}`);
+  }
+});
+
+test('what a war cost says how long each country needs to have it again', () => {
+  const state = war('USA', 'CHN', 30);
+  const said = plain(rebuildHtml(state, byId));
+  assert.match(said, /País Tanques Aviones Buques .*Estados Unidos .*China /);
+  const usa = casualties(state).attacker.find(({ id }) => id === 'USA');
+  assert.match(said, new RegExp(`Estados Unidos .*\\d (años|meses) perdió ${usa.aircraft.toLocaleString('es-ES', { useGrouping: 'always' })} hizo [\\d,]+`));
+  // Who has lost nothing yet has nothing to replace.
+  assert.equal(rebuildHtml(war('USA', 'CHN', 0), byId), '');
+  // Who does not build what it lost, says so; and only the two countries at war if it is asked.
+  assert.match(plain(rebuildHtml(war('RUS', 'UKR', 10), byId, { few: true })), /Ucrania .*no los fabrica/);
+  assert.doesNotMatch(plain(rebuildHtml(state, byId, { few: true })), /Japón/);
 });
 
 test('the losses say how many soldiers, sailors and airmen, and how many are thought dead', () => {

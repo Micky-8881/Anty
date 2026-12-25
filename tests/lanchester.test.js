@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { squareLaw } from '../app/js/engine/lanchester.js';
+import { squareLaw, mixedLaw } from '../app/js/engine/lanchester.js';
 import { makeRng, lognormal } from '../app/js/engine/rng.js';
 
 const close = (got, want, tolerance, label) =>
@@ -21,6 +21,49 @@ test('alpha*a² − beta*b² is conserved', () => {
       close(alpha * a ** 2 - beta * b ** 2, start, 1e-9 * scale, `t=${t}`);
     }
   }
+});
+
+test('with an exponent of 2 the mixed law is the square law', () => {
+  for (const [a0, b0, alpha, beta] of CASES) {
+    const [mixed, square] = [mixedLaw(a0, b0, alpha, beta, 3, 2), squareLaw(a0, b0, alpha, beta, 3)];
+    close(mixed.a, square.a, 1e-9 * a0, 'a');
+    close(mixed.b, square.b, 1e-9 * b0, 'b');
+  }
+});
+
+test('the mixed law matches a step-by-step integration, and equal sides lose the same as in the square law', () => {
+  for (const [a0, b0, alpha, beta] of CASES) {
+    // dA/dt = -beta * B^0.75 * A^0.25: the exponent of the balance is 1.5
+    let a = a0, b = b0;
+    const dt = 1e-3;
+    for (let i = 0; i < 4000; i++) {
+      const [da, db] = [beta * b ** 0.75 * a ** 0.25, alpha * a ** 0.75 * b ** 0.25];
+      const [am, bm] = [a - da * dt / 2, b - db * dt / 2];
+      a -= beta * bm ** 0.75 * am ** 0.25 * dt;
+      b -= alpha * am ** 0.75 * bm ** 0.25 * dt;
+    }
+    const exact = mixedLaw(a0, b0, alpha, beta, 4, 1.5);
+    close(exact.a, a, 1e-3 * a0, 'a');
+    close(exact.b, b, 1e-3 * b0, 'b');
+  }
+  close(mixedLaw(500, 500, 0.02, 0.02, 1, 1.5).a, squareLaw(500, 500, 0.02, 0.02, 1).a, 0.2, 'equal sides');
+});
+
+test('the weaker side costs the stronger one more than in the square law', () => {
+  const lost = (exponent) => 1000 - mixedLaw(1000, 250, 0.05, 0.05, 4, exponent).a;
+  assert.ok(lost(1.5) > 1.2 * lost(2), `${lost(1.5)} ${lost(2)}`);
+});
+
+test('without an enemy nobody loses anything, not even a hair by rounding', () => {
+  for (let n = 1; n < 400; n++) {
+    assert.equal(mixedLaw(n * 1.37, 0, 0.05, 0.05, 1, 1.5).a, n * 1.37);
+    assert.equal(mixedLaw(0, n * 1.37, 0.05, 0.05, 1, 1.5).b, n * 1.37);
+  }
+});
+
+test('a side that has nothing left costs nothing', () => {
+  const { a, b } = mixedLaw(1000, 0, 0.05, 0.05, 1, 1.5);
+  assert.deepEqual([Math.round(a), b], [1000, 0]);
 });
 
 test('matches a step-by-step integration of dA/dt=-beta*B, dB/dt=-alpha*A', () => {

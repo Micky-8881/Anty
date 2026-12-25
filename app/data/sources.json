@@ -67,6 +67,12 @@
   "url": "https://data.worldbank.org",
   "license": "CC BY 4.0"
  },
+ "wb-ppp": {
+  "name": "Banco Mundial (PIB a precios de mercado entre PIB a poder de compra)",
+  "year": 2025,
+  "url": "https://data.worldbank.org/indicator/NY.GDP.MKTP.PP.CD",
+  "license": "CC BY 4.0"
+ },
  "wc": {
   "name": "world-countries (nombres, fronteras, coordenadas)",
   "year": 2026,
@@ -327,6 +333,21 @@
   "year": 2025,
   "url": "https://www.sipri.org/databases/armsindustry",
   "license": "uso no comercial con cita"
+ },
+ "yards": {
+  "name": "UNCTAD, El transporte marítimo en 2025: buques mercantes entregados en 2024",
+  "year": 2024,
+  "url": "https://unctad.org/system/files/official-document/rmt2025ch2_en.pdf"
+ },
+ "yards-small": {
+  "name": "StatRanker, con datos de la UNCTAD: buques mercantes entregados en 2024",
+  "year": 2024,
+  "url": "https://statranker.org/economy/global-shipbuilding-industry-in-2025-top-10-leading-countries/"
+ },
+ "yards-sgp": {
+  "name": "National Maritime Foundation, con datos de la UNCTAD: buques mercantes entregados en 2024",
+  "year": 2024,
+  "url": "https://maritimeindia.org/enhancing-indias-shipbuilding-capacity-an-offshoring-strategy/"
  },
  "prod-j20": {
   "name": "Wikipedia: Chengdu J-20 (100–120 al año)",

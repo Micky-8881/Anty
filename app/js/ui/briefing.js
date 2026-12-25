@@ -269,6 +269,8 @@ function reason(war) {
     case 'ofensiva_rota': return `La ofensiva de ${a} se derrumbó: su moral llegó a cero, sobre todo por ${undoing(war, 'attacker')}.`;
     case 'territorio': return `${a} ocupó el ${pct(war.control)} del territorio de ${d}; con el ${pct(R.objective)}, el modelo le da la victoria.`;
     case 'sin_invasion': return `Sin invasión, los dos bandos acuerdan un alto el fuego. ${skiesAtTheEnd(war)}`;
+    case 'renuncia': return `${a} renuncia sin llegar a invadir: su moral cayó hasta ${num(war.sides.attacker.morale)}, sobre todo por ${undoing(war, 'attacker')}, y la de ${d} sigue en ${num(war.sides.defender.morale)}. ${skiesAtTheEnd(war)}`;
+    case 'paz_impuesta': return `${d}, superado en el aire y en el mar, acepta la paz que le impone ${a} sin que haya invasión. ${skiesAtTheEnd(war)}`;
     default: return said;
   }
 }

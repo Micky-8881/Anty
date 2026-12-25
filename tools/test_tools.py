@@ -316,6 +316,19 @@ class DataTests(unittest.TestCase):
                 if c[field] is not None:
                     self.assertIn(field, c["src"], f"{c['id']}.{field} has no source")
 
+    def test_what_a_dollar_buys_in_each_country(self):
+        with open(os.path.join(DATA, "sources.json"), encoding="utf-8") as handle:
+            sources = json.load(handle)
+        # GDP at market prices over GDP at purchasing power, World Bank, 2025.
+        for cid, prices in {"USA": 1.0, "CHN": 0.473, "RUS": 0.354, "IND": 0.226, "JPN": 0.649}.items():
+            self.assertAlmostEqual(self.rows[cid]["prices"], prices, delta=0.002, msg=cid)
+            self.assertEqual(self.rows[cid]["src"]["prices"], "wb-ppp")
+        self.assertIn("worldbank.org", sources["wb-ppp"]["url"])
+        self.assertIsNone(self.rows["TWN"]["prices"])  # the World Bank does not list it
+        for c in self.rows.values():
+            if c["prices"] is not None:
+                self.assertTrue(0.05 < c["prices"] < 2, f"{c['id']}: {c['prices']}")
+
     def test_us_troops_abroad_come_from_the_2026_report(self):
         with open(os.path.join(DATA, "bases.json"), encoding="utf-8") as f:
             troops = {b["host"]: b["troops"] for b in json.load(f) if b["owner"] == "USA"}
@@ -485,6 +498,15 @@ class IndustryTests(unittest.TestCase):
         self.assertAlmostEqual(self.rows["CHN"]["steel"], 960.8, delta=0.05)
         self.assertEqual(self.rows["USA"]["armsRevenue"], 351820)
         self.assertEqual(self.rows["RUS"]["armsCompanies"], 2)
+
+    def test_the_shipyards_of_the_world(self):
+        share = {cid: row["yards"] for cid, row in self.rows.items() if "yards" in row}
+        self.assertEqual(share["CHN"], 54.6)
+        self.assertEqual(share["USA"], 0.04)
+        self.assertLessEqual(sum(share.values()), 100)
+        for cid in share:
+            self.assertIn(self.rows[cid]["yardsSrc"], self.sources, cid)
+        self.assertGreater(share["CHN"] / share["USA"], 1000)
 
     def test_published_rates_keep_their_source(self):
         self.assertEqual(self.rows["RUS"]["shells"]["perYear"], 3_400_000)

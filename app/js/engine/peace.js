@@ -6,6 +6,7 @@ import { makeRng } from './rng.js';
 import { SIDES, clamp, other } from './roster.js';
 
 const WINNERS = { agresor: 'attacker', defensor: 'defender' };
+const DISTANT = ['paz_impuesta', 'renuncia']; // won in the air and at sea, without setting foot in the other country
 const TRUCES = ['alto_el_fuego', 'estancada'];
 const STEP = 0.005; // between the demands that the computer compares
 const SHARE = new Intl.NumberFormat('es-ES', { maximumFractionDigits: 1 });
@@ -22,7 +23,8 @@ function seats({ over, control }) {
   if (winner) {
     // Nobody advances into the country of the attacker: who defends itself holds nothing there.
     const own = winner === 'attacker' ? held : 0;
-    return { winner, victory: true, held: own, most: Math.max(own, R.peaceBeyond) };
+    const most = DISTANT.includes(over.cause) ? own : Math.max(own, R.peaceBeyond);
+    return most ? { winner, victory: true, held: own, most } : null;
   }
   return TRUCES.includes(over.result) && held ? { winner: 'attacker', victory: false, held, most: held } : null;
 }

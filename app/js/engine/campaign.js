@@ -6,9 +6,9 @@ import { makeRng, lognormal } from './rng.js';
 import { medianSpendPerSoldier } from './forces.js';
 import { access } from './geography.js';
 import { CALLED, coalitions } from './diplomacy.js';
-import { aiOrders } from './ai.js';
+import { aiOrders, survey } from './ai.js';
 import { weeklyOutput, blockaded, sanctionWeight } from './industry.js';
-import { SIDES, other, sum, clamp, fighting, makeMember, losses } from './roster.js';
+import { SIDES, other, sum, clamp, fighting, makeMember, losses, military } from './roster.js';
 import { commitment, present, fight, settled } from './combat.js';
 import { harm } from './civilians.js';
 import { answerer, nuclearRisk, hangUp, closeWeek } from './escalation.js';
@@ -17,7 +17,7 @@ import { convene } from './peace.js';
 export { losses };
 
 /** Shape of the war state; a game saved with another one cannot go on. */
-export const STATE_VERSION = 5;
+export const STATE_VERSION = 6;
 
 const P5 = ['USA', 'GBR', 'FRA', 'RUS', 'CHN'];
 const POSTURES = ['ofensiva', 'equilibrada', 'defensiva'];
@@ -80,6 +80,23 @@ function stage(state) {
   present(state, { attacker: { air: 1, sea: 1 }, defender: { air: 1, sea: 1 } });
 }
 
+// How each country of a side gets to the war. The thousand wars of a simulation
+// have the same few line-ups: it is worked out once for each of them.
+const known = new WeakMap();
+function roads(side, entries, theater, data) {
+  if (!known.has(data)) known.set(data, new Map());
+  const memory = known.get(data);
+  const key = [side, theater.id, ...entries.map((e) => e.id + (e.role === 'socio' ? '-' : '+'))].join(' ');
+  if (!memory.has(key)) {
+    const { byId } = indexed(data);
+    const friends = entries.map((e) => e.id);
+    const hosts = side === 'attacker' ? entries.filter((e) => e.role !== 'socio').map((e) => e.id) : [];
+    const world = { byId, bases: data.bases, points: data.points, sea: data.sea, friends, hosts };
+    memory.set(key, entries.map((e) => access(byId[e.id], theater, world)));
+  }
+  return memory.get(key);
+}
+
 const stock = (member) => R.shellStockWeeks * R.shellsPerPoint * member.ground.initial;
 
 export function createWar({ attacker, defender, choices = {}, seed = 1 }, data) {
@@ -105,10 +122,9 @@ export function createWar({ attacker, defender, choices = {}, seed = 1 }, data) 
   lineup.attackers = lineup.attackers.filter((e) => !excluded.has(e.id));
   lineup.defenders = lineup.defenders.filter((e) => !excluded.has(e.id));
 
-  const buildSide = (entries) => {
-    const friends = entries.map((e) => e.id);
-    const world = { byId, bases: data.bases, points: data.points, sea: data.sea, friends };
-    const members = entries.map((e) => makeMember(e, byId[e.id], median, access(byId[e.id], theater, world),
+  const buildSide = (side, entries) => {
+    const ways = roads(side, entries, theater, data);
+    const members = entries.map((e, i) => makeMember(e, byId[e.id], median, ways[i],
       data.industry ? data.industry[e.id] ?? {} : null, data.tech?.[e.id]));
     // A common reserve of shells: so many weeks of the whole army at war.
     const shells = data.industry ? sum(members.filter((m) => m.role !== 'socio'), stock) : 0;
@@ -148,7 +164,7 @@ export function createWar({ attacker, defender, choices = {}, seed = 1 }, data) 
     mediator: null,
     resolution: null, // who the Security Council has condemned
     condemned: [], // who the General Assembly has condemned
-    sides: { attacker: buildSide(lineup.attackers), defender: buildSide(lineup.defenders) },
+    sides: { attacker: buildSide('attacker', lineup.attackers), defender: buildSide('defender', lineup.defenders) },
     log: [],
     history: [],
     asked: {},
@@ -323,14 +339,15 @@ function advance(state, orders, { groundRate, mass }) {
   return { gained: state.control - before, edge };
 }
 
+const outputOf = (m) => m.output;
+const gdpOf = (m) => m.gdp;
 function economy(state, side) {
-  const gdp = (s) => sum(state.sides[s].members, (m) => m.gdp);
-  const own = gdp(side);
-  const enemy = gdp(other(side));
+  // What each side can bear goes by what it buys at home; sanctions, by its trade in dollars.
+  const [own, enemy] = [sum(state.sides[side].members, outputOf), sum(state.sides[other(side)].members, outputOf)];
   if (!own || !enemy) return 1;
   // The rival coalition, if it sanctions, and any third country that does.
   const against = sanctionWeight(state, side);
-  const sanctions = against ? 1 + R.sanctionsWeight * (against / (against + own)) : 1;
+  const sanctions = against ? 1 + R.sanctionsWeight * (against / (against + sum(state.sides[side].members, gdpOf))) : 1;
   return clamp((enemy / own) ** 0.2, 0.6, 1.8) * sanctions;
 }
 
@@ -384,6 +401,17 @@ function finish(state, result, cause, reason, more = {}) {
 const remaining = (team) => sum(team, (m) => m.ground.home + m.ground.theater + m.ground.reserve
   + sum(m.ground.transit, (t) => t.pts) + m.air.pts + m.navy.pts);
 
+// Who rules the sky and the sea, or null.
+function ahead({ airShare, seaShare, attacker, defender }) {
+  if (Math.min(airShare, seaShare) >= R.imposedShare) return attacker;
+  return Math.max(airShare, seaShare) <= 1 - R.imposedShare ? defender : null;
+}
+
+// Without setting foot in the country, who attacks may dictate the peace if it rules both.
+const imposes = (state, rng) => ahead(state) === state.attacker && rng() < R.imposedOdds;
+const impose = (state) => finish(state, 'agresor', 'paz_impuesta',
+  `{${state.defender}}, superado en el aire y en el mar, acepta la paz que le impone {${state.attacker}}.`);
+
 function judge(state, rng, teams) {
   const a = state.sides.attacker;
   const d = state.sides.defender;
@@ -404,22 +432,28 @@ function judge(state, rng, teams) {
   if (remaining(teams.defender) < 1 && state.control > 0) return finish(state, 'agresor', 'defensor_sin_fuerzas', 'El defensor se queda sin fuerzas.');
   const invading = teams.attacker.some((m) => m.ground.theater > 0 || m.ground.transit.length > 0);
   if (!invading && state.week >= R.airCeasefireAfter && rng() < R.airCeasefireOdds) {
-    const ahead = state.seaShare > 0.6 && state.airShare > 0.6 ? state.attacker
-      : state.seaShare < 0.4 && state.airShare < 0.4 ? state.defender : null;
+    if (a.morale < R.losingMorale && a.morale + R.losingGap <= d.morale) {
+      return finish(state, 'defensor', 'renuncia', `{${state.attacker}} no puede invadir y renuncia: gana el defensor.`);
+    }
+    if (imposes(state, rng)) return impose(state);
+    const best = ahead(state);
     return finish(state, 'alto_el_fuego', 'sin_invasion', 'Sin invasión, los dos bandos acuerdan un alto el fuego'
-      + (ahead ? `; el de {${ahead}} llevaba la ventaja en el aire y el mar.` : '.'));
+      + (best ? `; el de {${best}} llevaba la ventaja en el aire y el mar.` : '.'));
   }
   if (a.morale < 35 && d.morale < 35 && rng() < 0.1) {
+    if (!invading && imposes(state, rng)) return impose(state);
     return finish(state, 'alto_el_fuego', 'agotamiento', 'Los dos bandos, agotados, acuerdan un alto el fuego.');
   }
   if (state.week >= R.maxWeeks) return finish(state, 'estancada', 'dos_anos', `Dos años${state.front ? ' más' : ''} de guerra sin desenlace.`);
   return null;
 }
 
-// `week` holds what the report explains: { why, edge }.
+// `week` holds what the report explains: { why, edge }. The thousand-war runs do not need it.
 function record(state, week = {}) {
+  if (state.lite) return;
   const lost = (side) => losses(state, side).soldiers;
   const entry = {
+    ...week,
     week: state.week,
     control: state.control,
     airShare: state.airShare,
@@ -428,20 +462,16 @@ function record(state, week = {}) {
     moraleDefender: state.sides.defender.morale,
     lostAttacker: lost('attacker'),
     lostDefender: lost('defender'),
+    members: {}, // what each country has lost so far
   };
-  // What each country has lost so far and why; the thousand-war runs do not need it.
-  if (!state.lite) {
-    Object.assign(entry, week);
-    entry.members = {};
-    for (const side of SIDES) {
-      for (const m of fighting(state.sides[side])) entry.members[m.id] = { ...m.toll };
-    }
+  for (const side of SIDES) {
+    for (const m of fighting(state.sides[side])) entry.members[m.id] = { ...m.toll };
   }
   state.history.push(entry);
 }
 
-function cleanOrder(state, side, wanted) {
-  const order = { ...aiOrders(state, side), ...wanted };
+function cleanOrder(state, side, wanted, seen) {
+  const order = { ...aiOrders(state, side, seen), ...wanted };
   for (const key of ['land', 'air', 'sea']) order[key] = clamp(Number(order[key]) || 0, 0, 1);
   if (!POSTURES.includes(order.posture)) order.posture = 'equilibrada';
   return order;
@@ -461,7 +491,7 @@ const WHOLE = new Intl.NumberFormat('es-ES', { useGrouping: 'always' });
 
 function firstStrike(state) {
   const lost = losses(state, 'defender');
-  const parts = [[lost.troops, 'militar', 'militares'], [lost.aircraft, 'avión', 'aviones'], [lost.ships, 'buque', 'buques']]
+  const parts = [[military(lost), 'militar', 'militares'], [lost.aircraft, 'avión', 'aviones'], [lost.ships, 'buque', 'buques']]
     .map(([n, one, many]) => [Math.round(n), one, many]).filter(([n]) => n > 0)
     .map(([n, one, many]) => `${WHOLE.format(n)} ${n === 1 ? one : many}`);
   const cost = parts.length > 1 ? `${parts.slice(0, -1).join(', ')} y ${parts.at(-1)}` : parts[0];
@@ -471,8 +501,9 @@ function firstStrike(state) {
 /** Play one week on `state` itself (the Monte Carlo runs use this to avoid copies). */
 export function stepWeek(state, wanted = {}) {
   if (state.over) return state;
-  const orders = { attacker: cleanOrder(state, 'attacker', wanted.attacker),
-    defender: cleanOrder(state, 'defender', wanted.defender) };
+  const seen = survey(state);
+  const orders = { attacker: cleanOrder(state, 'attacker', wanted.attacker, seen),
+    defender: cleanOrder(state, 'defender', wanted.defender, seen) };
   hangUp(state);
   state.week += 1;
   const rng = makeRng(state.seed ^ Math.imul(state.week, 0x9e3779b1));
@@ -615,8 +646,9 @@ function enlist(state, side, member) {
 export function join(state, side, id, data, { via = 'ayuda pedida', fights = false } = {}) {
   const { byId, median } = indexed(data);
   const friends = state.sides[side].members.map((m) => m.id);
+  const hosts = side === 'attacker' ? fighting(state.sides[side]).map((m) => m.id) : [];
   const way = access(byId[id], byId[state.defender],
-    { byId, bases: data.bases, points: data.points, sea: data.sea, friends });
+    { byId, bases: data.bases, points: data.points, sea: data.sea, friends, hosts });
   const member = makeMember({ id, role: 'socio', via }, byId[id], median, way,
     data.industry ? data.industry[id] ?? {} : null, data.tech?.[id]);
   member.joinWeek = state.week;

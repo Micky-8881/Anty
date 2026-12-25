@@ -171,5 +171,5 @@ test('the thousand wars tell the military and civilian casualties', () => {
 });
 
 test('a game saved by the version before cannot go on with these rules', () => {
-  assert.equal(STATE_VERSION, 5);
+  assert.equal(STATE_VERSION, 6);
 });

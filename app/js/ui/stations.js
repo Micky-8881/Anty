@@ -166,7 +166,7 @@ function land(b) {
     notes.push(expeditionary ? `Lejos de casa puedes enviar como mucho el ${pct(R.expeditionGround)} de tu ejército.`
       : `Como atacante puedes mover como mucho el ${pct(R.attackCommit)} de tu ejército: el resto cuida tus fronteras.`);
     if (!access.land && access.sea && !ashore) {
-      notes.push(`Para desembarcar conviene dominar antes el aire y el mar: el Estado Mayor espera a tener el ${pct(R.invasionControl)} de los dos.`);
+      notes.push(`Para desembarcar conviene dominar antes el aire y el mar: el Estado Mayor espera a tener el ${pct(R.invasionControl)} de los dos y barcos para llevar un ejército suficiente.`);
     }
   } else if (!ashore) notes.push(`Todavía no hay tropas enemigas en ${name(war.defender)}.`);
   if (supply < 0.995) notes.push(`Faltan obuses: tus tropas pelean al ${pct(supply)}.`);

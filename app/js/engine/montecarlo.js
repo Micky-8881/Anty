@@ -18,6 +18,8 @@ export const ENDINGS = {
   territorio: `El atacante ocupa al menos el ${Math.round(100 * R.objective)} % del territorio.`,
   atacante_sin_fuerzas: 'El atacante se queda sin fuerzas.',
   defensor_sin_fuerzas: 'El defensor se queda sin fuerzas.',
+  renuncia: 'El atacante no puede invadir y renuncia: gana el defensor.',
+  paz_impuesta: 'El defensor, superado en el aire y en el mar, acepta la paz que le impone el atacante.',
   sin_invasion: 'Sin invasión, los dos bandos acuerdan un alto el fuego.',
   agotamiento: 'Los dos bandos, agotados, acuerdan un alto el fuego.',
   dos_anos: 'Dos años de guerra sin desenlace.',

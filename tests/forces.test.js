@@ -12,9 +12,9 @@ const nothing = { milex: null, active: null, reserve: null, paramilitary: null, 
 
 test('median spend per soldier uses only countries that have both figures', () => {
   const sample = [
-    { milex: 100, active: 1000 },   // 100 000 per soldier
-    { milex: 300, active: 1000 },   // 300 000
-    { milex: 200, active: 1000 },   // 200 000
+    { milex: 100, active: 1000, prices: 1 },   // 100 000 per soldier
+    { milex: 300, active: 1000, prices: 1 },   // 300 000
+    { milex: 200, active: 1000, prices: 1 },   // 200 000
     { milex: null, active: 5 },
     { milex: 9, active: null },
     { milex: 9, active: 0 },
@@ -23,11 +23,21 @@ test('median spend per soldier uses only countries that have both figures', () =
 });
 
 test('quality is 1 at the median, bounded at both ends and 1 without data', () => {
-  assert.equal(qualityFactor({ milex: 200, active: 1000 }, 200000), 1);
+  assert.equal(qualityFactor({ milex: 200, active: 1000, prices: 1 }, 200000), 1);
   assert.equal(qualityFactor({ milex: 1e9, active: 1000 }, 200000), 1.6);
   assert.equal(qualityFactor({ milex: 1e-9, active: 1000 }, 200000), 0.6);
   assert.equal(qualityFactor({ milex: null, active: 1000 }, 200000), 1);
   assert.equal(qualityFactor({ milex: 100, active: 0 }, 200000), 1);
+});
+
+test('what a country spends counts by what it buys there, not by the market exchange rate', () => {
+  const at = (prices) => qualityFactor({ milex: 100, active: 1000, prices }, 200000);
+  assert.equal(at(0.5), 1); // half the money, and everything costs half
+  assert.ok(at(1) < 1);
+  assert.equal(at(null), at(PARAMS.pricesUnknown.value)); // no figure: the middle country of the world
+  const quality = (id) => qualityFactor(byId[id], medianSpendPerSoldier(countries));
+  assert.ok(quality('USA') < PARAMS.qualityMax.value, `${quality('USA')}`);
+  assert.ok(quality('USA') / quality('CHN') < 1.2, `${quality('USA')} ${quality('CHN')}`);
 });
 
 test('a country without data gives zeros, never NaN, and reports it knows nothing', () => {

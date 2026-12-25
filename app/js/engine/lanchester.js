@@ -24,6 +24,18 @@ export function squareLaw(a0, b0, alpha, beta, t) {
   return { a: Math.max(a, 0), b: Math.max(b, 0), tEnd };
 }
 
+/**
+ * The same with any exponent in the balance: 2 is the square law and 1 the
+ * linear one. The lower, the more the weaker side costs the stronger; two equal
+ * sides lose the same with any of them. The rates are those of the square law.
+ */
+export function mixedLaw(a0, b0, alpha, beta, t, exponent) {
+  if (a0 <= 0 || b0 <= 0) return squareLaw(a0, b0, alpha, beta, t); // nobody to fight
+  const h = exponent / 2;
+  const { a, b, tEnd } = squareLaw(a0 ** h, b0 ** h, h * alpha, h * beta, t);
+  return { a: a ** (1 / h), b: b ** (1 / h), tEnd };
+}
+
 // Only one side (or neither) can hit the other: the losses are linear in time.
 function oneSided(a0, b0, alpha, beta, t) {
   if (alpha <= 0 && beta <= 0) return { a: a0, b: b0, tEnd: Infinity };

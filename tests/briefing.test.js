@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createWar, playWeek, losses, proposeCeasefire, nuclearAlert } from '../app/js/engine/campaign.js';
+import { military } from '../app/js/engine/roster.js';
 import { act } from '../app/js/engine/statecraft.js';
 import { briefing, epilogue, shield } from '../app/js/ui/briefing.js';
 import { big, withNames } from '../app/js/ui/format.js';
@@ -62,7 +63,7 @@ test('the first strike opens the report of its week, with what it cost', () => {
     assert.equal(first.branch, 'strike', `${a}>${d}: ${JSON.stringify(briefing(war[at]))}`);
     const lost = losses(war[at], 'defender');
     const [, said] = first.text.match(/^\{\w+\} da el primer golpe: el bando de \{\w+\} pierde ([\d.]+) militar(?:es)?\b/);
-    assert.equal(written(said), Math.round(lost.troops), first.text);
+    assert.equal(written(said), military(lost), first.text);
     if (lost.troops >= 1000) assert.match(said, /^\d{1,3}(\.\d{3})+$/);
     assert.ok(war.slice(at + 1).every((state) => line(state, 'strike') === undefined), 'only once');
     assert.ok(epilogue(states(a, d, 104).at(-1)).turning.some(({ text }) => /primer golpe/.test(text)), `${a}>${d}: a turning point`);
@@ -238,6 +239,15 @@ test('a war without invasion says who had the air and the sea when it stopped', 
   assert.match(epilogue(war).why, new RegExp(`el bando de \\{JPN\\} dominaba el ${Math.round(100 * (1 - seaShare))}\\s% del mar`));
   assert.match(epilogue(war).why, new RegExp(`${Math.round(100 * Math.max(airShare, 1 - airShare))}\\s% del aire`));
   assert.ok(epilogue(war).turning.some(({ text }) => /La semana más dura: [\d.]+ militares perdidos/.test(text)), JSON.stringify(epilogue(war).turning));
+});
+
+test('who gives up without an invasion, and a peace imposed from the air and the sea, say why', () => {
+  const war = states('USA', 'CHN', 40).at(-1);
+  const ended = (result, cause) => epilogue({ ...war, over: { result, cause, reason: 'x' } });
+  const gave = ended('defensor', 'renuncia');
+  assert.equal(gave.headline, 'Gana {CHN}');
+  assert.match(gave.why, /^\{USA\} renuncia sin llegar a invadir: su moral cayó hasta \d+, sobre todo por .*, y la de \{CHN\} sigue en \d+\. Al terminar/);
+  assert.match(ended('agresor', 'paz_impuesta').why, /^\{CHN\}, superado en el aire y en el mar, acepta la paz que le impone \{USA\} sin que haya invasión\. Al terminar/);
 });
 
 test('a war that is agreed to stop says so', () => {

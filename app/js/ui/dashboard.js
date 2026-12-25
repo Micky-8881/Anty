@@ -1,9 +1,10 @@
 // What the map carries on top: how the war stands, the report of the week, what
 // its icons mean and how it ended.
-import { SIDES } from '../engine/roster.js';
+import { SIDES, military } from '../engine/roster.js';
 import { dead, population } from '../engine/tally.js';
 import { briefing, epilogue } from './briefing.js';
 import { LOSSES, big, escapeHtml, num, withNames } from './format.js';
+import { rebuildHtml } from './report.js';
 import { settlement } from './settlement.js';
 import { TELLING, UNITS } from './units.js';
 
@@ -65,6 +66,7 @@ export function renderLegend(root, scene, { icon, usa, deal = null }) {
 export function renderEnding(root, war, byId, { again }) {
   const { headline, why, turning, cost, study, shield, reached } = epilogue(war);
   const peace = settlement(war, byId);
+  const wait = war.over.result === 'nuclear' ? '' : rebuildHtml(war, byId, { few: true });
   const say = (text) => escapeHtml(withNames(text, byId));
   const name = (side) => `<span aria-hidden="true">${byId[war[side]].flag}</span> ${escapeHtml(byId[war[side]].name)}`;
   const bled = SIDES.some((side) => LOSSES.some(([key]) => cost[side][key] >= 0.5));
@@ -74,7 +76,7 @@ export function renderEnding(root, war, byId, { again }) {
   const estimate = (kind) => line('de ellos, muertos', killed.map((n) => `≈\u00a0${num(n[kind])}`), ' class="part"');
   const { displaced } = population(war);
   const table = () => `<table class="toll"><thead><tr><th>Bajas</th><th class="attacker">Con ${name('attacker')}</th><th class="defender">Con ${name('defender')}</th></tr></thead>
-      <tbody>${LOSSES.map(([key, label]) => line(label, SIDES.map((side) => num(cost[side][key])))
+      <tbody>${LOSSES.map(([key, label]) => line(label, SIDES.map((side) => num(key === 'troops' ? military(cost[side]) : cost[side][key])))
         + (key === 'troops' || key === 'civilians' ? estimate(key) : '')).join('')}
       ${displaced >= 1 ? line('Desplazados', ['—', big(displaced)]) : ''}</tbody></table>`;
   root.innerHTML = `<header class="verdict ${winner.length > 1 ? 'even' : winner[0]}">
@@ -88,6 +90,7 @@ export function renderEnding(root, war, byId, { again }) {
     ${turning.length ? `<h3>Lo que cambió la guerra</h3><ol class="turning">${turning.map(({ week, text }) => (
     `<li><span>${week ? `Semana ${week}` : 'Al empezar'}</span>${say(text)}</li>`)).join('')}</ol>` : ''}
     ${bled ? table() : ''}
+    ${wait ? `<h3>Cuánto tardaría en reponer lo perdido</h3>${wait}` : ''}
     <div class="actions"><button type="button" class="go" data-end="again">${again}</button>
       ${bled ? '<button type="button" data-end="losses">Ver las bajas</button>' : ''}
       ${reached ? '<button type="button" data-end="attack">Ver el ataque</button>' : ''}

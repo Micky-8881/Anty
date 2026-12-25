@@ -1,7 +1,8 @@
 // Who fights on each side, with what, and how their losses are booked.
 import { R } from './params.js';
 import { forcePool } from './forces.js';
-import { depth, productionRate } from './industry.js';
+import { CALLED } from './diplomacy.js';
+import { depth, productionRate, yards } from './industry.js';
 import { techFactor } from './technology.js';
 
 const URBAN = 0.58; // the share of the world that lives in cities, for a country without data
@@ -38,6 +39,8 @@ export function makeMember(entry, country, median, way, row, tech) {
   const pool = forcePool(country, median, techFactor(tech, row?.makes));
   const { ships, crew } = fleet(country);
   const c = country;
+  // Far from home: it keeps part of its forces elsewhere.
+  const expeditionary = !way.land && !way.airHome;
   return {
     id: entry.id,
     role: entry.role,
@@ -47,13 +50,15 @@ export function makeMember(entry, country, median, way, row, tech) {
     urban: tech?.urban ? tech.urban[0] / 100 : URBAN,
     crew,
     ashoreSince: null,
-    // Far from home: it keeps part of its forces elsewhere.
-    expeditionary: !way.land && !way.airHome,
+    expeditionary,
+    // Bound by a treaty to a war across an ocean, where it has no bases: it sends what it did to the Gulf in 1991.
+    contingent: expeditionary && Boolean(entry.via) && entry.via !== CALLED && way.weeks > 1 && !way.basedTroops,
     quality: pool.quality,
     milex: c.milex ?? 0,
     gdp: c.gdp ?? 0,
+    output: (c.gdp ?? 0) / (c.prices ?? R.pricesUnknown), // at the prices of the United States
     nukes: c.nukes ?? 0,
-    lift: pool.lift,
+    lift: pool.lift / Math.max(1, way.weeks), // each week: the farther, the fewer voyages
     joinWeek: 0,
     arrived: false,
     ground: { home: pool.ground, theater: 0, transit: [], reserve: pool.reserve, reserve0: pool.reserve,
@@ -69,6 +74,7 @@ export function makeMember(entry, country, median, way, row, tech) {
     toll: { soldiers: 0, sailors: 0, airmen: 0, civilians: 0, tanks: 0, aircraft: 0, ships: 0 },
     // Industry: its pace, what it has built (units) and added (points).
     depth: depth(country, row) ?? 0,
+    yards: yards(row),
     rates: productionRate(country, row, pool.ground + pool.reserve),
     built: { tanks: 0, aircraft: 0, ships: 0 },
     added: { ground: 0, air: 0, navy: 0 },
@@ -107,6 +113,9 @@ export function bury(member, kind, pts, alive) {
     toll.sailors += R.sailorsLost * member.crew * ships;
   }
 }
+
+/** Soldiers, sailors and airmen in one whole number: rounded one by one, as every table shows them. */
+export const military = ({ soldiers, sailors, airmen }) => Math.round(soldiers) + Math.round(sailors) + Math.round(airmen);
 
 /**
  * Losses of a coalition so far (or of one of its members), in people and

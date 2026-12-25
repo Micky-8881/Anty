@@ -1,9 +1,9 @@
 // What the war costs each country and what its factories can put back.
-import { depth, shellWeeks, weeklyOutput } from '../engine/industry.js';
+import { depth, replacement, shellWeeks, surge, weeklyOutput } from '../engine/industry.js';
 import { PARAMS } from '../engine/params.js';
 import { casualties, dead, population, weekly } from '../engine/tally.js';
 import { smallMultiples } from './charts.js';
-import { LOSSES, num, decimal, big, pct, pct1, escapeHtml, NO_DATA } from './format.js';
+import { LOSSES, num, decimal, big, pct, pct1, exact, span, escapeHtml, NO_DATA } from './format.js';
 
 // How the losses of each kind are told in a chart.
 const TOLD = { troops: 'Bajas militares', civilians: 'Civiles muertos o heridos', tanks: 'Tanques perdidos', aircraft: 'Aviones perdidos',
@@ -53,6 +53,37 @@ export function peopleHtml(war, byId) {
     <p class="hint">Estimaciones del modelo, ajustadas a lo que la ONU registró en Ucrania en 2025.</p>`;
 }
 
+// A part of the world, with the decimals of a small one: 0,04 %.
+const share = (percent) => `${exact(percent)}\u00a0%`;
+const REBUILT = MAKES.filter(([key]) => key !== 'shells');
+
+// How long a country needs to have again what it lost of a kind.
+function rebuilt({ lost, built, years }) {
+  if (lost < 0.5) return '<td>—</td>';
+  const time = years === null ? NO_DATA : years === Infinity ? 'no los fabrica' : years === 0 ? 'ya los repuso' : span(years);
+  return `<td><strong>${time}</strong><small>perdió ${num(lost)}</small><small>hizo ${amount(built)}</small></td>`;
+}
+
+/**
+ * How long each country needs to have again what it has lost, or '' if there is
+ * nothing to replace yet. With `few`, only the two countries the war is about.
+ */
+export function rebuildHtml(war, byId, { few = false } = {}) {
+  const bodies = SIDES.map((side) => {
+    const [first, ...allies] = war.sides[side].members.filter((m) => m.role !== 'socio');
+    const rows = [first, ...few ? [] : allies.sort((a, b) => b.toll.aircraft - a.toll.aircraft || b.toll.ships - a.toll.ships)]
+      .map((member) => ({ id: member.id, parts: REBUILT.map(([key]) => replacement(war, side, member)[key]) }))
+      .filter(({ parts }) => parts.some(({ lost }) => lost >= 0.5))
+      .slice(0, FEW);
+    return rows.length ? `<tbody class="${side}">${rows.map(({ id, parts }) => (
+      `<tr><th scope="row">${named(byId[id])}</th>${parts.map(rebuilt).join('')}</tr>`)).join('')}</tbody>` : '';
+  }).join('');
+  if (!bodies) return '';
+  return `<div class="scroll"><table class="by-country rebuild"><thead><tr><th>País</th>${
+    REBUILT.map(([, label]) => `<th>${label}</th>`).join('')}</tr></thead>${bodies}</table></div>
+    <p class="hint">Tiempo para volver a tener lo perdido al ritmo de fabricación ${war.over ? 'del final de la guerra' : 'de esta semana'}. Cuenta unidades: no distingue un portaaviones de una corbeta.</p>`;
+}
+
 /** One element for the losses and one for the industry; data = { industry, sources, countries }. */
 export function createReport(toll, factories, { byId, data }) {
   toll.innerHTML = `
@@ -74,6 +105,7 @@ export function createReport(toll, factories, { byId, data }) {
     <p class="hint">Lo que cada país fabrica al año y, debajo, lo que ya sumó en esta guerra. Toca una cifra para ver de dónde sale. ≈\u00a0regla del modelo, no un dato.</p>
     <div id="industry"></div>
     <p class="source-line" id="industry-source" aria-live="polite"></p>
+    <div id="rebuild"></div>
     <h3>Reserva de obuses</h3>
     <div id="shells"></div>`;
   const $ = (selector) => toll.querySelector(selector) ?? factories.querySelector(selector);
@@ -203,6 +235,10 @@ export function createReport(toll, factories, { byId, data }) {
       const types = Object.entries(row.ships).map(([type, n]) => `${decimal(n)} ${SHIP_NAMES[type]}`).join(', ');
       parts.push(`Promedio de los que entraron en servicio cada año de 2021 a 2025 (${types}): ${link(data.sources[row.shipsSrc])}.`);
       if (row.shipsNote) parts.push(`${escapeHtml(row.shipsNote)}.`);
+      const most = surge('ships', v('surgeWeeks'), member.yards, false);
+      parts.push(row.yards
+        ? `Sus astilleros entregaron el ${share(row.yards)} de los buques mercantes del mundo en 2024 (${link(data.sources[row.yardsSrc])}): el modelo supone que en guerra pueden pasarse a los de guerra y multiplicar este ritmo hasta por ${decimal(most)}.`
+        : 'No hay dato de sus astilleros civiles, así que en guerra el modelo no acelera este ritmo.');
     } else if (rate.basis === 'unknown') {
       parts.push('Sin dato: el modelo no le suma ninguno.');
     } else if (rate.basis === 'renewal') {
@@ -250,6 +286,8 @@ export function createReport(toll, factories, { byId, data }) {
       $('#people').innerHTML = peopleHtml(war, byId);
       renderWeekly(tally);
       renderIndustry();
+      const wait = rebuildHtml(war, byId);
+      $('#rebuild').innerHTML = wait && `<h3>Cuánto tarda en reponer lo perdido</h3>${wait}`;
       renderShells();
       $('#industry-source').textContent = '';
     },
