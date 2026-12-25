@@ -181,7 +181,7 @@ export function createWar({ attacker, defender, choices = {}, seed = 1 }, data) 
 
   const way = state.sides.attacker.members[0].access;
   if (!way.land && !way.sea && !way.airNear) {
-    finish(state, 'sin_alcance', 'El atacante no puede llegar al territorio del defensor.');
+    finish(state, 'sin_alcance', 'sin_alcance', 'El atacante no puede llegar al territorio del defensor.');
   }
   stage(state);
   record(state);
@@ -472,8 +472,8 @@ function nuclearRisk(state, side) {
   return deterred ? risk * v('deterrence') : risk;
 }
 
-function finish(state, result, reason) {
-  state.over = { result, reason };
+function finish(state, result, cause, reason) {
+  state.over = { result, cause, reason };
   state.log.push({ week: state.week, text: reason });
 }
 
@@ -486,28 +486,28 @@ function judge(state, rng) {
   const d = state.sides.defender;
   for (const side of SIDES) {
     if (rng() < nuclearRisk(state, side)) {
-      return finish(state, 'nuclear', `{${state[side]}} usa armas nucleares: pierden todos.`);
+      return finish(state, 'nuclear', 'nuclear', `{${state[side]}} usa armas nucleares: pierden todos.`);
     }
   }
-  if (a.morale <= 0 && d.morale <= 0) return finish(state, 'estancada', 'Los dos bandos se derrumban a la vez.');
-  if (d.morale <= 0) return finish(state, 'agresor', 'El defensor se derrumba: gana el atacante.');
-  if (a.morale <= 0) return finish(state, 'defensor', 'La ofensiva se derrumba: gana el defensor.');
+  if (a.morale <= 0 && d.morale <= 0) return finish(state, 'estancada', 'ambos_derrumbe', 'Los dos bandos se derrumban a la vez.');
+  if (d.morale <= 0) return finish(state, 'agresor', 'defensor_rendido', 'El defensor se derrumba: gana el atacante.');
+  if (a.morale <= 0) return finish(state, 'defensor', 'ofensiva_rota', 'La ofensiva se derrumba: gana el defensor.');
   if (state.control >= v('objective')) {
-    return finish(state, 'agresor', `El atacante ocupa el ${Math.round(state.control * 100)} % del territorio.`);
+    return finish(state, 'agresor', 'territorio', `El atacante ocupa el ${Math.round(state.control * 100)} % del territorio.`);
   }
-  if (remaining(a) < 1) return finish(state, 'defensor', 'El atacante se queda sin fuerzas.');
-  if (remaining(d) < 1 && state.control > 0) return finish(state, 'agresor', 'El defensor se queda sin fuerzas.');
+  if (remaining(a) < 1) return finish(state, 'defensor', 'atacante_sin_fuerzas', 'El atacante se queda sin fuerzas.');
+  if (remaining(d) < 1 && state.control > 0) return finish(state, 'agresor', 'defensor_sin_fuerzas', 'El defensor se queda sin fuerzas.');
   const invading = fighting(a).some((m) => m.ground.theater > 0 || m.ground.transit.length > 0);
   if (!invading && state.week >= v('airCeasefireAfter') && rng() < v('airCeasefireOdds')) {
     const ahead = state.seaShare > 0.6 && state.airShare > 0.6 ? state.attacker
       : state.seaShare < 0.4 && state.airShare < 0.4 ? state.defender : null;
-    return finish(state, 'alto_el_fuego', 'Sin invasión, los dos bandos acuerdan un alto el fuego'
+    return finish(state, 'alto_el_fuego', 'sin_invasion', 'Sin invasión, los dos bandos acuerdan un alto el fuego'
       + (ahead ? `; el de {${ahead}} llevaba la ventaja en el aire y el mar.` : '.'));
   }
   if (a.morale < 35 && d.morale < 35 && rng() < 0.1) {
-    return finish(state, 'alto_el_fuego', 'Los dos bandos, agotados, acuerdan un alto el fuego.');
+    return finish(state, 'alto_el_fuego', 'agotamiento', 'Los dos bandos, agotados, acuerdan un alto el fuego.');
   }
-  if (state.week >= v('maxWeeks')) return finish(state, 'estancada', 'Dos años de guerra sin desenlace.');
+  if (state.week >= v('maxWeeks')) return finish(state, 'estancada', 'dos_anos', 'Dos años de guerra sin desenlace.');
   return null;
 }
 
@@ -621,7 +621,7 @@ export function proposeCeasefire(state, side) {
   next.asked[key] = next.week;
   const rng = makeRng(next.seed ^ Math.imul(next.week + 1, side === 'attacker' ? 0x1b873593 : 0x2545f491));
   const accepted = rng() < probability;
-  if (accepted) finish(next, 'alto_el_fuego', `{${next[enemy]}} acepta el alto el fuego.`);
+  if (accepted) finish(next, 'alto_el_fuego', 'negociado', `{${next[enemy]}} acepta el alto el fuego.`);
   else next.log.push({ week: next.week, text: `{${next[enemy]}} rechaza el alto el fuego.` });
   return { state: next, probability, accepted };
 }

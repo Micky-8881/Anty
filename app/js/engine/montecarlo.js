@@ -1,0 +1,113 @@
+// Many wars with the computer on both sides: how often each ending happens,
+// how long it takes, what it costs and what decides it.
+import { createWar, stepWeek, losses } from './campaign.js';
+import { coalitions } from './diplomacy.js';
+
+const RESULTS = ['agresor', 'defensor', 'estancada', 'nuclear', 'alto_el_fuego', 'sin_alcance'];
+const METRICS = ['soldiers', 'tanks', 'aircraft', 'ships'];
+const DOMINANT = 0.65; // share of the air or sea that counts as controlling it
+
+/** 95 % Wilson interval for k successes in n trials. */
+export function wilson(k, n) {
+  if (!n) return [0, 1];
+  const z = 1.959964;
+  const p = k / n;
+  const scale = 1 + (z * z) / n;
+  const centre = (p + (z * z) / (2 * n)) / scale;
+  const half = (z * Math.sqrt((p * (1 - p)) / n + (z * z) / (4 * n * n))) / scale;
+  return [Math.max(0, centre - half), Math.min(1, centre + half)];
+}
+
+/** Nearest-rank percentile, q between 0 and 1. */
+export function percentile(values, q) {
+  const sorted = [...values].sort((a, b) => a - b);
+  return sorted[Math.min(sorted.length - 1, Math.max(0, Math.ceil(q * sorted.length) - 1))];
+}
+
+const spread = (values) => ({ p10: percentile(values, 0.1), p50: percentile(values, 0.5),
+  p90: percentile(values, 0.9) });
+
+// Everyone who would fight next to either side if every ambiguous ally joined.
+function allAllies({ attacker, defender }, treaties) {
+  const ambiguous = Object.fromEntries(
+    coalitions({ attacker, defender }, treaties).ambiguous.map((a) => [a.id, 'si']));
+  const lineup = coalitions({ attacker, defender, choices: { ambiguous } }, treaties);
+  return [...lineup.attackers, ...lineup.defenders].filter((e) => e.role === 'aliado').map((e) => e.id);
+}
+
+function runMany(config, data, runs, seed) {
+  const wars = [];
+  for (let i = 0; i < runs; i++) {
+    const state = createWar({ ...config, seed: (Math.imul(seed, 100003) + i) >>> 0 }, data);
+    let landed = false;
+    while (!state.over) {
+      stepWeek(state);
+      landed ||= state.sides.attacker.members.some((m) => m.role !== 'socio' && m.ground.theater > 0);
+    }
+    wars.push({ state, landed });
+  }
+  return wars;
+}
+
+function summarise(wars) {
+  const runs = wars.length;
+  const share = (test) => wars.filter(test).length / runs;
+  const outcomes = {};
+  const ci = {};
+  for (const result of RESULTS) {
+    const k = wars.filter((w) => w.state.over.result === result).length;
+    outcomes[result] = k / runs;
+    ci[result] = wilson(k, runs);
+  }
+  return { outcomes, ci, share };
+}
+
+export function simulate(config, data, { runs = 1000, seed = 1 } = {}) {
+  const wars = runMany(config, data, runs, seed);
+  const { outcomes, ci, share } = summarise(wars);
+
+  const lossSpread = {};
+  for (const side of ['attacker', 'defender']) {
+    const each = wars.map((w) => losses(w.state, side));
+    lossSpread[side] = Object.fromEntries(METRICS.map((m) => [m, spread(each.map((l) => l[m]))]));
+  }
+
+  // The most common way each result happens, with one example sentence.
+  const endings = new Map();
+  for (const { state } of wars) {
+    const { result, cause, reason } = state.over;
+    const entry = endings.get(cause) ?? { result, cause, reason, count: 0 };
+    entry.count++;
+    endings.set(cause, entry);
+  }
+
+  const allies = allAllies(config, data.treaties);
+  let withoutAllies = null;
+  if (allies.length) {
+    const excluded = [...(config.choices?.excluded ?? []), ...allies];
+    const alone = runMany({ ...config, choices: { ...config.choices, excluded } }, data,
+      Math.min(runs, 300), seed);
+    const summary = summarise(alone);
+    withoutAllies = { runs: alone.length, outcomes: summary.outcomes, ci: summary.ci };
+  }
+
+  return {
+    runs,
+    outcomes,
+    ci,
+    weeks: spread(wars.map((w) => w.state.week)),
+    losses: lossSpread,
+    factors: {
+      airAttacker: share((w) => w.state.airShare >= DOMINANT),
+      airDefender: share((w) => w.state.airShare <= 1 - DOMINANT),
+      seaAttacker: share((w) => w.state.seaShare >= DOMINANT),
+      seaDefender: share((w) => w.state.seaShare <= 1 - DOMINANT),
+      landed: share((w) => w.landed),
+      control: spread(wars.map((w) => w.state.control)),
+      endings: [...endings.values()].sort((a, b) => b.count - a.count).slice(0, 4)
+        .map(({ count, ...entry }) => ({ ...entry, share: count / runs })),
+    },
+    allies,
+    withoutAllies,
+  };
+}
