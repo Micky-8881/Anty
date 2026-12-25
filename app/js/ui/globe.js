@@ -10,6 +10,7 @@ import { createStill, write, BODY } from './still.js';
 import { createSprites } from './sprites.js';
 import { createBlasts } from './blast.js';
 import { drawHit, drawFigure, drawContact, drawSonar } from './effects.js';
+import { drawExchange } from './exchange.js';
 import { listen } from './gestures.js';
 import { describe } from './tips.js';
 import { pct1 } from './format.js';
@@ -42,13 +43,15 @@ export function createGlobe(elements, { countries, world, bases, land, ground: i
   const calm = matchMedia('(prefers-reduced-motion: reduce)');
 
   let view = null;
+  let bare = null; // the same without the war, for the nuclear attack that ends it
   let camera = createCamera({ lng: 20, lat: 20, scale: 200 });
-  let framed = null; // 'front' or 'all' while the map shows that, null once it is moved by hand
+  let framed = null; // 'front', 'all' or some places while the map shows that, null once it is moved by hand
   let size = { width: 0, height: 0, ratio: 1 };
   let inset = { top: 0, right: 0, bottom: 0, left: 0 }; // covered by panels
   let boxes = []; // the ones that cover part of what is left
   let moment = 1; // of the week being shown, 0 to 1
   let resting = true; // between weeks
+  let launched = 1; // moment of the nuclear attack that ends a war, 0 to 1
   let touchable = []; // icons on screen: { x, y, icon }
   let spots = []; // the same, of what stands still
   let written = { names: [], held: null }; // over the icons
@@ -67,7 +70,7 @@ export function createGlobe(elements, { countries, world, bases, land, ground: i
 
   function target(what) {
     const next = camera.copy();
-    const places = what === 'all' || !view.scene.focus.length
+    const places = Array.isArray(what) ? what : what === 'all' || !view.scene.focus.length
       ? [...still.patches(view.attackerId), ...still.patches(view.defenderId)] : view.scene.focus;
     const { x0, y0, x1, y1 } = free();
     const edge = EDGE[size.width < PHONE ? 'small' : 'large'];
@@ -156,11 +159,20 @@ export function createGlobe(elements, { countries, world, bases, land, ground: i
     compose();
   }
 
+  // The map without the war: the countries that launch or are reached, and nothing else on them.
+  function strip() {
+    if (!view.exchange) return null;
+    const empty = Object.fromEntries(Object.entries(view.scene).map(([key, value]) => [key, Array.isArray(value) ? [] : value]));
+    return { ...view, scene: { ...empty, occupied: { ...view.scene.occupied, share: [0, 0] } },
+      only: new Set(view.exchange.waves.flatMap(({ by, to }) => [by, ...to])) };
+  }
+  const attacked = () => (resting ? bare : null);
+
   // What stands still, for the moment that the map shows.
   function settleStill() {
     under.setTransform(size.ratio, 0, 0, size.ratio, 0, 0);
     under.clearRect(0, 0, size.width, size.height);
-    ({ spots, ...written } = still.paint(under, camera, view,
+    ({ spots, ...written } = still.paint(under, camera, attacked() ?? view,
       { free: free(), plain: moving && slow, small: size.width < PHONE, playing: !resting }));
   }
   // Whether the front moves in the week being shown.
@@ -177,6 +189,11 @@ export function createGlobe(elements, { countries, world, bases, land, ground: i
     top.clearRect(0, 0, width, height);
     touchable = [];
     const scale = clamp(width / 1000, 0.76, 1);
+    if (attacked()) {
+      drawExchange(top, camera, view.exchange, launched, { blasts, scale });
+      still.paintNames(top, written, bare, moment);
+      return;
+    }
     if (!resting && advancing()) still.advance(top, camera, view, moment, ratio);
     const paint = (icon) => {
       const at = project([icon.lng, icon.lat]);
@@ -291,7 +308,9 @@ export function createGlobe(elements, { countries, world, bases, land, ground: i
   return {
     /** Draw a week of the war as it ends: the coalitions and the scene of buildScene(). */
     show(next, { recentre = false } = {}) {
+      if (next.exchange !== view?.exchange) launched = 1;
       view = next;
+      bare = strip();
       moment = 1;
       resting = true;
       if (!size.width) {
@@ -315,7 +334,12 @@ export function createGlobe(elements, { countries, world, bases, land, ground: i
       framed = null;
       travel(next);
     },
-    /** Frame the 'front', or 'all' of the two main countries. */
+    /** The nuclear attack of the view, at moment `t` (0 to 1). */
+    launch(t) {
+      launched = t;
+      compose();
+    },
+    /** Frame the 'front', 'all' of the two main countries or some places [[lng, lat]]. */
     look(what) {
       if (view) look(what);
     },
@@ -324,14 +348,14 @@ export function createGlobe(elements, { countries, world, bases, land, ground: i
       const starts = resting;
       moment = t;
       resting = false;
-      if (starts && advancing()) settleStill();
+      if (starts && (bare || advancing())) settleStill();
       compose();
     },
     /** The week is over: everything at its place, with what was hit. */
     rest() {
       moment = 1;
       resting = true;
-      if (advancing()) settleStill();
+      if (bare || advancing()) settleStill();
       compose();
     },
     /** The size of the part where the map frames the war, in px; null while it has none. */

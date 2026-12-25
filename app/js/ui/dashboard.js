@@ -63,7 +63,7 @@ export function renderLegend(root, scene, { icon, usa, deal = null }) {
 
 /** How a war that is over ended, and what it cost; `again` is what its first button says. */
 export function renderEnding(root, war, byId, { again }) {
-  const { headline, why, turning, cost, study, shield } = epilogue(war);
+  const { headline, why, turning, cost, study, shield, reached } = epilogue(war);
   const peace = settlement(war, byId);
   const say = (text) => escapeHtml(withNames(text, byId));
   const name = (side) => `<span aria-hidden="true">${byId[war[side]].flag}</span> ${escapeHtml(byId[war[side]].name)}`;
@@ -82,6 +82,7 @@ export function renderEnding(root, war, byId, { again }) {
       <div><small>${war.week ? `Fin de la guerra · semana ${war.week}` : 'No hay guerra'}</small><h2>${say(headline)}</h2></div></header>
     <p>${say(why)}</p>
     ${peace ? `<div class="settled ${peace.kind}"><h3>${peace.title}</h3><p>${say(peace.text)}</p></div>` : ''}
+    ${reached ? `<p class="study">${say(reached)}</p>` : ''}
     ${shield ? `<p class="study">${say(shield.text)} <a href="${shield.url}" target="_blank" rel="noopener">Fuente</a></p>` : ''}
     ${study ? `<p class="study">${escapeHtml(study.text)} <a href="${study.url}" target="_blank" rel="noopener">Ver el estudio</a></p>` : ''}
     ${turning.length ? `<h3>Lo que cambió la guerra</h3><ol class="turning">${turning.map(({ week, text }) => (
@@ -89,5 +90,6 @@ export function renderEnding(root, war, byId, { again }) {
     ${bled ? table() : ''}
     <div class="actions"><button type="button" class="go" data-end="again">${again}</button>
       ${bled ? '<button type="button" data-end="losses">Ver las bajas</button>' : ''}
+      ${reached ? '<button type="button" data-end="attack">Ver el ataque</button>' : ''}
       <button type="button" data-end="map">${peace?.kind === 'signed' ? 'Ver la frontera nueva' : 'Ver el mapa'}</button></div>`;
 }

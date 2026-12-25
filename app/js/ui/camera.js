@@ -45,6 +45,13 @@ class Camera {
     return this.depth(place) > 0.02;
   }
 
+  /** Where a place `high` over the ground is on the screen (1 is the radius of the globe); null behind the globe. */
+  above(place, high) {
+    const [x, y] = this.project(place);
+    const spot = [this.x + (x - this.x) * (1 + high), this.y + (y - this.y) * (1 + high)];
+    return this.visible(place) || Math.hypot(spot[0] - this.x, spot[1] - this.y) > this.scale ? spot : null;
+  }
+
   /** The place under a point of the screen; null outside the globe. */
   invert([x, y]) {
     const [u, w] = [(x - this.x) / this.scale, (this.y - y) / this.scale];

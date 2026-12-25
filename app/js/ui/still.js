@@ -197,7 +197,7 @@ export function createStill({ byId, land, outlines, bases }) {
     const inside = (box) => box.x0 >= free.x0 && box.x1 <= free.x1 && box.y0 >= free.y0 && box.y1 <= free.y1
       && !free.boxes.some((covered) => over(box, covered));
     const members = [...view.attackers.map((m) => ({ ...m, side: 'attacker' })), ...view.defenders.map((m) => ({ ...m, side: 'defender' }))]
-      .filter((m) => m.role !== 'socio').sort((a, b) => (b.role === 'principal') - (a.role === 'principal')).slice(0, NAMES);
+      .filter((m) => (view.only ? view.only.has(m.id) : m.role !== 'socio')).sort((a, b) => (b.role === 'principal') - (a.role === 'principal')).slice(0, NAMES);
     for (const { id, role, side } of members) {
       const strong = role === 'principal';
       const text = strong ? byId[id].name.toLocaleUpperCase('es') : byId[id].name;
@@ -217,6 +217,8 @@ export function createStill({ byId, land, outlines, bases }) {
           return { ...spot, covers: covered(busy) + 5 * covered(shields) + 9 * covered(names.map((n) => n.box)) };
         });
       const best = spots.reduce((a, b) => (b.covers < a.covers || (b.covers === a.covers && b.far < a.far) ? b : a));
+      // With so few names on the whole globe, one that falls on another is left out.
+      if (view.only && names.some((n) => over(best.box, n.box))) continue;
       names.push({ id, side, strong, text, font, x: best.at[0], y: best.at[1], box: best.box });
     }
     return names;
@@ -268,7 +270,7 @@ export function createStill({ byId, land, outlines, bases }) {
         return x > -20 && y > -20 && x < camera.width + 20 && y < camera.height + 20 ? { ...place, x, y } : null;
       };
       // The bases of the United States, if it is fighting.
-      if ([...view.attackers, ...view.defenders].some((m) => m.id === 'USA' && m.role !== 'socio')) {
+      if (!view.only && [...view.attackers, ...view.defenders].some((m) => m.id === 'USA' && m.role !== 'socio')) {
         c.fillStyle = '#ffffff';
         c.strokeStyle = '#0a1119';
         c.lineWidth = 1.5;

@@ -203,9 +203,9 @@ function telephone({ war, side, name }) {
 
 function nuclear(b) {
   const { war, side, rival, byId, name, me, foe } = b;
-  const { level, step, risk, soon } = alert(war);
+  const { level, step, used, risk, soon } = alert(war);
   // Each week in a row at the edge brings the first launch closer.
-  const edge = level === 'on' ? [[me, side], [foe, rival]].filter(([, s]) => war.brink[s] > 0).map(([who, s]) => (
+  const edge = level === 'on' && !war.over ? [[me, side], [foe, rival]].filter(([, s]) => war.brink[s] > 0).map(([who, s]) => (
     `<p class="ringing">${who} lleva ${war.brink[s] === 1 ? '1 semana' : `${war.brink[s]} semanas seguidas`} al borde: el riesgo sube cada semana que pasa sin hablar.</p>`)).join('') : '';
   const guard = shield(war);
   const heads = (s) => fighting(war.sides[s]).filter((m) => m.nukes > 0).map((m) => [name(m.id), num(m.nukes)]);
@@ -218,8 +218,8 @@ function nuclear(b) {
     : `En el modelo solo puede usarlas uno de los dos países en guerra. El peligro crece con la moral que pierde, hasta el máximo con ${
       R.existentialMorale}, y con el territorio que le ocupan al defensor, hasta el máximo con el ${pct(R.existentialControl)}. Desde ahí, cada semana seguida sin hablar suma un ${pct(R.brinkGrowth)} a ese riesgo: tarde o temprano, alguien lanza el primer ataque. Si el otro bando también las tiene, el riesgo baja al ${pct(R.deterrence)}.`;
   return `<h3>Armas nucleares</h3>
-    ${level === 'on' ? ladder(step) : ''}${edge}
-    ${level === 'off' ? '' : rows([[`Riesgo de que ${me} las use esta semana`, chance(risk[side])], [`Riesgo de que ${foe} las use esta semana`, chance(risk[rival])],
+    ${used ? `<p class="ringing">${name(war.over.launch.by)} lanzó el primer ataque${war.over.launch.answer ? ` y ${name(war.over.launch.answer)} respondió` : ''}. El riesgo se cumplió.</p>` : level === 'on' ? ladder(step) : ''}${edge}
+    ${level === 'off' || used ? '' : rows([[`Riesgo de que ${me} las use esta semana`, chance(risk[side])], [`Riesgo de que ${foe} las use esta semana`, chance(risk[rival])],
     ['En 10 semanas así, de que las use alguno', chance(soon)]])}
     ${level === 'off' ? '' : telephone(b)}
     ${hint(why)}

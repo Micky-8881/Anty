@@ -57,11 +57,12 @@ export function createDuel(root, banner, { byId }) {
     /** The state of the war, for the player of `mine`. */
     render(next, mine) {
       war = next;
-      const { level, step } = alert(war);
+      const { level, step, used } = alert(war);
+      const nuclear = used ? ['rung4', 'Guerra nuclear'] : [level === 'on' ? `rung${step}` : '', `Nuclear: ${UNARMED[level] ?? LEVELS[step]}`];
       root.innerHTML = `${side('attacker', mine === 'attacker')}
         <div class="duel-middle"><strong id="week">Semana ${war.week}</strong>
           <div class="holds">${domain('air', 'Aire', mine)}${domain('sea', 'Mar', mine)}</div>
-          <small>${standing(war)} · <span class="alert${level === 'on' ? ` rung${step}` : ''}">Nuclear: ${UNARMED[level] ?? LEVELS[step]}</span></small></div>
+          <small>${standing(war)} · <span class="alert ${nuclear[0]}">${nuclear[1]}</span></small></div>
         ${side('defender', mine === 'defender')}`;
       nodes = [...root.querySelectorAll('[data-kind]')];
       to = scores(war);

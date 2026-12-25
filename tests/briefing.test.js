@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { createWar, playWeek, losses, proposeCeasefire, nuclearAlert } from '../app/js/engine/campaign.js';
 import { act } from '../app/js/engine/statecraft.js';
 import { briefing, epilogue, shield } from '../app/js/ui/briefing.js';
-import { withNames } from '../app/js/ui/format.js';
+import { big, withNames } from '../app/js/ui/format.js';
 
 const data = Object.fromEntries(['countries', 'bases', 'points', 'treaties', 'industry', 'sea']
   .map((name) => [name, JSON.parse(readFileSync(new URL(`../app/data/${name}.json`, import.meta.url), 'utf8'))]));
@@ -302,4 +302,14 @@ test('the shield of the United States is told with its real figures, only where 
   const over = { ...war, over: { result: 'nuclear', cause: 'nuclear', reason: 'x', launch: { by: 'RUS', answer: 'USA' } } };
   assert.equal(epilogue(over).shield.text, against('RUS', 'POL'));
   assert.equal(epilogue({ ...over, over: { result: 'estancada', cause: 'dos_anos', reason: 'x' } }).shield, undefined);
+});
+
+test('the end of a nuclear war says which countries are reached and how many people live there', () => {
+  const war = createWar({ attacker: 'USA', defender: 'RUS', seed: 1 }, data);
+  const end = (launch) => epilogue({ ...war, over: { result: 'nuclear', cause: 'nuclear', reason: 'x', launch } }).reached;
+  const people = new RegExp(`viven ${big(byId.USA.pop + byId.RUS.pop + byId.PRK.pop)} de personas`.replaceAll('.', '\\.'));
+  assert.match(end({ by: 'RUS', answer: 'USA' }), /^El ataque de \{RUS\} alcanza a \{USA\}\. La respuesta de \{USA\} alcanza a \{RUS\} y \{PRK\}\. /);
+  assert.match(end({ by: 'RUS', answer: 'USA' }), people);
+  assert.doesNotMatch(end({ by: 'RUS', answer: null }), /respuesta/);
+  assert.equal(epilogue({ ...war, over: { result: 'estancada', cause: 'dos_anos', reason: 'x' } }).reached, undefined);
 });

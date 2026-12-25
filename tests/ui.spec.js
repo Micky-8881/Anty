@@ -1238,3 +1238,55 @@ test('the last panel says what is assumed, what the map shows and which figures 
   assert.match(about, /13 tipos de armamento[\s\S]*20 soldados por cada 1\.000 habitantes[\s\S]*al borde[\s\S]*nunca fue un teléfono/);
   await page.close();
 });
+
+// A war of all of NATO against Russia that ends with nuclear weapons, a week before the end.
+function lastWeek() {
+  const setup = { ...newSetup(), me: 'RUS', rival: 'UKR', who: 'me' };
+  setup.choices.joined.defender = ['nato'];
+  for (setup.seed = 1; setup.seed < 40; setup.seed++) {
+    const wars = [createWar(configOf(setup), data)];
+    const moves = [];
+    while (!wars.at(-1).over) {
+      moves.push({ do: 'week', orders: aiOrders(wars.at(-1), 'attacker') });
+      wars.push(play(wars.at(-1), 'attacker', moves.at(-1), data).state);
+    }
+    if (wars.at(-1).over.result !== 'nuclear') continue;
+    const [war, { orders }] = [wars.at(-2), moves.pop()];
+    return { game: pack({ setup, moves, orders, war }) };
+  }
+  throw new Error('no war ends that way');
+}
+
+test('a nuclear attack is seen flying over the globe before the card of the ending, and again on request', async () => {
+  const { page, errors } = await open(1280, lastWeek());
+  assert.equal(await page.isVisible('#exchange'), false);
+  await page.click('#advance');
+  await page.waitForSelector('#exchange:not([hidden])');
+  assert.equal(await page.isVisible('#ending'), false, 'the card waits');
+  assert.match(await text(page, '#exchange'), /Primer ataque nuclear[\s\S]*Rusia[\s\S]*Estados Unidos/);
+  assert.match(await text(page, '#exchange'), /al azar/, 'the points are no targets');
+  await page.waitForFunction(() => /Respuesta/.test(document.querySelector('#exchange').innerText));
+  await page.click('#exchange button');
+  assert.equal(await page.isVisible('#exchange'), false);
+  assert.match(await text(page, '#state'), /Guerra nuclear/);
+  assert.match(await text(page, '#ending'), /El ataque de Rusia alcanza a [\s\S]*La respuesta de Estados Unidos alcanza a Rusia/);
+  await page.click('#ending [data-end="attack"]');
+  assert.equal(await page.isVisible('#ending'), false);
+  await page.waitForSelector('#exchange:not([hidden])');
+  await page.selectOption('#rival', 'POL');
+  assert.equal(await page.isVisible('#exchange'), false, 'another war puts it away');
+  assert.equal(await page.isVisible('#ending'), false);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('with reduced motion the nuclear attack is not animated and the card comes at once', async () => {
+  const { page, errors } = await open(390, { ...lastWeek(), reducedMotion: 'reduce' });
+  await page.click('#advance');
+  await page.waitForSelector('#ending:not([hidden])');
+  assert.equal(await page.isVisible('#exchange'), false);
+  assert.match(await text(page, '#ending'), /El ataque de Rusia alcanza a/);
+  assert.ok((await sideways(page)) <= 0);
+  assert.deepEqual(errors, []);
+  await page.close();
+});

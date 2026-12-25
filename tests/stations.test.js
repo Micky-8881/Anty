@@ -197,3 +197,10 @@ test('the names of the countries go escaped', () => {
     if (show) assert.doesNotMatch(html(id, war('CHN', 'JPN', 2), 'attacker', { names }), /Ja<b>/, id);
   }
 });
+
+test('nuclear: once they have been used it says who did it, and no longer a risk', () => {
+  const state = { ...war('USA', 'RUS', 1), brink: { attacker: 0, defender: 3 }, over: { result: 'nuclear', cause: 'nuclear', reason: 'x', launch: { by: 'RUS', answer: 'USA' } } };
+  const said = text('nuclear', state, 'attacker');
+  assert.match(said, /Rusia lanzó el primer ataque y Estados Unidos respondió\. /);
+  assert.doesNotMatch(said, /Calma|Riesgo de que|al borde/);
+});

@@ -35,3 +35,13 @@ La tierra ocupada desde hace años vale para la computadora casi lo mismo sin tr
 
 `choices.helping` = `{ attacker, defender }`, como `joined`: países o alianzas que solo envían material. Por su nombre, un país deja lo que
 tenía pactado; con su alianza, quien ya combate sigue combatiendo.
+
+## El ataque nuclear en el mapa
+
+Cuando una guerra acaba así, antes de la tarjeta final el globo enseña el ataque durante 15 segundos: primero quien lanza (`over.launch.by`),
+luego quien responde (`over.launch.answer`). `anim/exchange.js` lo prepara y `ui/exchange.js` lo dibuja; no cambia el resultado.
+
+- Cada ataque alcanza al país principal del otro bando y a los que combaten con él y tienen armas nucleares. La unidad es el país.
+- Los puntos de salida y de llegada salen al azar dentro del país, y la pantalla lo dice. El mapa quita bases y cuarteles mientras tanto.
+  No hay objetivos reales, ni cuántos misiles, ni qué arma: queda fuera a propósito.
+- «Saltar» pasa a la tarjeta y «Ver el ataque» lo repite. Con movimiento reducido solo quedan dibujadas las trayectorias.

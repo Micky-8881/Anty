@@ -122,7 +122,7 @@ const SOON = 10; // weeks
 /**
  * How close the war is to nuclear weapons. `level` is 'off' (not allowed),
  * 'none' (neither of the two countries has them) or 'on'; then `step` is an
- * index of the LEVELS of escalation.js and `steps` that of each side, `risk` the
+ * index of the LEVELS of escalation.js and `steps` that of each side, `used` that they ended the war, `risk` the
  * chance of each side in the coming week and `soon` that of any of them in ten
  * weeks like it.
  */
@@ -131,7 +131,7 @@ export function alert(state) {
   const risk = each((side) => nuclearAlert(state, side));
   const steps = each((side) => rung(danger(state, side)));
   const armed = SIDES.some((side) => state.sides[side].members[0].nukes > 0);
-  return { level: !state.nuclear ? 'off' : armed ? 'on' : 'none', step: Math.max(steps.attacker, steps.defender), steps, risk,
+  return { level: !state.nuclear ? 'off' : armed ? 'on' : 'none', step: Math.max(steps.attacker, steps.defender), steps, used: state.over?.result === 'nuclear', risk,
     soon: 1 - ((1 - risk.attacker) * (1 - risk.defender)) ** SOON };
 }
 

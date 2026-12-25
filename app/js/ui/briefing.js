@@ -7,8 +7,9 @@ import { garrison } from '../engine/occupation.js';
 import { R } from '../engine/params.js';
 import { fighting } from '../engine/roster.js';
 import { dead } from '../engine/tally.js';
+import { waves } from '../anim/exchange.js';
 import { alert, drafted } from './facts.js';
-import { num, decimal, list, pct } from './format.js';
+import { big, num, decimal, list, pct } from './format.js';
 
 const SIDES = ['attacker', 'defender'];
 const MOST = 7; // lines of a report
@@ -48,6 +49,16 @@ export function shield(war) {
   if (!(enemy.nukes > 2 * SHIELD.interceptors)) return null;
   return { text: `{USA} tiene ${SHIELD.interceptors} interceptores contra misiles intercontinentales, que acertaron en ${SHIELD.hits} de ${
     SHIELD.tests} pruebas. {${enemy.id}} tiene ${num(enemy.nukes)} ojivas: el escudo no pararía un ataque así.`, url: SHIELD.url };
+}
+
+// Which countries a nuclear attack reaches, and how many people live in them.
+function reached(war) {
+  const attacks = waves(war);
+  if (!attacks.length) return null;
+  const hit = new Set(attacks.flatMap(({ to }) => to));
+  const people = SIDES.flatMap((side) => war.sides[side].members).filter((m) => hit.has(m.id)).reduce((sum, m) => sum + m.pop, 0);
+  return [...attacks.map(({ by, to }, i) => `${i ? 'La respuesta' : 'El ataque'} de {${by}} alcanza a ${list(to.map((id) => `{${id}}`))}.`),
+    `En ${hit.size > 1 ? 'esos países' : 'ese país'} viven ${big(people)} ${people >= 1e6 ? 'de ' : ''}personas.`].join(' ');
 }
 
 const TROOPS = ['soldiers', 'sailors', 'airmen'];
@@ -328,7 +339,7 @@ function moments(war) {
 /**
  * How a war that is over ended: { headline, why, turning: [{ week, text }],
  * cost: { attacker, defender } } and, if it was with nuclear weapons, a `study`
- * { text, url } on what that would mean and what the `shield` was worth.
+ * { text, url } on what that would mean, what the `shield` was worth and which countries were `reached`.
  */
 export function epilogue(war) {
   return {
@@ -336,6 +347,6 @@ export function epilogue(war) {
     why: reason(war),
     turning: moments(war),
     cost: Object.fromEntries(SIDES.map((side) => [side, losses(war, side)])),
-    ...(war.over.result === 'nuclear' ? { study: STUDY, shield: shield(war) } : {}),
+    ...(war.over.result === 'nuclear' ? { study: STUDY, shield: shield(war), reached: reached(war) } : {}),
   };
 }
