@@ -1,16 +1,21 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { geoContains } from 'd3';
+import * as topojson from 'topojson-client';
 import { createWar, playWeek } from '../app/js/engine/campaign.js';
 import { PARAMS } from '../app/js/engine/params.js';
 import { buildScene, place } from '../app/js/anim/scene.js';
+import { createLand } from '../app/js/anim/land.js';
 import { distanceKm } from '../app/js/engine/geodesy.js';
 
 const load = (name) => JSON.parse(readFileSync(new URL(`../app/data/${name}.json`, import.meta.url), 'utf8'));
 const data = {
   countries: load('countries'), bases: load('bases'), points: load('points'), treaties: load('treaties'),
-  industry: load('industry'), sea: load('sea'), airbases: load('airbases'),
+  industry: load('industry'), sea: load('sea'), airbases: load('airbases'), world: load('world'),
 };
+data.land = createLand(data, topojson);
+const km = (a, b) => distanceKm({ lng: a[0], lat: a[1] }, { lng: b[0], lat: b[1] });
 const war = (attacker, defender, weeks = 0, orders = {}) => {
   let state = createWar({ attacker, defender, seed: 1 }, data);
   for (let i = 0; i < weeks && !state.over; i++) state = playWeek(state, orders);
@@ -82,7 +87,8 @@ test('a convoy moves along its route towards the theater', () => {
     const icons = [0, 0.5, 1].map((t) => place(scene, t).filter((s) => s.kind === 'convoy')[i]);
     assert.ok(icons[0].progress <= icons[1].progress && icons[1].progress <= icons[2].progress);
     assert.ok(icons[2].progress > icons[0].progress || icons[0].progress === 1);
-    for (const icon of icons) assert.ok(offPath(convoy.path, [icon.lng, icon.lat]) < 0.5, `${convoy.member}`);
+    // In columns beside the route, so not exactly on it.
+    for (const icon of icons) assert.ok(offPath(convoy.path, [icon.lng, icon.lat]) < 3, `${convoy.member}`);
   }
 });
 
@@ -94,7 +100,7 @@ test('a country without forces puts no icons on the map', () => {
 });
 
 test('every icon has a place on the globe at any moment, with or without map data', () => {
-  const bare = { ...data, airbases: undefined, sea: undefined };
+  const bare = { ...data, airbases: undefined, sea: undefined, land: undefined };
   for (const [a, d] of pairs) {
     for (const from of [data, bare]) {
       const scene = buildScene(war(a, d, 5, invasion), from);
@@ -102,7 +108,7 @@ test('every icon has a place on the globe at any moment, with or without map dat
         for (const icon of place(scene, t)) {
           assert.ok(Number.isFinite(icon.lng) && Number.isFinite(icon.lat), `${a}>${d} ${icon.kind} ${icon.lng},${icon.lat}`);
           assert.ok(Math.abs(icon.lat) <= 90 && Math.abs(icon.lng) <= 180, `${a}>${d} ${icon.kind}`);
-          assert.ok(['air', 'ship', 'convoy', 'troop'].includes(icon.kind));
+          assert.ok(['air', 'carrier', 'ship', 'convoy', 'troop'].includes(icon.kind));
         }
       }
     }
@@ -145,9 +151,182 @@ test('the fleet on its way is the part that will fight', () => {
 test('no icon of a convoy is left behind at its port', () => {
   const scene = buildScene(war('CHN', 'TWN', 1, invasion), data);
   const half = scene.convoys.filter((c) => c.p1 >= 0.5);
-  assert.ok(half.length > 8, `${half.length}`);
-  const icons = place({ ...scene, air: [], fleets: [], troops: [], convoys: half }, 1);
+  assert.ok(half.length >= 4, `${half.length}`);
+  const icons = place({ ...scene, air: [], fleets: [], carriers: [], troops: [], convoys: half }, 1);
   for (const [k, icon] of icons.entries()) {
     assert.ok(icon.progress >= half[k].p1 - 0.25, `icono ${k}: ${icon.progress} de ${half[k].p1}`);
   }
+});
+
+// How far a point is from where the attackers came in.
+const depth = (scene, at) => Math.min(...scene.occupied.entry.map((p) => km(p, at)));
+// Points spread evenly over a country, found with d3 and not with the code under test.
+function spread(id, n) {
+  const shape = data.land.shape(id);
+  const ring = shape.geometry.coordinates.flat(2);
+  const [x, y] = [0, 1].map((k) => ring.map((p) => p[k])).map((list) => [Math.min(...list), Math.max(...list)]);
+  const [low, high] = y.map((lat) => Math.sin((lat * Math.PI) / 180));
+  const points = [];
+  for (let i = 0; points.length < n; i++) {
+    const at = [x[0] + ((i * 0.7548776662) % 1) * (x[1] - x[0]),
+      (Math.asin(low + ((i * 0.5698402909) % 1) * (high - low)) * 180) / Math.PI];
+    if (geoContains(shape, at)) points.push(at);
+  }
+  return points;
+}
+
+test('the land drawn as occupied is the share the war says', () => {
+  let seen = 0;
+  for (const [a, d, ...moments] of [['RUS', 'UKR', 0, 18, 30], ['USA', 'IRN', 21, 29], ['USA', 'CUB', 6, 12], ['VEN', 'GUY', 3, 9]]) {
+    const points = spread(d, 2000);
+    for (const weeks of moments) {
+      const state = war(a, d, weeks, invasion);
+      const scene = buildScene(state, data);
+      const drawn = points.filter((at) => depth(scene, at) <= scene.occupied.km).length / points.length;
+      assert.ok(Math.abs(drawn - state.control) <= 0.012, `${a}>${d} s${weeks}: ${drawn} ${state.control}`);
+      if (state.control === 0) assert.equal(scene.occupied.km, 0);
+      if (state.control > 0.05 && state.control < 0.95) seen++;
+    }
+  }
+  assert.ok(seen >= 4, `only ${seen} partly occupied countries looked at`);
+});
+
+test('troops stand on land, each army on its side of the front', () => {
+  for (const [a, d, weeks] of [['CHN', 'JPN', 0], ['CHN', 'JPN', 6], ['RUS', 'UKR', 0], ['RUS', 'UKR', 8],
+    ['USA', 'IRN', 12], ['CHN', 'TWN', 6]]) {
+    const scene = buildScene(war(a, d, weeks, invasion), data);
+    const inside = (at) => geoContains(data.land.shape(d), at);
+    for (const troop of scene.troops) {
+      const where = `${a}>${d} s${weeks} ${troop.member} ${troop.at.map((x) => x.toFixed(2))}`;
+      if (troop.side === 'defender') {
+        assert.ok(inside(troop.at), `${where} is off the land`);
+        assert.ok(depth(scene, troop.at) > scene.occupied.km, `${where} stands on occupied land`);
+      } else if (weeks === 0) {
+        assert.ok(!inside(troop.at), `${where} is already across the border`);
+        assert.ok(km(troop.at, data.land.border(d, [a]).reduce((best, p) => (km(p, troop.at) < km(best, troop.at) ? p : best))) < 120,
+          `${where} is far from the border`);
+      } else {
+        assert.ok(inside(troop.at) || geoContains(data.land.shape(a), troop.at), `${where} is off the land`);
+      }
+    }
+  }
+});
+
+test('ships sail on the sea, apart from each other and by their route', () => {
+  for (const [a, d, weeks] of [['CHN', 'JPN', 2], ['USA', 'IRN', 2], ['USA', 'IRN', 6], ['CHN', 'TWN', 3],
+    ['RUS', 'UKR', 2], ['RUS', 'POL', 3], ['IND', 'PAK', 2], ['GBR', 'ARG', 1], ['ISR', 'IRN', 3]]) {
+    const scene = buildScene(war(a, d, weeks, invasion), data);
+    const ships = place(scene, 0).filter((s) => s.kind === 'ship').map((s, i) => ({ ...s, way: scene.fleets[i].way }));
+    assert.ok(ships.length > 3, `${a}>${d}: ${ships.length}`);
+    // Canals and a few straits are narrower than the map can draw.
+    const aground = ships.filter((s) => data.land.dry([s.lng, s.lat]));
+    assert.ok(aground.length <= Math.max(1, ships.length * 0.1),
+      `${a}>${d} s${weeks}: ${aground.length} of ${ships.length} on land, ${aground.slice(0, 4).map((s) => `${s.member} ${s.lng.toFixed(1)},${s.lat.toFixed(1)}`)}`);
+    for (const ship of ships) {
+      const off = Math.min(...ship.way.points.map((p) => km(p, [ship.lng, ship.lat])));
+      assert.ok(off < 900, `${a}>${d} ${ship.member}: ${off.toFixed(0)} km from its route`);
+    }
+    const spots = new Set(ships.map((s) => `${s.lng.toFixed(1)},${s.lat.toFixed(1)}`));
+    assert.ok(spots.size >= ships.length * 0.75, `${a}>${d} s${weeks}: ${spots.size} places for ${ships.length} ships`);
+  }
+});
+
+test('fleets on station spread over the open water, also when many navies meet on a small sea', () => {
+  for (const [a, d, weeks] of [['RUS', 'POL', 3], ['RUS', 'FIN', 2], ['SWE', 'DNK', 2], ['CHN', 'JPN', 4], ['USA', 'IRN', 8]]) {
+    const scene = buildScene(war(a, d, weeks, invasion), data);
+    for (const t of [0, 0.4, 0.9]) {
+      const ships = place(scene, t).filter((s) => s.kind === 'ship').map((s) => [s.lng, s.lat]);
+      assert.ok(ships.length > 3, `${a}>${d}: ${ships.length}`);
+      const wet = ships.filter((at) => !data.land.dry(at));
+      assert.ok(wet.length >= ships.length * 0.9, `${a}>${d} t${t}: ${wet.length} of ${ships.length} afloat`);
+      const close = ships.filter((at, i) => ships.some((other, j) => j !== i && km(at, other) < 9));
+      assert.ok(close.length <= ships.length * 0.1, `${a}>${d} t${t}: ${close.length} of ${ships.length} on top of each other`);
+    }
+  }
+});
+
+test('a carrier sails with its fleet, and its aircraft fly from it once it is there', () => {
+  const { weeks } = war('USA', 'IRN').sides.attacker.members[0].access;
+  assert.ok(weeks >= 2, `${weeks}`);
+  const [carrier, later] = [0, weeks].map((week) => {
+    const scene = buildScene(war('USA', 'IRN', week, invasion), data);
+    const [icon] = place(scene, 0).filter((s) => s.kind === 'carrier' && s.member === 'USA');
+    const fleet = place(scene, 0).filter((s) => s.kind === 'ship' && s.member === 'USA' && s.sailing);
+    return { icon, fleet, afloat: scene.air.filter((f) => f.member === 'USA' && !f.base).length, front: scene.focus[0] };
+  });
+  assert.ok(carrier.fleet.length > 0);
+  assert.ok(Math.min(...carrier.fleet.map((s) => km([s.lng, s.lat], [carrier.icon.lng, carrier.icon.lat]))) < 400, 'with its fleet');
+  assert.equal(carrier.afloat, 0, 'nothing takes off at the front from a carrier that is still at home');
+  assert.ok(km([later.icon.lng, later.icon.lat], later.front) < 1200, 'at the front when it arrives');
+  assert.ok(later.afloat > 0);
+});
+
+test('on the framed map the ships and the troops do not cover each other', () => {
+  // How many km an icon takes on a map of 633 × 437 px that shows the focus of the scene.
+  const iconKm = (focus) => {
+    const lats = focus.map((p) => p[1]);
+    const [south, north] = [Math.min(...lats), Math.max(...lats)];
+    const turns = focus.map((p) => ((p[0] - focus[0][0] + 540) % 360) - 180);
+    const wide = (Math.max(...turns) - Math.min(...turns)) * 111.2 * Math.cos((((south + north) / 2) * Math.PI) / 180);
+    return 11 * Math.max(wide / 633, ((north - south) * 111.2) / 437);
+  };
+  const both = ['ship', 'troop'];
+  for (const [a, d, weeks, kinds] of [['CHN', 'JPN', 0, both], ['CHN', 'JPN', 4, both], ['RUS', 'UKR', 20, both],
+    ['USA', 'IRN', 8, both], ['CHN', 'TWN', 3, both], ['VEN', 'GUY', 2, both],
+    ['RUS', 'POL', 3, ['ship']]]) { // the army of Kaliningrad has no room on this map
+    const scene = buildScene(war(a, d, weeks, invasion), data);
+    const least = iconKm(scene.focus);
+    for (const kind of kinds) {
+      const spots = place(scene, 0).filter((s) => s.kind === kind).map((s) => [s.lng, s.lat]);
+      const covered = spots.filter((at, i) => spots.some((other, j) => j < i && km(at, other) < least));
+      assert.ok(covered.length <= spots.length * 0.15, `${a}>${d} s${weeks}: ${covered.length} of ${spots.length} ${kind}s covered`);
+    }
+  }
+});
+
+test('the fleet of an ally comes to where the war is, not to the closest port of the country', () => {
+  const state = war('CHN', 'JPN', 0);
+  const landing = state.sides.attacker.members[0].access.route.path.at(-1);
+  const scene = buildScene(state, data);
+  const allied = scene.fleets.filter((f) => f.member === 'USA');
+  assert.ok(allied.length > 0);
+  for (const { way } of allied) assert.ok(km(way.points.at(-1), landing) < 5, `${way.points.at(-1)} is not ${landing}`);
+});
+
+test('transports sail on the sea too', () => {
+  for (const [a, d, weeks] of [['CHN', 'JPN', 4], ['USA', 'IRN', 3], ['CHN', 'TWN', 2], ['USA', 'CUB', 1]]) {
+    const scene = buildScene(war(a, d, weeks, invasion), data);
+    const transports = place(scene, 0.5).filter((s) => s.kind === 'convoy' && !s.land && s.progress > 0.1 && s.progress < 0.9);
+    const aground = transports.filter((s) => data.land.dry([s.lng, s.lat]));
+    assert.ok(aground.length <= transports.length * 0.15, `${a}>${d}: ${aground.length} of ${transports.length} on land`);
+  }
+});
+
+test('the sea lanes drawn are the ones somebody is sailing', () => {
+  const scene = buildScene(war('CHN', 'JPN', 12, invasion), data);
+  const sailing = [...scene.fleets.filter((f) => f.sailing).map((f) => f.way.points), ...scene.convoys.map((c) => c.path)];
+  for (const { points } of scene.routes) assert.ok(sailing.includes(points));
+  const first = buildScene(war('CHN', 'JPN'), data);
+  assert.ok(first.routes.some((r) => r.side === 'attacker'));
+  assert.ok(!first.routes.some((r) => km(r.points.at(-1), [121, 38]) < 900 && r.side === 'defender'), 'the fleet at home sails nowhere');
+});
+
+test('the map is framed on the front: the land fought over, the bases in use and the ships there', () => {
+  for (const [a, d, weeks, widest] of [['RUS', 'UKR', 8, 2600], ['CHN', 'JPN', 2, 3200], ['USA', 'IRN', 12, 3600],
+    ['VEN', 'GUY', 2, 1600], ['UKR', 'RUS', 4, 3600], ['CHN', 'TWN', 2, 1600]]) {
+    const { focus, troops } = buildScene(war(a, d, weeks, invasion), data);
+    const wide = Math.max(...focus.flatMap((p) => focus.map((q) => km(p, q))));
+    assert.ok(wide < widest, `${a}>${d}: ${wide.toFixed(0)} km across`);
+    const [west, east] = [Math.min(...focus.map((p) => p[0])), Math.max(...focus.map((p) => p[0]))];
+    const [south, north] = [Math.min(...focus.map((p) => p[1])), Math.max(...focus.map((p) => p[1]))];
+    for (const { at } of troops) {
+      assert.ok(at[0] > west - 1.5 && at[0] < east + 1.5 && at[1] > south - 1.5 && at[1] < north + 1.5,
+        `${a}>${d}: troops at ${at.map((x) => x.toFixed(1))} out of the frame`);
+    }
+  }
+});
+
+test('a war with a country the map does not draw is framed too', () => {
+  const { focus } = buildScene(war('AUS', 'TUV'), data);
+  assert.ok(focus.length > 0 && focus.every((p) => p.every(Number.isFinite)));
 });

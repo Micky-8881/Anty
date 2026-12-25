@@ -60,3 +60,13 @@ test('without ports the straight-line distance is used', () => {
   assert.equal(way.km, Math.round(distanceKm(byId.CHN, byId.JPN)));
   assert.equal(way.sea, true);
 });
+
+test('a route can go to one port of a country instead of the closest', () => {
+  const closest = seaRoute(sea, ['USA'], 'JPN');
+  const chosen = sea.ports.JPN.map(([name]) => name).filter((name) => name !== closest.to)[0];
+  const route = seaRoute(sea, ['USA'], 'JPN', { port: chosen });
+  assert.equal(route.to, chosen);
+  assert.ok(route.km >= closest.km);
+  assert.deepEqual(seaRoute(sea, ['USA'], 'JPN'), closest);
+  assert.equal(seaRoute(sea, ['USA'], 'JPN', { port: 'no such port' }), null);
+});

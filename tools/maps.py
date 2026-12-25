@@ -3,9 +3,9 @@
 Usage: python3 tools/maps.py RAW_DIR   (files from fetch.py)
 
 Air bases: Wikipedia lists for China, the United States, India, Pakistan,
-Russia (with those it holds in occupied Crimea), North Korea and Taiwan; the
-active bases of Japan, Germany and the United Kingdom; elsewhere the airports with a military name in `airportsdata` (MIT), completed
-with civil airports up to five.
+Russia (with those it holds in occupied Crimea) and North Korea; the ones chosen
+by hand in air_bases.py for most other countries; elsewhere the airports with a
+military name in `airportsdata` (MIT). Up to five, completed with civil airports.
 Sea routes: the network of `searoute` (Apache-2.0), made to draw shipping
 routes, not to navigate. Arctic and river passages are left out.
 """
@@ -19,6 +19,7 @@ import sys
 
 from bs4 import BeautifulSoup
 
+from air_bases import ACTIVE, PLACES, SHORT, WITHOUT_AIRCRAFT
 from fleets import soup
 
 OUT = os.path.join(os.path.dirname(__file__), "..", "app", "data")
@@ -33,33 +34,31 @@ BASE_PAGES = {
 MILITARY = re.compile(r"\b(air base|air force base|afb|naval air|air station|army air ?field|military|"
                       r"air force station|raf |airbase)\b", re.I)
 PASSAGES_CLOSED = {"northwest", "northeast", "don-volga"}
-# Countries whose airfields in airportsdata mix in closed ones: their active air
-# bases, by ICAO code (the coordinates come from airportsdata).
-ACTIVE = {
-    "GBR": {"EGVN": "RAF Brize Norton", "EGXC": "RAF Coningsby", "EGQS": "RAF Lossiemouth", "EGYM": "RAF Marham",
-            "EGXW": "RAF Waddington", "EGVO": "RAF Odiham", "EGUB": "RAF Benson", "EGWU": "RAF Northolt",
-            "EGDY": "RNAS Yeovilton"},
-    "DEU": {"ETSB": "Büchel", "ETNN": "Nörvenich", "ETNW": "Wunstorf", "ETSN": "Neuburg", "ETNL": "Laage",
-            "ETNS": "Schleswig", "ETSI": "Manching"},
-    "JPN": {"RJCJ": "Chitose", "RJSM": "Misawa", "RJST": "Matsushima", "RJAH": "Hyakuri", "RJTJ": "Iruma",
-            "RJNK": "Komatsu", "RJNG": "Gifu", "RJNH": "Hamamatsu", "RJNA": "Komaki", "RJFZ": "Tsuiki",
-            "RJFA": "Ashiya", "RJFN": "Nyutabaru", "ROAH": "Naha"},
-}
 FEW_BASES = 5  # a country with fewer military airfields also gets civil airports
-# Areas under the other side's control, whose airfields are not the country's to use:
-# Crimea and the occupied south and east of Ukraine.
-NOT_HELD = {"UKR": lambda lat, lng: (lat <= 46.25 and 32.4 <= lng <= 36.7) or (46.5 <= lat <= 49.4 and lng >= 36.5)}
+LONGEST = 24  # letters in the name of one of these
+# Areas the country does not control, whose airfields are not its own to use: Crimea and
+# the occupied south and east of Ukraine; Abkhazia and South Ossetia; Somaliland; the north
+# of Cyprus and the British base there.
+NOT_HELD = {
+    "UKR": lambda lat, lng: (lat <= 46.25 and 32.4 <= lng <= 36.7) or (46.5 <= lat <= 49.4 and lng >= 36.5),
+    "GEO": lambda lat, lng: (lat >= 42.5 and lng <= 42.0) or (lat >= 42.1 and 43.4 <= lng <= 44.5),
+    "SOM": lambda lat, lng: lat >= 8 and lng <= 48.5,
+    "CYP": lambda lat, lng: lat >= 35.08 or (lat <= 34.62 and 32.9 <= lng <= 33.1),
+}
 
 # Main naval bases, by UN/LOCODE (the port next to the base where the base
-# itself is not in the data).
+# itself is not in the data) or, where that is missing too, by the coordinates of
+# their Wikipedia article.
 NAVAL = {
     "USA": ["USORF", "USSAN", "USHNL"], "CHN": ["CNTAO", "CNNGB", "CNSYX"],
-    "RUS": ["RUMMK", "RUVVO", "RUKGD", "RUNVS"], "JPN": ["JPYOS", "JPMAI", "JPSSB", "JPKRE"],
-    "IND": ["INBOM", "INVTZ", "INKRW"], "GBR": ["GBPLY", "GBPME"], "FRA": ["FRBES", "FRTLN"],
+    "RUS": ["RUMMK", "RUVVO", "RUKGD", "RUNVS"], "JPN": ["JPYOS", "JPMAI"],
+    "IND": ["INBOM", "INVTZ", "INKRW"], "GBR": ["GBPLY"], "FRA": ["FRBES"],
     "ITA": ["ITTAR", "ITSPE"], "ESP": ["ESCAD", "ESFRO", "ESCAR"], "DEU": ["DEKEL", "DEWVN"],
     "KOR": ["KRPUS"], "PRK": ["KPNAM", "KPWON"], "TWN": ["TWKHH", "TWKEL"], "TUR": ["TRIZT", "TRIZM"],
     "IRN": ["IRBND", "IRBUS"], "PAK": ["PKKHI"], "ISR": ["ILHFA", "ILASH"], "GRC": ["GRPIR"],
 }
+NAVAL_PLACES = {"JPN": [("Sasebo", 33.1628, 129.7114)], "GBR": [("Portsmouth", 50.8042, -1.1025)],
+                "FRA": [("Toulon", 43.1194, 5.9164)]}
 PORTS_PER_COUNTRY = 10
 
 
@@ -89,20 +88,6 @@ def listed_bases(raw, key, tables):
             place = geo_of(row)
             if cell and place:
                 found.append((cell.get_text(" ", strip=True), *place))
-    return found
-
-
-def taiwan_bases(raw):
-    page = soup(raw, "base_twn")
-    found, military = [], False
-    for row in page.select("table.wikitable")[0].find_all("tr"):
-        cells = [c.get_text(" ", strip=True) for c in row.find_all(["td", "th"])]
-        if cells and len(set(cells)) == 1:
-            military = "military" in cells[0].lower() or "air force" in cells[0].lower()
-            continue
-        place = geo_of(row)
-        if military and place and len(cells) > 3:
-            found.append((cells[3] or cells[0], *place))
     return found
 
 
@@ -145,6 +130,28 @@ def looked_up(raw, names, listed, coords):
     return found
 
 
+def short(name):
+    """The name of an air base without what all of them say."""
+    name = re.sub(r"\s*[\[(][^\])]*[\])]", "", name.replace("\ufeff", "")).strip()
+    if name in SHORT:
+        return SHORT[name]
+    name = name.split("/")[0]
+    generic = (r"Air National Guard Base|Air Force Base|Air Force Station|Air Reserve Base|Air Station|Military Air Base|"
+               r"Naval Air Base|Army Air Base|Army Air Field|Air Base|Airbase|International Airport|Military Airport|"
+               r"Airport|Airfield|AFS|Field|PAF Base|Joint Base")
+    name = re.sub(rf"\b({generic})\b|\bairbase\b", " ", name)
+    return " ".join(name.split()).strip(" ,-")
+
+
+def distinct(rows):
+    """One base for each name and place."""
+    kept = []
+    for name, lat, lng in rows:
+        if all(name != other[0] and abs(lat - other[1]) + abs(lng - other[2]) > 0.05 for other in kept):
+            kept.append((name, lat, lng))
+    return kept
+
+
 def spread(points, most):
     """At most `most` of the points, chosen far from each other."""
     if len(points) <= most:
@@ -160,33 +167,34 @@ def air_bases(raw, ids):
     with open(os.path.join(raw, "coords.json"), encoding="utf-8") as handle:
         coords = json.load(handle)
     bases = {cid: listed_bases(raw, key, tables) for cid, (key, tables) in BASE_PAGES.items()}
-    bases["TWN"] = taiwan_bases(raw)
     russia = [row for row in listed if row["country"] == "RU"]
     bases["RUS"] = looked_up(raw, names_in(raw, "base_rus", 0), russia, coords)
     korea = [row for row in listed if row["country"] == "KP"]
     bases["PRK"] = looked_up(raw, names_in(raw, "base_prk", 1), korea, coords)
+    for cid, names in WITHOUT_AIRCRAFT.items():
+        bases[cid] = [row for row in bases[cid] if not row[0].startswith(tuple(names))]
     by_code = {row["icao"]: row for row in listed}
     for cid, codes in ACTIVE.items():
         bases[cid] = [(name, float(by_code[code]["lat"]), float(by_code[code]["lon"])) for code, name in codes.items()]
-    for cid, iso2 in ids.items():
-        if len(bases.get(cid, [])) >= 3:
-            continue
-        lost = NOT_HELD.get(cid, lambda lat, lng: False)
-        here = [row for row in listed if row["country"] == iso2 and not lost(float(row["lat"]), float(row["lon"]))]
-        military = [(r["name"], float(r["lat"]), float(r["lon"])) for r in here if MILITARY.search(r["name"])]
-        found = bases.get(cid, []) + military
-        if len(found) < FEW_BASES:
-            civil = [(r["name"], float(r["lat"]), float(r["lon"])) for r in here
-                     if r["iata"] and (r["name"], float(r["lat"]), float(r["lon"])) not in found]
-            found += spread(civil, FEW_BASES - len(found))
-        bases[cid] = found
+    for cid, places in PLACES.items():
+        bases[cid] = bases.get(cid, []) + places
+
     out = {}
-    for cid in sorted(bases):
-        rows = [[name.replace("\ufeff", "").strip(), round(lat, 3), round(lng, 3)]
-                for name, lat, lng in bases[cid] if -90 <= lat <= 90 and -180 <= lng <= 180]
-        if rows:
-            out[cid] = rows
-    return out
+    for cid, iso2 in ids.items():
+        lost = NOT_HELD.get(cid, lambda lat, lng: False)
+        here = [(row, float(row["lat"]), float(row["lon"])) for row in listed if row["country"] == iso2]
+        here = [spot for spot in here if not lost(*spot[1:])]
+        found = bases.get(cid, [])
+        if cid not in ACTIVE and len(found) < 3:
+            found = found + [(row["name"], lat, lng) for row, lat, lng in here if MILITARY.search(row["name"])]
+        found = distinct([(short(name), lat, lng) for name, lat, lng in found])
+        if len(found) < FEW_BASES:
+            civil = [(short(row["city"] or row["name"]), lat, lng) for row, lat, lng in here if row["iata"]]
+            civil = [spot for spot in civil if len(spot[0]) <= LONGEST and len(distinct(found + [spot])) > len(found)]
+            found = distinct(found + spread(civil, FEW_BASES - len(found)))
+        if found:
+            out[cid] = [[name, round(lat, 3), round(lng, 3)] for name, lat, lng in found]
+    return dict(sorted(out.items()))
 
 
 def literal(path, name):
@@ -256,6 +264,7 @@ def ports(raw, nodes, ids):
             match = next((p for p in here if p[3] == code), None)
             if match:
                 naval.append(match)
+        naval += [(name, lat, lng, None, None) for name, lat, lng in NAVAL_PLACES.get(cid, [])]
         main = [p for p in here if p[4] == 1.0 and p not in naval] or [p for p in here if p not in naval]
         chosen = naval + spread(main, max(1, PORTS_PER_COUNTRY - len(naval)))
         out[cid] = [[name, round(lng, 2), round(lat, 2), nearest(lat, lng), int((name, lat, lng, code, t) in naval)]
@@ -293,8 +302,9 @@ def main(raw):
         sources = json.load(handle)
     sources.update({
         "airbases": {"name": "Wikipedia: listas de bases aéreas (China, EE. UU., India, Pakistán, Rusia —incluye las "
-                             "de Crimea ocupada—, Corea del Norte y Taiwán) y airportsdata (en otros países puede "
-                             "incluir aeródromos militares cerrados)", "year": 2026,
+                             "de Crimea ocupada— y Corea del Norte); en unos 75 países, bases elegidas a mano con las "
+                             "coordenadas de airportsdata y Wikipedia; en el resto, aeródromos militares de "
+                             "airportsdata (alguno puede estar cerrado) y aeropuertos civiles", "year": 2026,
                      "url": "https://en.wikipedia.org/wiki/Lists_of_military_installations", "license": "CC BY-SA 4.0 / MIT"},
         "searoute": {"name": "searoute: red de rutas marítimas y puertos (para dibujar, no para navegar)",
                      "year": 2025, "url": "https://pypi.org/project/searoute/", "license": "Apache-2.0"},

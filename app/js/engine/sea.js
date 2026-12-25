@@ -49,15 +49,17 @@ function pop(heap) {
   return top;
 }
 
-// Distance from the ports of one country to every node of the network.
-function fieldTo(sea, id) {
+// Distance from the ports of one country, or from one of them, to every node of the network.
+function fieldTo(sea, id, only) {
   const known = prepared(sea);
-  if (!known.fields.has(id)) {
+  const key = only ? `${id}/${only}` : id;
+  if (!known.fields.has(key)) {
     const dist = new Float64Array(sea.nodes.length).fill(Infinity);
     const prev = new Int32Array(sea.nodes.length).fill(-1);
     const port = new Int32Array(sea.nodes.length).fill(-1);
     const heap = [];
     (sea.ports[id] ?? []).forEach((entry, i) => {
+      if (only && entry[0] !== only) return;
       const node = entry[3];
       const km = offset(sea, entry);
       if (km < dist[node]) {
@@ -78,23 +80,24 @@ function fieldTo(sea, id) {
         }
       }
     }
-    known.fields.set(id, { dist, prev, port });
+    known.fields.set(key, { dist, prev, port });
   }
-  return known.fields.get(id);
+  return known.fields.get(key);
 }
 
 /**
  * The shortest way by sea from any port of `fromIds` to a port of `toId`:
  * { km, path: [[lng, lat]], from, to } (names of the two ports), or null.
- * With `naval`, warships leave from the countries' naval bases when marked.
+ * With `naval`, warships leave from the countries' naval bases when marked;
+ * with `port`, they go to the port of that name and not to the closest one.
  */
-export function seaRoute(sea, fromIds, toId, { naval = false } = {}) {
+export function seaRoute(sea, fromIds, toId, { naval = false, port: only = null } = {}) {
   const known = prepared(sea);
-  const key = `${fromIds.join('+')}>${toId}${naval ? '*' : ''}`;
+  const key = `${fromIds.join('+')}>${toId}${only ? `/${only}` : ''}${naval ? '*' : ''}`;
   if (known.routes.has(key)) return known.routes.get(key);
 
   let route = null;
-  const field = fieldTo(sea, toId);
+  const field = fieldTo(sea, toId, only);
   let best = null;
   for (const id of fromIds) {
     const all = sea.ports[id] ?? [];

@@ -4,6 +4,9 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
+import { readFileSync } from 'node:fs';
+import { createWar, playWeek } from '../app/js/engine/campaign.js';
+import { startingOrders } from '../app/js/ui/command.js';
 
 const { chromium } = createRequire(import.meta.url)('playwright');
 const root = new URL('../', import.meta.url);
@@ -39,9 +42,25 @@ test.after(async () => {
   server.close();
 });
 
-async function open(width = 1280, options = {}) {
+const data = Object.fromEntries(['countries', 'bases', 'points', 'treaties', 'industry', 'sea', 'airbases']
+  .map((name) => [name, JSON.parse(readFileSync(new URL(`app/data/${name}.json`, root), 'utf8'))]));
+// A game in progress, as the page keeps it when it is updated.
+function saved(attacker, defender, weeks, orders = { attacker: { land: 1, air: 1, sea: 1 } }) {
+  let war = createWar({ attacker, defender, seed: 1 }, data);
+  const mine = startingOrders(war, 'attacker');
+  for (let i = 0; i < weeks && !war.over; i++) war = playWeek(war, orders);
+  return { war, orders: mine, setup: { me: attacker, rival: defender, who: 'me', mode: 'command', nuclear: true,
+    seed: 1, choices: { ambiguous: {}, excluded: [] }, scope: 'principal' } };
+}
+
+async function open(width = 1280, { game, ...options } = {}) {
   const page = await browser.newPage({ viewport: { width, height: 900 }, ...options });
   const errors = [];
+  if (game) {
+    await page.addInitScript((kept) => {
+      window.claude = { hot: { ready: (start) => start(kept), snapshot: () => {} } };
+    }, game);
+  }
   page.on('console', (message) => message.type() === 'error' && errors.push(message.text()));
   page.on('pageerror', (error) => errors.push(error.message));
   await page.route('https://**/*', async (route) => {
@@ -233,5 +252,212 @@ test('before any fighting, nobody is said to hold half the air and sea', async (
   assert.doesNotMatch(await text(page, '#meters'), /50 %/);
   await page.click('#advance');
   assert.match(await text(page, '#meters'), /Dominio del aire\s+atacante \d+ % · defensor \d+ %/);
+  await page.close();
+});
+
+// ---------------------------------------------------------------- the moving map
+
+const weekShown = (page) => page.locator('#play-week').innerText().then((t) => Number(t.match(/Semana (\d+)/)[1]));
+const reaches = (page, week) => page.waitForFunction(
+  (n) => Number(document.querySelector('#play-week').textContent.match(/Semana (\d+)/)?.[1]) >= n,
+  week, { timeout: 15000 });
+const picture = (page) => page.evaluate(() => document.querySelector('#globe').toDataURL());
+
+test('▶ plays the war week by week and ⏸ stops it', async () => {
+  const { page, errors } = await open();
+  await page.click('#play');
+  const first = await picture(page);
+  await page.waitForTimeout(500);
+  assert.notEqual(await picture(page), first, 'the icons move');
+  await reaches(page, 2);
+  await page.click('#play');
+  const week = await weekShown(page);
+  const still = await picture(page);
+  await page.waitForTimeout(3000);
+  assert.equal(await weekShown(page), week);
+  assert.equal(await picture(page), still, 'nothing moves while paused');
+  assert.match(await text(page, '#week'), new RegExp(`Semana ${week}\\b`), 'the orders panel is at the same week');
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('the legend says what each icon stands for', async () => {
+  const { page } = await open();
+  const legend = await text(page, '#map-units');
+  assert.match(legend, /= [\d.]+ aviones/);
+  assert.match(legend, /= [\d.]+ buques/);
+  assert.match(legend, /= [\d.]+ soldados/);
+  await page.close();
+});
+
+// Keeps the map as it is now under a name; changed() is the share of its pixels
+// that are clearly different by then (smoothed edges vary a little by themselves).
+const keep = (page, name) => page.evaluate((as) => {
+  const canvas = document.querySelector('#globe');
+  (window.kept ??= {})[as] = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+}, name);
+const changed = (page, name) => page.evaluate((as) => {
+  const canvas = document.querySelector('#globe');
+  const [now, then] = [canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data, window.kept[as]];
+  if (now.length !== then.length) return 1;
+  let n = 0;
+  for (let i = 0; i < now.length; i += 4) n += [0, 1, 2].some((c) => Math.abs(now[i + c] - then[i + c]) > 32);
+  return n / (now.length / 4);
+}, name);
+async function widths(page, ...list) {
+  for (const width of list) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.waitForTimeout(200);
+  }
+}
+
+test('the map opens on the front and can show both countries whole', async () => {
+  const { page } = await open();
+  await keep(page, 'front');
+  await page.click('#view-all');
+  assert.ok((await changed(page, 'front')) > 0.05);
+  await page.click('#view-front');
+  assert.ok((await changed(page, 'front')) < 0.002, `${await changed(page, 'front')}`);
+  await page.close();
+});
+
+test('the map stays framed when its size changes, unless it was moved by hand', async () => {
+  const { page } = await open();
+  await keep(page, 'front');
+  await widths(page, 1000, 1280);
+  assert.ok((await changed(page, 'front')) < 0.002, `${await changed(page, 'front')}`);
+  await page.click('#zoom-in');
+  assert.ok((await changed(page, 'front')) > 0.05);
+  await keep(page, 'closer');
+  await widths(page, 1000, 1280);
+  assert.ok((await changed(page, 'closer')) < 0.002, `${await changed(page, 'closer')}`);
+  await page.close();
+});
+
+test('the part of the country painted as occupied is the share the war says', async () => {
+  const free = async (weeks) => {
+    const game = saved('VEN', 'GUY', weeks);
+    const { page, errors } = await open(1280, { game });
+    await page.click('#view-all');
+    const pixels = await page.evaluate(() => {
+      const canvas = document.querySelector('#globe');
+      const color = getComputedStyle(document.documentElement).getPropertyValue('--defender').trim();
+      const [r, g, b] = [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16));
+      const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
+      let n = 0;
+      for (let i = 0; i < data.length; i += 4) n += data[i] === r && data[i + 1] === g && data[i + 2] === b;
+      return n;
+    });
+    assert.deepEqual(errors, []);
+    await page.close();
+    return { pixels, control: game.war.control };
+  };
+  const whole = await free(0);
+  const half = await free(9);
+  assert.ok(half.control > 0.3 && half.control < 0.7, `${half.control}`);
+  assert.ok(whole.pixels > 5000, `${whole.pixels}`);
+  assert.ok(Math.abs(1 - half.pixels / whole.pixels - half.control) < 0.1,
+    `${(1 - half.pixels / whole.pixels).toFixed(2)} painted, ${half.control.toFixed(2)} occupied`);
+});
+
+test('the legend only has the bases of the United States when it fights', async () => {
+  const { page } = await open();
+  assert.equal(await page.isVisible('#legend-usa'), true);
+  await page.selectOption('#me', 'UKR');
+  await page.selectOption('#rival', 'RUS');
+  assert.equal(await page.isVisible('#legend-usa'), false);
+  await page.close();
+});
+
+test('pointing at an icon gives the exact figure', async () => {
+  const { page } = await open();
+  const tip = await page.evaluate(() => {
+    const canvas = document.querySelector('#globe');
+    const tip = document.querySelector('#map-tip');
+    const box = canvas.getBoundingClientRect();
+    for (let y = 4; y < box.height; y += 7) {
+      for (let x = 4; x < box.width; x += 7) {
+        canvas.dispatchEvent(new PointerEvent('pointermove',
+          { clientX: box.left + x, clientY: box.top + y, bubbles: true }));
+        if (!tip.hidden && /cada icono/.test(tip.textContent)) return tip.textContent;
+      }
+    }
+    return null;
+  });
+  assert.match(tip ?? '', /(China|Japón|Estados Unidos).*[\d.]+ .*cada icono = [\d.]+/);
+  await page.close();
+});
+
+test('changing the countries stops the replay', async () => {
+  const { page } = await open();
+  await page.click('#play');
+  await reaches(page, 1);
+  await page.selectOption('#rival', 'RUS');
+  assert.equal(await weekShown(page), 0);
+  assert.match(await page.getAttribute('#play', 'aria-label'), /Reproducir/);
+  await page.waitForTimeout(3000);
+  assert.equal(await weekShown(page), 0);
+  await page.close();
+});
+
+test('a war that is over cannot be played', async () => {
+  const { page } = await open();
+  await page.selectOption('#me', 'BOL');
+  await page.selectOption('#rival', 'JPN');
+  await page.check('#who-me');
+  assert.equal(await page.isDisabled('#play'), true);
+  await page.close();
+});
+
+test('in automatic mode ▶ plays a war of its own, without your orders', async () => {
+  const { page } = await open();
+  await page.check('#mode-auto');
+  await page.click('#play');
+  await reaches(page, 2);
+  await page.check('#mode-command');
+  assert.equal(await weekShown(page), 0, 'your own war has not moved');
+  assert.match(await text(page, '#week'), /Semana 0/);
+  await page.close();
+});
+
+test('with reduced motion the icons stay still and there is no animation loop', async () => {
+  const context = { reducedMotion: 'reduce' };
+  const { page } = await open(1280, context);
+  await page.evaluate(() => {
+    const frame = window.requestAnimationFrame.bind(window);
+    window.loops = 0;
+    window.requestAnimationFrame = (f) => { window.loops++; return frame(f); };
+  });
+  await page.click('#play');
+  const first = await picture(page);
+  await page.waitForTimeout(600);
+  assert.equal(await picture(page), first);
+  await reaches(page, 1);
+  assert.ok(await page.evaluate(() => window.loops) < 5);
+  await page.close();
+});
+
+test('a game saved by an earlier version of the page starts over', async () => {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await page.route('https://**/*', async (route) => {
+    const local = CDN[route.request().url()];
+    if (local) return route.fulfill({ contentType: 'text/javascript', body: await readFile(new URL(local, root)) });
+    return route.fulfill({ contentType: 'text/css', body: '' });
+  });
+  await page.addInitScript(() => {
+    const saved = {
+      setup: { me: 'JPN', rival: 'CHN', who: 'rival', mode: 'command', nuclear: true, seed: 1,
+        choices: { ambiguous: {}, excluded: [] }, scope: 'principal' },
+      war: { week: 3, attacker: 'CHN', defender: 'JPN', sides: {} },
+      orders: {},
+    };
+    window.claude = { hot: { ready: (start) => start(saved), snapshot: () => {} } };
+  });
+  await page.goto(base);
+  await page.waitForSelector('html[data-ready]', { timeout: 15000 });
+  assert.match(await text(page, '#week'), /Semana 0/);
+  assert.deepEqual(errors, []);
   await page.close();
 });

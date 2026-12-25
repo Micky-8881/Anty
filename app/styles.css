@@ -115,7 +115,7 @@ input[type="range"] { width: 100%; accent-color: var(--defender); }
 .map canvas { display: block; width: 100%; height: 360px; touch-action: pan-y; cursor: grab; }
 .map-tip {
   position: absolute; pointer-events: none; background: var(--ink); color: var(--panel); font-size: 13px;
-  padding: 4px 8px; border-radius: 4px; max-width: 200px;
+  padding: 4px 8px; border-radius: 4px; max-width: 228px;
 }
 .map-buttons { position: absolute; top: 4px; right: 4px; display: flex; gap: 4px; }
 .map-buttons button { min-width: 38px; padding: 4px 10px; }
@@ -125,7 +125,13 @@ input[type="range"] { width: 100%; accent-color: var(--defender); }
 .map-legend i.attacker { background: var(--attacker); }
 .map-legend i.defender { background: var(--defender); }
 .map-legend i.support { background: color-mix(in srgb, var(--muted) 40%, transparent); }
-.map-legend i.base { background: var(--ink); width: 7px; height: 7px; border-radius: 0; }
+.map-legend i.runway { width: 12px; height: 3px; border-radius: 2px; background: var(--muted); transform: rotate(-25deg); vertical-align: middle; }
+.map-legend .icon { vertical-align: -4px; margin-right: 4px; fill: var(--ink); }
+.map-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 8px 4px 0; }
+.map-controls #play { min-width: 128px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+.map-controls #play svg { fill: currentColor; }
+.play-week { font: 600 20px var(--display); font-variant-numeric: tabular-nums; }
+.map-legend i.base { background: var(--ink); width: 7px; height: 7px; border-radius: 0; transform: rotate(45deg); }
 
 /* sides */
 .side { border-top: 4px solid var(--attacker); }

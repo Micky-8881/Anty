@@ -10,6 +10,9 @@ import { coalitions } from './diplomacy.js';
 import { aiOrders } from './ai.js';
 import { depth, productionRate, weeklyOutput, blockaded, sanctionWeight } from './industry.js';
 
+/** Shape of the war state; a game saved with another one cannot go on. */
+export const STATE_VERSION = 2;
+
 const v = (name) => PARAMS[name].value;
 const SIDES = ['attacker', 'defender'];
 const P5 = ['USA', 'GBR', 'FRA', 'RUS', 'CHN'];
@@ -186,6 +189,7 @@ export function createWar({ attacker, defender, choices = {}, seed = 1 }, data) 
   };
 
   const state = {
+    version: STATE_VERSION,
     attacker,
     defender,
     seed,

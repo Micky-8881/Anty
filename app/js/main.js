@@ -1,13 +1,23 @@
 // Loads the data, keeps the setup and draws the screen.
-import { createWar } from './engine/campaign.js';
+import { createWar, playWeek, STATE_VERSION } from './engine/campaign.js';
+import { createLand } from './anim/land.js';
+import { buildScene } from './anim/scene.js';
 import { createGlobe } from './ui/globe.js';
+import { createPlayer } from './ui/player.js';
+import { iconSvg } from './ui/sprites.js';
 import { renderSide, renderCompare, renderDiplomacy, renderWarnings } from './ui/cards.js';
 import { createCommand, startingOrders } from './ui/command.js';
 import { createAuto } from './ui/auto.js';
 import { renderAbout } from './ui/about.js';
-import { escapeHtml, withNames } from './ui/format.js';
+import { RESULT_NAMES, escapeHtml, num, withNames } from './ui/format.js';
 
-const FILES = ['countries', 'bases', 'points', 'treaties', 'context', 'sources', 'world'];
+const FILES = ['countries', 'bases', 'points', 'treaties', 'context', 'sources', 'world',
+  'industry', 'sea', 'airbases'];
+// What the icons of the map stand for: kind, unit of the scene, one, many.
+const ICONS = [['air', 'aircraft', 'avión', 'aviones'], ['ship', 'ships', 'buque', 'buques'],
+  ['troop', 'soldiers', 'soldado en el frente', 'soldados en el frente'],
+  ['convoy', 'soldiers', 'soldado en camino por mar', 'soldados en camino por mar'],
+  ['truck', 'soldiers', 'soldado en camino por tierra', 'soldados en camino por tierra']];
 const $ = (selector) => document.querySelector(selector);
 
 async function load() {
@@ -24,6 +34,8 @@ const setup = { me: 'JPN', rival: 'CHN', who: 'rival', mode: 'command', nuclear:
   choices: freshChoices(), scope: 'principal' };
 let war = null;
 let orders = null;
+let replay = null; // automatic mode plays its own war, the computer on both sides
+let replays = 0;
 
 function config() {
   const [attacker, defender] = setup.who === 'me' ? [setup.me, setup.rival] : [setup.rival, setup.me];
@@ -33,6 +45,7 @@ const mySide = () => (setup.who === 'me' ? 'attacker' : 'defender');
 
 async function main() {
   const data = await load();
+  data.land = createLand(data, globalThis.topojson);
   const byId = Object.fromEntries(data.countries.map((c) => [c.id, c]));
   const sorted = [...data.countries].sort((a, b) => a.name.localeCompare(b.name, 'es'));
   for (const select of [$('#me'), $('#rival')]) {
@@ -40,9 +53,25 @@ async function main() {
   }
 
   const globe = createGlobe($('#globe'), $('#map-tip'), data);
+  const player = createPlayer($('#play'), {
+    week() {
+      if (setup.mode === 'command') {
+        war = playWeek(war, { [mySide()]: orders });
+      } else if (replay.over) {
+        replays += 1;
+        replay = createWar({ ...config(), seed: setup.seed + replays }, data);
+      } else {
+        replay = playWeek(replay);
+      }
+      render();
+      return !shown().over;
+    },
+    frame: (t) => globe.frame(t),
+  });
   const command = createCommand($('#command'), {
     byId,
     apply(changes) {
+      player.stop();
       war = changes.war;
       render();
     },
@@ -55,9 +84,17 @@ async function main() {
   renderAbout($('#about'), data);
 
   const oneCountry = () => setup.me === setup.rival;
+  // The war on the map: yours, or the one automatic mode plays.
+  const shown = () => {
+    if (setup.mode === 'command') return war;
+    replay ??= createWar({ ...config(), seed: setup.seed + replays }, data);
+    return replay;
+  };
 
   // With the same country on both sides there is no war: the game is put away.
   function newWar() {
+    player.stop();
+    replay = null;
     const error = $('#setup-error');
     error.textContent = 'Elige dos países distintos para que haya guerra.';
     error.hidden = !oneCountry();
@@ -81,15 +118,40 @@ async function main() {
     renderCompare($('#compare'), war, { byId, sources: data.sources, scope: setup.scope });
     command.render({ war, orders, side: mySide() });
     auto.reset(config(), war);
-    globe.show({
-      attackerId: war.attacker,
-      defenderId: war.defender,
-      control: war.control,
-      attackers: war.sides.attacker.members.map(({ id, role }) => ({ id, role })),
-      defenders: war.sides.defender.members.map(({ id, role }) => ({ id, role })),
-    }, { recentre });
-    $('#log').innerHTML = [...war.log].reverse().map((event) => `<li><span class="when">Semana ${
+    renderMap({ recentre });
+    $('#log').innerHTML = [...shown().log].reverse().map((event) => `<li><span class="when">Semana ${
       event.week}</span> ${escapeHtml(withNames(event.text, byId))}</li>`).join('');
+  }
+
+  function renderMap({ recentre }) {
+    const seen = shown();
+    const scene = buildScene(seen, data, setup.mode === 'command' ? { [mySide()]: orders } : {});
+    globe.show({
+      attackerId: seen.attacker,
+      defenderId: seen.defender,
+      control: seen.control,
+      attackers: seen.sides.attacker.members.map(({ id, role }) => ({ id, role })),
+      defenders: seen.sides.defender.members.map(({ id, role }) => ({ id, role })),
+      scene,
+    }, { recentre });
+
+    $('#legend-usa').hidden = !Object.values(seen.sides)
+      .some((side) => side.members.some((m) => m.id === 'USA' && m.role !== 'socio'));
+
+    const { over } = seen;
+    const auto = setup.mode === 'auto';
+    $('#play-week').textContent = `Semana ${seen.week}${over ? ` · ${RESULT_NAMES[over.result]}` : ''}`;
+    player.offer({
+      // A war nobody can reach ends before it starts: there is nothing to play.
+      playable: !over || (auto && seen.week > 0),
+      label: over && auto ? 'Ver otra guerra' : 'Reproducir',
+    });
+    const present = { air: scene.air, ship: scene.fleets, troop: scene.troops,
+      convoy: scene.convoys.filter((c) => !c.land), truck: scene.convoys.filter((c) => c.land) };
+    $('#map-units').innerHTML = ICONS.filter(([kind]) => present[kind].length).map(([kind, unit, one, many]) => {
+      const n = scene.unit[unit];
+      return `<li>${iconSvg(kind)}= ${num(n)} ${n === 1 ? one : many}</li>`;
+    }).join('');
   }
 
   function syncForm() {
@@ -114,6 +176,7 @@ async function main() {
       setup.nuclear = target.checked;
     } else if (target.name === 'mode') {
       setup.mode = target.value;
+      player.stop();
       render();
       return;
     }
@@ -139,7 +202,8 @@ async function main() {
   });
   $('#zoom-in').addEventListener('click', () => globe.zoomBy(1.4));
   $('#zoom-out').addEventListener('click', () => globe.zoomBy(1 / 1.4));
-  $('#recentre').addEventListener('click', () => globe.recentre());
+  $('#view-front').addEventListener('click', () => globe.look('front'));
+  $('#view-all').addEventListener('click', () => globe.look('all'));
   const scheme = matchMedia('(prefers-color-scheme: dark)');
   scheme.addEventListener('change', () => globe.redraw());
   new MutationObserver(() => globe.redraw())
@@ -147,10 +211,10 @@ async function main() {
 
   // A new version of the page keeps the game being played.
   const start = (saved) => {
-    if (saved?.war) {
+    if (saved?.war?.version === STATE_VERSION) {
       Object.assign(setup, saved.setup);
-      war = saved.war;
-      orders = saved.orders;
+      ({ war, orders } = saved);
+      replay = saved.replay ?? null;
     } else {
       newWar();
     }
@@ -161,7 +225,7 @@ async function main() {
     document.documentElement.dataset.ready = '1';
   };
   const hot = window.claude?.hot;
-  hot?.snapshot?.(() => ({ setup, war, orders }));
+  hot?.snapshot?.(() => ({ setup, war, orders, replay }));
   if (hot?.ready) hot.ready(start);
   else start(hot?.data ?? {});
 }

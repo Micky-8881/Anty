@@ -1,0 +1,135 @@
+// Where the war is: the land already occupied, the front, where the units of
+// each army stand and what its aircraft attack. Pure.
+import { clamp, fract, dist, between, shifted } from './paths.js';
+
+export const FRAME_KM = 1100; // what the map shows around the front
+const FRAME_SHARE = 0.6; // and how much of the invaded country, at most
+const GOLDEN = 0.618034;
+const MOST_UNITS = 40; // per army
+
+export const fighting = (side) => side.members.filter((m) => m.role !== 'socio');
+
+// The patches of the invaded country, nearest first to where the attackers
+// come in: across the common border, or from the port where they land.
+const grounds = new WeakMap(); // land → key → those patches and the reach of an advance
+function ground(state, data, landing) {
+  const { land } = data;
+  const patches = land?.patches(state.defender) ?? [];
+  if (patches.length < 10) return null;
+  const { borders } = data.countries.find((c) => c.id === state.defender);
+  const neighbours = fighting(state.sides.attacker).map((m) => m.id).filter((id) => borders.includes(id));
+  const border = state.sides.attacker.members[0].access.land ? land.border(state.defender, neighbours) : [];
+  const key = `${state.defender}|${border.length ? neighbours : landing}`;
+  if (!grounds.has(land)) grounds.set(land, new Map());
+  const known = grounds.get(land);
+  if (!known.has(key)) {
+    const entry = border.length ? border : [landing];
+    known.set(key, {
+      border,
+      neighbours,
+      entry,
+      reach: land.reach(state.defender, entry),
+      patches: patches.map((patch) => ({ ...patch, km: Math.min(...entry.map((p) => dist(p, patch.at))) }))
+        .sort((a, b) => a.km - b.km),
+    });
+  }
+  return known.get(key);
+}
+
+// The first places of a list that are at least `apart` km from each other and from `others`.
+function spread(list, apart, others = []) {
+  const picked = [];
+  for (const spot of list) {
+    if (picked.length === MOST_UNITS) break;
+    if ([...others, ...picked].every((other) => dist(other, spot) >= apart)) picked.push(spot);
+  }
+  return picked;
+}
+
+/**
+ * Where the war is: `occupied` is the land of the invaded country within `km`
+ * of the `entry` points, as much of it as the war says; `front`, 8 points of the
+ * land still free next to it; `near`, the land the map shows; target[side](i),
+ * what its aircraft attack. `deploy(apart)` gives stand[side](i), where the units
+ * of each army are, `apart` km from each other, and how many attackers fit on the
+ * land they hold. A country too small for the map has only its outline or its centre.
+ */
+export function theatre(state, data) {
+  const byId = new Map(data.countries.map((c) => [c.id, c]));
+  const at = (id) => [byId.get(id).lng, byId.get(id).lat];
+  const outline = (id) => (data.points?.[id]?.map(([lat, lng]) => [lng, lat])) ?? [at(id)];
+  const { access } = state.sides.attacker.members[0];
+  const from = access.land ? outline(state.attacker) : [access.route ? access.route.path.at(-1) : at(state.attacker)];
+  const reach = outline(state.defender)
+    .map((point) => ({ point, km: Math.min(...from.map((q) => dist(point, q))) }))
+    .sort((a, b) => a.km - b.km).map(({ point }) => point);
+  const base = { at, port: access.port ?? state.defender, landing: access.land ? null : access.route?.to ?? null };
+
+  const soil = ground(state, data, access.route ? from[0] : reach[0]);
+  if (!soil) {
+    const centre = at(state.defender);
+    const deep = clamp(state.control * 0.9, 0, 0.95);
+    const line = (side) => (i) => between(reach[i % Math.min(8, reach.length)], centre,
+      clamp(deep + (side === 'attacker' ? -0.02 : 0.15) + Math.floor(i / 8) * 0.04, 0, 0.98));
+    return { ...base, occupied: { km: 0, entry: [] }, front: reach.slice(0, 8), near: [...reach.slice(0, 8), centre],
+      target: { attacker: line('defender'), defender: line('attacker') },
+      deploy: () => ({ held: Infinity, stand: { attacker: line('attacker'), defender: line('defender') } }) };
+  }
+
+  const { patches, border, entry } = soil;
+  const km = soil.reach(state.control);
+  const firm = patches.filter((p) => p.weight >= 0.4);
+  const ours = firm.filter((p) => p.km <= km).map((p) => p.at).reverse(); // from the front line backwards
+  const theirs = firm.filter((p) => p.km > km).map((p) => p.at);
+  const beach = firm[0].at;
+
+  function deploy(apart) {
+    const held = spread(ours, apart);
+    const free = spread(theirs, apart, held);
+    // With more units than places, they double up a little apart.
+    const stack = (list, i) => {
+      const spot = list[i % list.length];
+      const layer = Math.floor(i / list.length);
+      const off = 0.3 * apart * layer;
+      return layer ? shifted(spot, off * Math.cos(2.4 * i), off * Math.sin(2.4 * i)) : spot;
+    };
+    // Before crossing the border an army waits on its own side of it, in as many rows as it takes.
+    const outside = [];
+    for (const far of border.length ? [1.6, 2.2, 3, 4, 5.5, 7.5] : []) {
+      for (let i = 0; i < 30 && outside.length < MOST_UNITS / 2; i++) {
+        const point = border[Math.floor(fract((i + 0.5) * GOLDEN) * border.length)];
+        const inside = patches.slice(0, 80).reduce((best, p) => (dist(p.at, point) < dist(best.at, point) ? p : best));
+        const spot = between(inside.at, point, far);
+        if (outside.every((other) => dist(other, spot) >= apart) && soil.neighbours.some((id) => data.land.holds(id, spot))) {
+          outside.push(spot);
+        }
+      }
+    }
+    return {
+      // Attackers without room on the land they hold wait across the border or, if
+      // they came by sea, fight for the next `contested` places.
+      held: held.length,
+      stand: {
+        attacker: (i) => {
+          if (i < held.length) return held[i];
+          if (outside.length) return stack(outside, i - held.length);
+          return free[i - held.length] ?? stack([beach], i);
+        },
+        defender: (i, contested = 0) => stack(free.length > contested ? free.slice(contested) : [beach], i),
+      },
+    };
+  }
+
+  const strike = (list, share) => (i) => (list.length
+    ? list[Math.floor(fract(i * GOLDEN) * Math.max(1, list.length * share))] : beach);
+  const line = theirs.length ? theirs.slice(0, 40) : [beach];
+  const near = patches.filter((p) => p.km <= Math.min(FRAME_KM, soil.reach(FRAME_SHARE))).map((p) => p.at);
+  return {
+    ...base,
+    occupied: { km, entry },
+    front: Array.from({ length: 8 }, (_, i) => line[Math.floor((i * line.length) / 8)]),
+    near: near.length ? near : [beach],
+    target: { attacker: strike(theirs, 0.35), defender: strike(ours.length ? ours : theirs, ours.length ? 0.35 : 0.1) },
+    deploy,
+  };
+}

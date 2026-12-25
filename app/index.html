@@ -56,14 +56,21 @@
         <div class="map-buttons">
           <button type="button" id="zoom-in" aria-label="Acercar">+</button>
           <button type="button" id="zoom-out" aria-label="Alejar">−</button>
-          <button type="button" id="recentre">Centrar</button>
+          <button type="button" id="view-front" aria-label="Ver el frente">Frente</button>
+          <button type="button" id="view-all" aria-label="Ver los dos países enteros">Todo</button>
         </div>
       </div>
+      <div class="map-controls">
+        <button type="button" id="play" class="primary"></button>
+        <strong id="play-week" class="play-week"></strong>
+      </div>
+      <ul class="map-legend" id="map-units" aria-label="Qué vale cada icono"></ul>
       <ul class="map-legend">
         <li><i class="attacker"></i>Bando atacante</li>
         <li><i class="defender"></i>Bando defensor</li>
         <li><i class="support"></i>Solo apoyo</li>
-        <li><i class="base"></i>Bases de EE. UU.</li>
+        <li><i class="runway"></i>Base aérea en uso</li>
+        <li id="legend-usa"><i class="base"></i>Bases de EE. UU.</li>
       </ul>
     </section>
 

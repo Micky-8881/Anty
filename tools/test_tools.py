@@ -327,6 +327,43 @@ class MapTests(unittest.TestCase):
                 self.assertTrue(name, cid)
                 self.assertTrue(-90 <= lat <= 90 and -180 <= lng <= 180, f"{cid} {name}")
 
+    def test_names_of_air_bases_are_short_and_not_repeated(self):
+        for cid, rows in self.bases.items():
+            names = [name for name, _, _ in rows]
+            self.assertEqual(len(names), len(set(names)), cid)
+            for name in names:
+                self.assertNotRegex(name, r"[\[(/]|Air ?[Bb]ase|Airport|Airfield|Air Force|AFS$|PAF|defunct", f"{cid} {name}")
+                self.assertLessEqual(len(name), 24, f"{cid} {name}")
+
+    def test_the_main_air_bases_are_there(self):
+        wanted = {
+            "TWN": ["Hsinchu", "Hualien", "Tainan", "Chiayi", "Ching Chuan Kang"],
+            "IRN": ["Mehrabad", "Tabriz", "Hamadán", "Bushehr", "Bandar Abbas", "Isfahán"],
+            "UKR": ["Starokostiantyniv", "Vasylkiv", "Ozerne", "Myrhorod", "Kulbákino", "Lutsk", "Ivano-Frankivsk"],
+            "KOR": ["Osan", "Kunsan", "Daegu", "Suwon"], "BEL": ["Florennes", "Kleine-Brogel"],
+            "EGY": ["Cairo Oeste", "Beni Suef", "Fayid"], "USA": ["Kadena", "Nellis", "Hickam", "Andersen"],
+            "IND": ["Ambala", "Pathankot", "Hasimara"], "PAK": ["Masroor", "Shahbaz"],
+        }
+        for cid, names in wanted.items():
+            here = [name for name, _, _ in self.bases[cid]]
+            for name in names:
+                self.assertIn(name, here, cid)
+
+    def test_places_without_aircraft_are_not_air_bases(self):
+        here = " | ".join(name for name, _, _ in self.bases["USA"])
+        for name in ("Meade", "Darby", "Menwith", "Croughton", "Molesworth", "Radar", "Sasebo", "Academy", "Warren"):
+            self.assertNotIn(name, here)
+
+    def test_no_two_air_bases_in_the_same_place(self):
+        for cid, rows in self.bases.items():
+            for i, a in enumerate(rows):
+                for b in rows[:i]:
+                    self.assertGreater(abs(a[1] - b[1]) + abs(a[2] - b[2]), 0.02, f"{cid} {a} {b}")
+
+    def test_airfields_a_country_does_not_control_are_not_its_own(self):
+        for cid, name in (("GEO", "Sukhumi"), ("SOM", "Berbera"), ("CYP", "Ercan"), ("CYP", "Nicosia"), ("MDA", "Tiraspol")):
+            self.assertNotIn(name, " | ".join(row[0] for row in self.bases[cid]), cid)
+
     def test_ukraine_does_not_get_airfields_in_occupied_territory(self):
         names = [name for name, _, _ in self.bases["UKR"]]
         self.assertGreaterEqual(len(names), 4)
@@ -354,6 +391,8 @@ class MapTests(unittest.TestCase):
         self.assertNotIn("CHE", self.sea["ports"])
         self.assertIn(("Norfolk", 1), [(p[0], p[4]) for p in self.sea["ports"]["USA"]])
         self.assertTrue(any(p[4] for p in self.sea["ports"]["CHN"]))
+        for cid, name in (("JPN", "Sasebo"), ("GBR", "Portsmouth"), ("FRA", "Toulon"), ("FRA", "Brest")):
+            self.assertIn((name, 1), [(p[0], p[4]) for p in self.sea["ports"][cid]])
 
     def test_the_map_files_are_small(self):
         self.assertLess(os.path.getsize(os.path.join(DATA, "sea.json")), 450_000)
