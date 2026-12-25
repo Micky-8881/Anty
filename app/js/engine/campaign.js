@@ -8,6 +8,7 @@ import { forcePool, medianSpendPerSoldier } from './forces.js';
 import { access } from './geography.js';
 import { coalitions } from './diplomacy.js';
 import { aiOrders } from './ai.js';
+import { depth, productionRate, weeklyOutput, blockaded } from './industry.js';
 
 const v = (name) => PARAMS[name].value;
 const SIDES = ['attacker', 'defender'];
@@ -41,7 +42,7 @@ function isIsland(country, attackers) {
     || country.borders.every((id) => attackers.some((e) => e.id === id));
 }
 
-function makeMember(entry, country, median, way) {
+function makeMember(entry, country, median, way, row) {
   const pool = forcePool(country, median);
   const c = country;
   return {
@@ -67,6 +68,12 @@ function makeMember(entry, country, median, way) {
     airNow: 0,
     seaNow: 0,
     lost: { ground: 0, air: 0, navy: 0 },
+    // Industry: its pace, what it has built (units) and added (points).
+    depth: depth(country, row) ?? 0,
+    rates: productionRate(country, row, pool.ground + pool.reserve),
+    built: { tanks: 0, aircraft: 0, ships: 0 },
+    added: { ground: 0, air: 0, navy: 0 },
+    recruits: 0,
     counts: {
       soldiers: v('perActive') * (c.active ?? 0) + v('perReserve') * (c.reserve ?? 0)
         + v('perParamilitary') * (c.paramilitary ?? 0),
@@ -139,12 +146,20 @@ export function createWar({ attacker, defender, choices = {}, seed = 1 }, data) 
 
   const buildSide = (entries) => {
     const friends = entries.map((e) => e.id);
-    const world = { byId, bases: data.bases, points: data.points, friends };
+    const world = { byId, bases: data.bases, points: data.points, sea: data.sea, friends };
+    const members = entries.map((e) => makeMember(e, byId[e.id], median, access(byId[e.id], theater, world),
+      data.industry ? data.industry[e.id] ?? {} : null));
+    // A common reserve of shells: so many weeks of the whole army at war.
+    const shells = data.industry ? v('shellStockWeeks') * v('shellsPerPoint')
+      * sum(members.filter((m) => m.role !== 'socio'), (m) => m.ground.initial) : 0;
     return {
       morale: 100,
       sanctions: false,
       effect: lognormal(rng, v('sigmaRun')),
-      members: entries.map((e) => makeMember(e, byId[e.id], median, access(byId[e.id], theater, world))),
+      shells,
+      shellsStart: shells,
+      supply: 1,
+      members,
     };
   };
 
@@ -157,6 +172,7 @@ export function createWar({ attacker, defender, choices = {}, seed = 1 }, data) 
     frontCap: Math.max(v('frontMin'), v('frontPerSqrtKm') * Math.sqrt(theater.areaKm2 ?? 0)),
     areaFactor: Math.min(1, Math.sqrt(v('advanceRefArea') / Math.max(1, theater.areaKm2 ?? 1))),
     island: isIsland(theater, lineup.attackers),
+    ammo: Boolean(data.industry),
     control: 0,
     airShare: 0.5, // attacker's share of what is left in the air after each week
     seaShare: 0.5,
@@ -189,6 +205,29 @@ export function createWar({ attacker, defender, choices = {}, seed = 1 }, data) 
 }
 
 // ---------------------------------------------------------------- each week
+
+// The week's production joins the forces at home; partners send shells.
+function produce(state, side) {
+  const s = state.sides[side];
+  for (const member of s.members) {
+    const out = weeklyOutput(state, side, member);
+    if (member.role === 'socio') {
+      s.shells += v('aidShellShare') * out.shells;
+      continue;
+    }
+    const added = {
+      ground: v('perTank') * out.tanks * member.quality,
+      air: v('perAircraft') * out.aircraft * member.quality,
+      navy: out.navy * member.quality,
+    };
+    member.ground.home += added.ground;
+    member.air.pts += added.air;
+    member.navy.pts += added.navy;
+    for (const kind of ['ground', 'air', 'navy']) member.added[kind] += added[kind];
+    for (const kind of ['tanks', 'aircraft', 'ships']) member.built[kind] += out[kind];
+    s.shells += out.shells;
+  }
+}
 
 function airShareOf(state, side, member) {
   const way = member.access;
@@ -247,6 +286,8 @@ function deploy(state, side, order) {
       const recruits = Math.min(v('mobilisationRate') * member.pop * v('conscriptValue'),
         v('mobilisationCap') * g.initial);
       g.home += recruits;
+      member.added.ground += recruits;
+      member.recruits += recruits / v('conscriptValue');
     }
 
     for (const convoy of g.transit.filter((t) => t.arrives <= state.week)) g.theater += convoy.pts;
@@ -354,9 +395,11 @@ function fight(state, orders, rng) {
   const cap = v('airSupportCap');
   const support = (s) => 1 + v('airGroundEffect') * (2 * clamp(s, 1 - cap, cap) - 1);
   const landing = landingPenalty(state, inTheater.attacker);
+  if (state.ammo) spendShells(state, orders, engaged);
   const groundRate = {
-    attacker: v('groundRate') * rate.attacker * support(state.airShare) * landing,
-    defender: v('groundRate') * rate.defender * support(1 - state.airShare) * v('defenderBonus'),
+    attacker: v('groundRate') * rate.attacker * support(state.airShare) * landing * state.sides.attacker.supply,
+    defender: v('groundRate') * rate.defender * support(1 - state.airShare) * v('defenderBonus')
+      * state.sides.defender.supply,
   };
   let left = engaged;
   if (engaged.attacker > 0 && engaged.defender > 0) {
@@ -376,6 +419,19 @@ function fight(state, orders, rng) {
     mass[side] = Math.min(state.frontCap, sum(fighting(state.sides[side]), (m) => m.ground.theater));
   }
   return { left, groundRate, mass };
+}
+
+// Troops in contact fire their shells; without enough of them they fight worse.
+function spendShells(state, orders, engaged) {
+  const contact = engaged.attacker > 0 && engaged.defender > 0;
+  const pace = { ofensiva: v('shellOffense'), equilibrada: 1, defensiva: v('shellDefense') };
+  for (const side of SIDES) {
+    const s = state.sides[side];
+    const need = contact ? v('shellsPerPoint') * engaged[side] * pace[orders[side].posture] : 0;
+    const used = Math.min(s.shells, need);
+    s.supply = need > 0 ? v('shellShortFloor') + (1 - v('shellShortFloor')) * (used / need) : 1;
+    s.shells -= used;
+  }
 }
 
 // Landing from the sea is hardest at first and eases as the beachhead grows.
@@ -427,11 +483,6 @@ function economy(state, side) {
   const sanctions = state.sides[other(side)].sanctions
     ? 1 + v('sanctionsWeight') * (enemy / (enemy + own)) : 1;
   return clamp((enemy / own) ** 0.2, 0.6, 1.8) * sanctions;
-}
-
-// An island whose sea the attacker controls cannot import what it needs.
-function blockaded(state) {
-  return state.island && state.seaShare >= v('blockadeThreshold');
 }
 
 // One number for soldiers, aircraft and ships, so a lost domain weighs what it is.
@@ -558,8 +609,9 @@ export function stepWeek(state, wanted = {}) {
   }
   for (const side of SIDES) {
     if (orders[side].sanctions && !state.sides[side].sanctions) imposeSanctions(state, side);
-    deploy(state, side, orders[side]);
   }
+  for (const side of SIDES) produce(state, side);
+  for (const side of SIDES) deploy(state, side, orders[side]);
   present(state, orders);
   const lostBefore = lostSoFar(state);
   const airBefore = state.airShare;
@@ -586,6 +638,8 @@ export function cloneState(state) {
     air: { ...m.air },
     navy: { ...m.navy },
     lost: { ...m.lost },
+    built: { ...m.built },
+    added: { ...m.added },
   })) });
   return {
     ...state,
@@ -659,16 +713,17 @@ export function askPartner(state, side, id) {
   return { state: next, probability, accepted };
 }
 
-/** Losses of a coalition so far, in people and equipment. */
-export function losses(state, side) {
+/** Losses of a coalition so far (or of one of its members), in people and equipment. */
+export function losses(state, side, id) {
   const total = { soldiers: 0, tanks: 0, aircraft: 0, ships: 0 };
   for (const m of state.sides[side].members) {
-    const part = (lost, initial) => (initial > 0 ? Math.min(1, lost / initial) : 0);
-    const ground = part(m.lost.ground, m.ground.initial);
-    total.soldiers += ground * m.counts.soldiers;
-    total.tanks += ground * m.counts.tanks;
-    total.aircraft += part(m.lost.air, m.air.initial) * m.counts.aircraft;
-    total.ships += part(m.lost.navy, m.navy.initial) * m.counts.ships;
+    if (id && m.id !== id) continue;
+    const part = (lost, had) => (had > 0 ? Math.min(1, lost / had) : 0);
+    const ground = part(m.lost.ground, m.ground.initial + m.added.ground);
+    total.soldiers += ground * (m.counts.soldiers + m.recruits);
+    total.tanks += ground * (m.counts.tanks + m.built.tanks);
+    total.aircraft += part(m.lost.air, m.air.initial + m.added.air) * (m.counts.aircraft + m.built.aircraft);
+    total.ships += part(m.lost.navy, m.navy.initial + m.added.navy) * (m.counts.ships + m.built.ships);
   }
   return total;
 }

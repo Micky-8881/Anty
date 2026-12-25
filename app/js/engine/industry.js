@@ -1,0 +1,116 @@
+// What a country builds while it fights, and what gets in the way of it.
+// A published yearly rate is used as it is; where there is none, a rule of the
+// model stands in for it (see PARAMS).
+import { PARAMS } from './params.js';
+
+const v = (name) => PARAMS[name].value;
+const WEEKS_PER_YEAR = 52;
+
+export const KINDS = ['tanks', 'aircraft', 'ships', 'shells'];
+
+// Which weight turns each type of ship into points of sea power.
+const SHIP_WEIGHT = {
+  carriers: 'perCarrier', amphib: 'perAmphib', cruisers: 'perCruiser', destroyers: 'perDestroyer',
+  frigates: 'perFrigate', corvettes: 'perCorvette', subsNuclear: 'perSubNuclear', subsConv: 'perSubConv',
+};
+// How many times over wartime mobilisation can raise each kind (ships take years).
+const CEILING = { shells: 'shellSurgeMax', tanks: 'tankSurgeMax', aircraft: 'airSurgeMax' };
+
+/** How far its factories could cover its military spending, 0 to 1; null if unknown. */
+export function depth(country, row) {
+  if (!(row?.mva > 0) || !(country?.milex > 0)) return null;
+  return Math.min(1, row.mva / (v('industryScale') * country.milex * 1e6));
+}
+
+function equipment(row, kind, inventory) {
+  const published = row?.[kind];
+  if (published) {
+    return { perYear: published.perYear, basis: 'published', wartime: published.wartime,
+      capacity: published.capacity };
+  }
+  if (row?.makes?.[kind]) return { perYear: (inventory ?? 0) / v('renewalYears'), basis: 'renewal' };
+  return { perYear: 0, basis: 'none' };
+}
+
+function shells(country, row, ground) {
+  if (!row) return { perYear: 0, basis: 'none' };
+  if (row.shells) {
+    return { perYear: row.shells.perYear, basis: 'published', wartime: row.shells.wartime,
+      capacity: row.shells.capacity };
+  }
+  // Its factories cover a share of what its own army fires.
+  const share = depth(country, row) ?? v('mvaUnknownShare');
+  return { perYear: share * v('shellsPerPoint') * ground * WEEKS_PER_YEAR, basis: 'share', share };
+}
+
+/**
+ * What `country` builds in a year before mobilising. `row` is its entry in
+ * industry.json (null: industry is not modelled) and `ground` the points of its
+ * whole army, which set how much ammunition it uses.
+ */
+export function productionRate(country, row, ground) {
+  const fleet = Object.entries(row?.ships ?? {});
+  return {
+    tanks: equipment(row, 'tanks', country.tanks),
+    aircraft: equipment(row, 'aircraft', country.aircraft),
+    ships: {
+      perYear: fleet.reduce((total, [, count]) => total + count, 0),
+      points: fleet.reduce((total, [type, count]) => total + count * v(SHIP_WEIGHT[type]), 0),
+      basis: row?.ships ? 'fleet' : 'unknown',
+    },
+    shells: shells(country, row, ground),
+  };
+}
+
+/**
+ * How many times the peace rate is reached in `week`: the deeper the industry
+ * (`h`), the more. Rates already measured in wartime, and maximum capacities,
+ * stay as they are (`steady`).
+ */
+export function surge(kind, week, h, steady) {
+  if (steady || !CEILING[kind]) return 1;
+  return 1 + (v(CEILING[kind]) - 1) * h * Math.min(1, week / v('surgeWeeks'));
+}
+
+/** An island whose sea the attacker controls cannot import what it needs. */
+export const blockaded = (state) => state.island && state.seaShare >= v('blockadeThreshold');
+
+/**
+ * The part of a member's production that survives the war: occupation and
+ * blockade of the invaded country, bombing within reach and sanctions on the
+ * two countries at war (not applied to rates measured in wartime).
+ */
+export function damage(state, side, member, wartime = false) {
+  const enemy = side === 'attacker' ? 'defender' : 'attacker';
+  let factor = 1;
+  if (member.id === state.defender) {
+    factor *= 1 - state.control;
+    if (blockaded(state)) factor *= 1 - v('blockadeProd');
+  }
+  const enemyAir = side === 'attacker' ? 1 - state.airShare : state.airShare;
+  const bombed = member.id === state.defender || (member.id === state.attacker && member.access.airHome);
+  if (bombed) {
+    const over = Math.max(0, enemyAir - v('bombingThreshold')) / (1 - v('bombingThreshold'));
+    factor *= 1 - v('bombingProd') * over;
+  }
+  if (!wartime && member.id === state[side] && state.sides[enemy].sanctions) {
+    const gdp = (s) => state.sides[s].members.reduce((total, m) => total + m.gdp, 0);
+    const own = gdp(side);
+    const theirs = gdp(enemy);
+    if (own + theirs > 0) factor *= 1 - v('sanctionsProd') * (theirs / (own + theirs));
+  }
+  return factor;
+}
+
+/** What one member turns out this week: units, and points of sea power. */
+export function weeklyOutput(state, side, member) {
+  const out = {};
+  for (const kind of KINDS) {
+    const rate = member.rates[kind];
+    const steady = rate.wartime || rate.capacity;
+    const factor = surge(kind, state.week, member.depth, steady) * damage(state, side, member, rate.wartime);
+    out[kind] = (rate.perYear / WEEKS_PER_YEAR) * factor;
+    if (kind === 'ships') out.navy = (rate.points / WEEKS_PER_YEAR) * factor;
+  }
+  return out;
+}
