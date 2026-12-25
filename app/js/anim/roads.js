@@ -3,7 +3,7 @@
 import { dist, track, along, clamp } from './paths.js';
 
 const PACE = 30; // km between the points of a road that are looked at
-const MOST = 3; // columns of a country
+export const MARCHES = 3; // columns of a country, at most
 const LEAST = 3; // vehicles of a column of one of the two main countries
 const LONGEST = 12; // vehicles of a country on the road
 const STEP = 0.95; // from one vehicle to the next, in gaps between icons
@@ -18,7 +18,7 @@ export function depots(posts, front, gap, centre) {
   const list = (land.length ? land : own.slice(0, 1)).map((post) => ({ at: [post.lng, post.lat], km: away(post) }))
     .sort((a, b) => a.km - b.km);
   const far = list.filter(({ km }) => km > NEAR * gap);
-  return (far.length ? far : list).slice(0, MOST).map(({ at }) => at).concat(list.length ? [] : [centre]);
+  return (far.length ? far : list).slice(0, MARCHES).map(({ at }) => at).concat(list.length ? [] : [centre]);
 }
 
 /**

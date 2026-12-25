@@ -1,6 +1,6 @@
 // How the model works, every constant it uses and where the figures come from.
 import { PARAMS } from '../engine/params.js';
-import { exact, escapeHtml, pct } from './format.js';
+import { exact, escapeHtml, pct, pct1 } from './format.js';
 
 export function renderAbout(element, { sources, treaties, context, industry, air, posts }) {
   const constants = Object.values(PARAMS)
@@ -35,8 +35,19 @@ export function renderAbout(element, { sources, treaties, context, industry, air
     </details>
     <details>
       <summary>Tecnología</summary>
-      <p>El nivel de cada país, de 0 a 100, es el promedio de tres cifras publicadas, o de las que haya: lo que invierte en investigación (100 con el ${exact(PARAMS.techFull.value)}\u00a0% del PIB), sus patentes y sus exportaciones de alta tecnología. Cambia hasta un ${pct(PARAMS.techEffect.value / 2)}, para arriba o para abajo, lo que rinden sus fuerzas. Si un país no publica lo que invierte en investigación, no cambia nada.</p>
+      <p>El nivel de cada país va de 0 a 100 y tiene dos partes. La civil es el promedio de tres cifras publicadas, o de las que haya: lo que invierte en investigación (100 con el ${exact(PARAMS.techFull.value)}\u00a0% del PIB), sus patentes y sus exportaciones de alta tecnología. La militar cuenta cuántos de ${PARAMS.techArms.value} tipos de armamento fabrica el país, del tanque al caza furtivo, el submarino nuclear o el arma hipersónica. Vale el promedio de las dos, o la civil si es más alta. Contar tipos no mide cuántos tiene ni lo buenos que son.</p>
+      <p>Ese nivel cambia hasta un ${pct(PARAMS.techEffect.value / 2)}, para arriba o para abajo, lo que rinden sus fuerzas. Si un país no publica lo que invierte en investigación, no cambia nada.</p>
       <p>Las armas que fabrica cada país son ejemplos comprobados en su artículo, no la lista completa.</p>
+    </details>
+    <details>
+      <summary>Movilización y ocupación</summary>
+      <p>Cada semana se llama a filas a una parte de la reserva y, en el país atacado, también a gente nueva. Las columnas del mapa son los soldados y los tanques que esa semana van al frente por tierra. Salen de un cuartel real, si hay dato, pero su camino es una línea recta y no una carretera.</p>
+      <p>Vigilar lo ocupado pide ${PARAMS.garrisonPer1000.value} soldados por cada 1.000 habitantes. Es ${link('https://www.rand.org/pubs/reprints/RP479.html', 'la regla de Quinlivan')}, que otros estudios discuten. Esos soldados no pelean en el frente, y como mucho son el ${pct(PARAMS.garrisonMax.value)} de los que el atacante tiene allí. El modelo no calcula una resistencia armada.</p>
+    </details>
+    <details>
+      <summary>Alerta nuclear y teléfono rojo</summary>
+      <p>La alerta tiene cinco niveles: calma, vigilancia, tensión, crisis y al borde. Sube cuando un país con armas nucleares pierde territorio (el máximo es con el ${pct(PARAMS.existentialControl.value)}) o moral (con ${PARAMS.existentialMorale.value}). La probabilidad de un ataque nuclear crece con el cuadrado de ese peligro: al borde llega cada semana al ${pct1(PARAMS.nuclearExistential.value)} si es el atacado y al ${pct1(PARAMS.nuclearAttacker.value)} si es el atacante. Si el enemigo también las tiene, queda en el ${pct(PARAMS.deterrence.value)} de eso. Nadie conoce las probabilidades reales: estas son reglas del juego. Una guerra nuclear la pierden todos.</p>
+      <p>El teléfono rojo une a Estados Unidos y Rusia ${link('https://armscontrol.org/factsheets/Hotlines', 'desde 1963')} y se usó por primera vez en una crisis en 1967. En realidad ${link('https://www.smithsonianmag.com/history/there-never-was-such-a-thing-as-a-red-phone-in-the-white-house-1129598/', 'nunca fue un teléfono')}: empezó con teletipos, siguió con fax y desde 2008 es ${link('https://en.wikipedia.org/wiki/Moscow%E2%80%93Washington_hotline', 'un enlace seguro entre computadoras')}. Que contesten y lo que calma son supuestos.</p>
     </details>
     <details>
       <summary>Industria y munición</summary>
@@ -45,7 +56,7 @@ export function renderAbout(element, { sources, treaties, context, industry, air
     </details>
     <details>
       <summary>Diplomacia</summary>
-      <p>La probabilidad de cada petición es un supuesto: depende de los tratados que unen a los países, de quién atacó y de cómo va la guerra. En el Consejo de Seguridad vetan los cinco miembros permanentes si se acusa a uno de ellos o a un país que protegen. La computadora solo sanciona a su rival; no usa las demás acciones.</p>
+      <p>La probabilidad de cada petición es un supuesto: depende de los tratados que unen a los países, de quién atacó y de cómo va la guerra. En el Consejo de Seguridad vetan los cinco miembros permanentes si se acusa a uno de ellos o a un país que protegen. La computadora solo sanciona a su rival y, en una crisis nuclear, llama por el teléfono rojo; no usa las demás acciones.</p>
     </details>
     <details>
       <summary>Puesto de mando y submarinos</summary>

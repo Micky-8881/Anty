@@ -47,7 +47,8 @@ export function describe(icon, { scene, byId, air }) {
       return [title, `${n} en el teatro, contados entre sus buques. El rival no los ve hasta que atacan.`];
     case 'convoy':
       return [`${name} · ${icon.land ? 'columna hacia el frente' : 'tropas en camino'}`,
-        `${n} soldados${icon.tanks >= 1 ? ` y ${num(icon.tanks)} ${Math.round(icon.tanks) === 1 ? 'tanque' : 'tanques'}` : ''} por ${icon.land ? 'tierra' : 'mar'}. ${each('soldiers')}`];
+        `${n} soldados${icon.tanks >= 1 ? ` y ${num(icon.tanks)} ${Math.round(icon.tanks) === 1 ? 'tanque' : 'tanques'}` : ''} por ${
+          icon.land ? 'tierra.' : `mar. ${each('soldiers')}`}`];
     case 'troop':
       return [`${name} · tropas en el frente`, `${n} soldados. ${each('soldiers')}`];
     case 'base':

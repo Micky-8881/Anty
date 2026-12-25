@@ -8,7 +8,7 @@ import { casualties, strength } from '../engine/tally.js';
 import { clamp, ease, fract, dist, between, shifted, heading, extent, track, along, beside } from './paths.js';
 import { seaward, offing, berths, columns } from './afloat.js';
 import { theatre, fighting, FRAME_KM } from './theatre.js';
-import { columnsOf, depots } from './roads.js';
+import { columnsOf, depots, MARCHES } from './roads.js';
 import { aircraftOf, shipsOf, deal, flights, patrolsOf } from './squadrons.js';
 import { postsOf } from './posts.js';
 import { hitsOf } from './hits.js';
@@ -28,7 +28,7 @@ const OFFSHORE = { attacker: 4, defender: 1.5 }; // from the port to the station
 const LANES = { warships: 3, transports: 4 }; // columns of a fleet under way
 const APART = 0.74; // from one unit of an army to the next, in gaps
 const ROW = 1.3; // from one ship to the next of its column, in gaps
-const PLACES = 24; // of an army, among which a column picks where to go
+const COMPANY = 100; // soldiers: fewer do not make a column
 const CONTACT = 0.1; // part of the week before it attacks when a submarine of the enemy comes in sight
 
 // Kilometres between ships so that they do not cover each other on a map that
@@ -277,12 +277,14 @@ export function buildScene(state, data, orders = {}, { viewer = null, small = fa
     n = 0;
     const home = members.filter((m) => m.side === side && m.sent).map(({ member, sent }) => ({ ...sent, member: member.id, path: null,
       land: true, via: null, p0: 0, p1: 1, icons: Math.round(sent.count / unit.soldiers) || 1 }));
+    // A column goes to one of the places where units of its army are, or will be the first ones.
+    const standing = Math.max(MARCHES, allot(groups.soldiers[side], unit.soldiers, screen.most.soldiers).reduce((sum, g) => sum + g.icons, 0));
     for (const group of [...allot(convoyGroups[side], unit.soldiers, screen.most.soldiers), ...home]) {
       const convoy = { side, member: group.member, count: group.count, tanks: group.tanks, land: group.land, shape: 'cargo' };
       if (!group.path) {
-        if (!group.icons) continue;
+        if (!group.icons || group.count < COMPANY) continue;
         const columns = columnsOf({ from: depots(data.posts?.[group.member], geo.front, gap, geo.at(group.member)),
-          via: group.via && geo.at(group.via), spots: Array.from({ length: PLACES }, (_, i) => stand[side](i, side === 'defender' ? contested : 0)), icons: group.icons,
+          via: group.via && geo.at(group.via), spots: Array.from({ length: standing }, (_, i) => stand[side](i, side === 'defender' ? contested : 0)), icons: group.icons,
           main: group.member === state[side], armoured: byId.get(group.member).tanks > 0, gap, dry: data.land?.dry });
         for (const { way, ...vehicle } of columns) {
           scene.convoys.push({ ...convoy, ...vehicle, path: way.points, way, p0: group.p0, p1: group.p1 });

@@ -153,7 +153,7 @@ export const PARAMS = {
   hotlineAnswer: { value: 0.5, label: 'Probabilidad base de que contesten el teléfono rojo' },
   hotlineUrgency: { value: 0.4, label: 'Suma a que contesten el teléfono rojo el peligro máximo' },
   hotlineWeeks: { value: 4, label: 'Semanas que dura la calma tras hablar por el teléfono rojo' },
-  hotlineCalm: { value: 0.2, label: 'Reducción del riesgo nuclear mientras hablan por el teléfono rojo' },
+  hotlineCalm: { value: 0.2, label: 'Parte del riesgo nuclear que queda mientras hablan por el teléfono rojo' },
   hotlineCeasefire: { value: 0.15, label: 'Suma a un alto el fuego estar hablando por el teléfono rojo' },
   hotlineAlarm: { value: 0.75, label: 'Peligro nuclear (de 0 a 1) con el que la computadora llama por el teléfono rojo' },
   hotlineCall: { value: 0.5, label: 'Probabilidad semanal de que llame entonces cada bando de la computadora' },

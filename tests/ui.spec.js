@@ -373,28 +373,38 @@ test('the part of the country painted as occupied is the share the war says', as
 });
 
 test('the front painted on the map moves while the week goes by', async () => {
-  const { game } = saved('VEN', 'GUY', 6);
-  const { page, errors } = await open(1280, { game });
+  const { page, errors } = await open(1280, saved('VEN', 'GUY', 6));
   await settled(page);
-  // The red of what is occupied, on what stands still and on what is drawn in each frame.
-  const red = () => page.evaluate(() => ['#still', '#globe'].map((id) => {
-    const canvas = document.querySelector(id);
-    const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
-    let n = 0;
-    for (let i = 0; i < data.length; i += 4) n += data[i + 3] > 110 && data[i + 3] < 210 && data[i] > 170 && data[i + 1] < 110;
-    return n;
-  }));
-  const [before] = await red();
+  // Where the red of the occupied land is on what stands still.
+  await page.evaluate(() => {
+    const pixels = (id) => {
+      const canvas = document.querySelector(id);
+      return canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+    };
+    window.held = () => {
+      const data = pixels('#still');
+      return Array.from({ length: data.length / 4 }, (_, i) => data[4 * i + 3] > 110 && data[4 * i + 3] < 210
+        && data[4 * i] > 170 && data[4 * i + 1] < 110);
+    };
+    window.moving = () => { window.icons = pixels('#globe'); };
+    window.before = window.held();
+  });
   await page.click('#advance');
-  await page.waitForTimeout(500);
-  const [still] = await red();
-  assert.ok(Math.abs(still / before - 1) < 0.03, `${before} → ${still} at the start of the week`);
-  await page.waitForTimeout(1700);
-  const [, strip] = await red();
-  assert.ok(strip > 0.03 * before, `${strip} px of advance drawn during the week, ${before} before`);
-  await page.waitForTimeout(1500);
-  const [after] = await red();
-  assert.ok(after > 1.05 * before, `${before} → ${after} at the end`);
+  await page.waitForTimeout(400);
+  await page.evaluate(() => { window.started = window.held(); });
+  await page.waitForTimeout(1300);
+  await page.evaluate(() => window.moving());
+  await page.waitForTimeout(2300);
+  const seen = await page.evaluate(() => {
+    const after = window.held();
+    const count = (list) => list.filter(Boolean).length;
+    const gained = after.map((red, i) => red && !window.before[i]);
+    return { before: count(window.before), started: count(window.started), after: count(after), gained: count(gained),
+      drawn: count(gained.map((is, i) => is && window.icons[4 * i + 3] > 90)) };
+  });
+  assert.ok(Math.abs(seen.started / seen.before - 1) < 0.03, `${JSON.stringify(seen)}: it starts where it was`);
+  assert.ok(seen.after > 1.05 * seen.before, `${JSON.stringify(seen)}: it ends further on`);
+  assert.ok(seen.drawn > 0.3 * seen.gained, `${JSON.stringify(seen)}: half way, part of the advance is drawn`);
   assert.deepEqual(errors, []);
   await page.close();
 });
@@ -448,12 +458,14 @@ test('pointing at an icon says what it is, the models of the country and the exa
 });
 
 test('pointing at a column says how many tanks it takes; at occupied land, who holds it', async () => {
-  const { page } = await open(1280, saved('VEN', 'GUY', 6));
-  const said = await tips(page);
-  const has = (pattern) => assert.ok(said.some((line) => pattern.test(line)), `${pattern} in ${said.join('\n')}`);
-  has(/^Venezuela · columna hacia el frente \| [\d.]+ soldados y [\d.]+ tanques por tierra\. Cada icono = [\d.]+\.$/);
-  has(/^Guyana \| Zona ocupada por Venezuela: [\d,]+\u00a0% del país\.$/);
-  await page.close();
+  for (const [attacker, defender, weeks, pattern] of [
+    ['RUS', 'UKR', 6, /^Rusia · columna hacia el frente \| [\d.]+ soldados y [\d.]+ tanques por tierra\.$/],
+    ['VEN', 'GUY', 6, /^Guyana \| Zona ocupada por Venezuela: [\d,]+\u00a0% del país\.$/]]) {
+    const { page } = await open(1280, saved(attacker, defender, weeks));
+    const said = await tips(page);
+    assert.ok(said.some((line) => pattern.test(line)), `${pattern} in ${said.join('\n')}`);
+    await page.close();
+  }
 });
 
 test('pointing at a headquarters gives its name and place; at a base, who uses it', async () => {
@@ -953,6 +965,47 @@ test('a diplomatic move shows its odds, is answered and cannot be repeated that 
   await page.close();
 });
 
+test('the nuclear alert goes up and is in the scoreboard and in its station', async () => {
+  const { page } = await open(1280, saved('USA', 'RUS', 21));
+  await page.click('#tab-nuclear');
+  const level = await text(page, '.ladder [aria-current]');
+  assert.equal(await page.locator('.ladder li').count(), 5);
+  assert.match(level, /^(Tensión|Crisis|Al borde)$/);
+  assert.match(await text(page, '#state'), new RegExp(`Nuclear: ${level.toLowerCase()}`));
+  await page.close();
+});
+
+test('the red telephone between the United States and Russia can be called once a week', async () => {
+  const { page, errors } = await open(1280, saved('USA', 'RUS', 2));
+  await page.click('#tab-nuclear');
+  assert.match(await text(page, '#hotline'), /^Llamar a Rusia \(\d+\s%\)$/);
+  await page.click('#hotline');
+  assert.match(await text(page, '#station'), /están hablando: quedan 4 semanas|Rusia no contestó/);
+  assert.equal(await page.locator('#hotline').count(), 0);
+  await page.selectOption('#me', 'IND');
+  await page.selectOption('#rival', 'PAK');
+  await page.click('#tab-nuclear');
+  assert.match(await text(page, '#station'), /solo une a Estados Unidos y Rusia/);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('when the red telephone rings the war waits, and it can be answered over the map', async () => {
+  const { page, errors } = await open(1280, saved('USA', 'RUS', 21));
+  assert.equal(await page.isVisible('#ring'), false);
+  await page.click('#play');
+  await page.waitForSelector('#ring:not([hidden])');
+  assert.match(await text(page, '#ring'), /Rusia está llamando/);
+  await page.waitForTimeout(1200);
+  assert.match(await text(page, '#play'), /Reproducir/, 'it stops playing');
+  await page.click('#ring [data-ring="answer"]');
+  assert.equal(await page.isVisible('#ring'), false);
+  await page.click('#tab-nuclear');
+  assert.match(await text(page, '#station'), /están hablando: quedan 4 semanas/);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
 test('who is with whom links to the treaty behind it', async () => {
   const { page } = await open();
   await page.click('#tab-diplomacy');
@@ -999,5 +1052,6 @@ test('the last panel says what is assumed, what the map shows and which figures 
   assert.doesNotMatch(about, /Banco Mundial[^\n]*según prensa/);
   assert.match(about, /Blue Marble, de la NASA[\s\S]*Los cuarteles de 31 países son reales[\s\S]*De 27 países[\s\S]*posiciones[\s\S]*Crimea/);
   assert.match(about, /renueva su inventario/);
+  assert.match(about, /13 tipos de armamento[\s\S]*20 soldados por cada 1\.000 habitantes[\s\S]*al borde[\s\S]*nunca fue un teléfono/);
   await page.close();
 });

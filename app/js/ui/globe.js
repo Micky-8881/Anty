@@ -324,6 +324,7 @@ export function createGlobe(elements, { countries, world, bases, land, ground: i
     },
     /** The size of the part where the map frames the war, in px; null while it has none. */
     free() {
+      if (!size.width) resize();
       if (!size.width) return null;
       const { x0, y0, x1, y1 } = free();
       const edge = 2 * EDGE[size.width < PHONE ? 'small' : 'large'];

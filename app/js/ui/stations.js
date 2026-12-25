@@ -194,8 +194,8 @@ function nuclear(b) {
     ${level === 'on' ? ladder(step) : ''}
     ${level === 'off' ? '' : rows([[`Riesgo de que ${me} las use esta semana`, chance(risk[side])], [`Riesgo de que ${foe} las use esta semana`, chance(risk[rival])],
     ['En 10 semanas así, de que las use alguno', chance(soon)]])}
-    ${hint(why)}
     ${level === 'off' ? '' : telephone(b)}
+    ${hint(why)}
     ${block('Tu bando', own, side)}${block('El rival', enemy, rival)}
     ${level === 'off' ? '' : hint('No hay una orden para usarlas: si alguien las usa, pierden todos.')}`;
 }
