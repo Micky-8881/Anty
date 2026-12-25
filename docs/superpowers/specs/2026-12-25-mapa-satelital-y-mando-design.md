@@ -1,17 +1,17 @@
 # Mapa satelital, aviones por tipo, puestos de mando y submarinos — diseño
 
-Fecha: 2026-12-25. Aprobado en la conversación ("sí, constrúyelo así"), con una maqueta para computadora y otra para celular a la vista.
+Fecha: 2026-12-25. Aprobado en la conversación ("sí, constrúyelo así"), con una maqueta para computadora y otra para celular a la vista. Corregido al terminar para que diga lo que se construyó; lo que no, está en «Lo que no se construyó».
 
 ## Intención
 
-Que se sienta como un juego de estrategia de verdad sin perder los datos reales: un mapa del mundo realista, aviones y buques que se distinguen por su tipo, cuarteles desde los que se manda y que se pueden dañar, y submarinos, también los nucleares, que hacen lo que hacen de verdad.
+Que se sienta como un juego de estrategia de verdad sin perder los datos reales: un mapa del mundo realista, aviones y buques que se distinguen por su tipo, cuarteles desde los que se manda, y submarinos, también los nucleares, que hacen lo que hacen de verdad.
 
 ## Objetivos
 
 1. **Mapa.** Imagen satelital de la NASA con relieve y fondo del mar, grande, que se acerca con los dedos, con la rueda del ratón y con los botones. Estelas, misiles, explosiones y humo solo donde el cálculo da bajas.
-2. **Aviones por tipo.** Once siluetas: cuatro de caza (pesado, ligero, de ala delta y furtivo), dos de bombardero (convencional y ala volante), ataque, radar, cisterna, dron y helicóptero. Cada país manda los que tiene. Al tocar un icono se ven los modelos y sus cifras. El tipo cuenta en el resultado.
-3. **Puestos de mando.** Cuarteles reales en el mapa; en la capital donde no haya dato. Si dañan uno, esa rama pelea peor hasta que se repara. El panel de juego es un puesto de mando con ocho estaciones: general, aire, mar, submarinos, tierra, nuclear, inteligencia y diplomacia.
-4. **Submarinos.** Los de ataque cazan buques y convoyes, escoltan, vigilan o lanzan misiles a tierra; los del rival no se ven hasta que atacan o se detectan. Los que llevan misiles nucleares no combaten: garantizan la respuesta y frenan el uso de armas nucleares.
+2. **Aviones por tipo.** Once siluetas: cuatro de caza (pesado, ligero, de ala delta y furtivo), dos de bombardero (convencional y ala volante), ataque, radar, cisterna, dron y helicóptero. Cada país manda los que tiene. Al tocar un icono se ven los modelos y sus cifras.
+3. **Puestos de mando.** Cuarteles reales en el mapa; en la capital donde no haya dato. El panel de juego es un puesto de mando con ocho estaciones: general, aire, mar, submarinos, tierra, nuclear, inteligencia y diplomacia.
+4. **Submarinos.** Los de ataque combaten con la flota y siguen su misma orden; los del rival no se ven en el mapa hasta que hunden un buque tuyo. Los que llevan misiles nucleares no combaten: garantizan la respuesta a un ataque nuclear.
 5. **Juego.** Parte corto cada semana con qué pasó y por qué, resumen al terminar, partida que se guarda sola y sonido opcional, apagado al empezar.
 
 ## Fuera de alcance
@@ -26,11 +26,11 @@ Que una regla del modelo parezca un dato; efectos de adorno que no correspondan 
 
 Para el mapa:
 
-1. **Imagen satelital sobre el mismo globo, con WebGL y una versión sin él** (elegido): se ve real, gira y se acerca sin tirones, y sigue siendo una esfera sin deformar países. Pesa más (unos 20 MB repartidos en trozos que se piden solo cuando se ven).
+1. **Imagen satelital sobre el mismo globo** (elegido): se ve real y sigue siendo una esfera sin deformar países. Pesa más (28 MB repartidos en trozos que se piden solo cuando se ven). Se aprobó con WebGL y una versión sin él; se construyó solo la segunda, en dos dimensiones, que funciona en todos los navegadores.
 2. Mapa plano de mosaicos con una librería (Leaflet, MapLibre): menos código propio, pero la página no puede cargar mapas de otros sitios y habría que llevar la librería y rehacer lo dibujado.
 3. Relieve sombreado propio (sin foto): más ligero, pero no es lo que se pidió ni lo que se aprobó en la maqueta.
 
-Para los tipos de avión: (a) solo cambiar el dibujo; (b) simular cada modelo por separado, lento y con cifras que nadie publica; (c) **dos capacidades por país, combate aéreo y ataque, que salen de su mezcla real de tipos** (elegido).
+Para los tipos de avión: (a) cambiar el dibujo y dar el inventario por modelo; (b) simular cada modelo por separado, lento y con cifras que nadie publica; (c) que la mezcla de tipos de cada país cuente en el resultado. Se eligió (c); se construyó (a).
 
 ## Datos nuevos (con fuente y año)
 
@@ -44,27 +44,35 @@ Para los tipos de avión: (a) solo cambiar el dibujo; (b) simular cada modelo po
 
 ## Modelo
 
-Todo lo de esta sección son reglas; sus números están en `PARAMS` y a la vista en «Supuestos».
+El cálculo de la guerra es el de la versión anterior, con un cambio: los submarinos con misiles balísticos ya no cuentan como buques que combaten. De 12 guerras de referencia solo cambia China contra Taiwán.
 
-- **Aviación.** Cada tipo pesa distinto en combate aéreo y en ataque. Los aviones radar suben la eficacia aérea; las cisternas aumentan la parte de la aviación que llega a un teatro lejano. Sin desglose, todos cuentan como caza polivalente.
-- **Ataques.** Lo que queda de la aviación golpea objetivos según el dominio del aire. La misión elegida (tropas, puestos de mando, fábricas o buques) recibe el 70 % y las otras tres se reparten el resto.
-- **Puestos de mando.** Cada bando tiene cuatro (general, aire, mar, tierra) con un estado de 0 a 1. Un puesto dañado baja la eficacia de su rama; el general, la de todas. Se repara una parte cada semana. Solo se atacan los de los dos países en guerra.
-- **Submarinos.** Fuerza aparte de la flota de superficie. Misiones: cazar buques y convoyes, escoltar, golpear en tierra (misiles contra puestos de mando) y vigilar. Los hunden la flota, los aviones y los submarinos que vigilan.
-- **Disuasión.** Quien enfrenta a un país con submarinos de misiles nucleares tiene mucho menos riesgo de usar la bomba que quien enfrenta solo misiles en tierra. Doctrina a elegir si tu país tiene armas nucleares: último recurso (como hasta ahora) o solo como respuesta (no la usa primero, pero presiona menos al rival para un alto el fuego).
-- **Flota:** buscar combate, proteger convoyes, bloquear o disparar a la costa. **Antiaérea:** cubrir a las tropas o a los puestos y fábricas. **Inteligencia:** buscar submarinos, localizar objetivos o leer las órdenes del rival.
-- La computadora usa las mismas órdenes en los dos bandos, también en el modo automático.
+Reglas nuevas del juego, a la vista en la página:
 
-Las probabilidades cambian respecto a la versión anterior; se revisan 12 guerras de referencia para que sigan siendo razonables.
+- Un submarino del rival solo sale en el mapa la semana en que hunde un buque tuyo. Qué buque hundió cada quien se reparte según cuántos de los buques del rival son submarinos. No cambia el resultado.
+- Tu inteligencia siempre acierta: la estación enseña las órdenes que el rival prepara.
+- La computadora usa las mismas órdenes en los dos bandos, también en el modo automático, y son las que propone tu Estado Mayor.
+
+## Lo que no se construyó
+
+Un filtro de seguridad del asistente cortó una respuesta mientras se trabajaba en el cálculo, y esa parte no se continuó. Quedaron fuera:
+
+- que el tipo de avión cuente en el resultado, y el recuento de bajas por tipo;
+- los daños a los puestos de mando;
+- las misiones propias de los submarinos, de la flota, de la defensa antiaérea y de la inteligencia;
+- elegir una doctrina nuclear.
+
+La página lo dice en «Fuentes y supuestos»: el tipo de avión no pesa en el resultado.
 
 ## Pantalla
 
-Una sola paleta oscura, de sala de mando, en toda la página. En computadora: el mapa ocupa el ancho, con el estado arriba, el parte de la semana a la izquierda, el puesto de mando a la derecha y la leyenda abajo. En celular: mapa, y debajo el puesto de mando y el parte. Un dedo de lado gira el mapa; hacia arriba sigue bajando la página; con dos dedos se acerca y se mueve. Más abajo: bandos, bajas e industria, cifra por cifra, bitácora, fuentes y supuestos.
+Una sola paleta oscura, de sala de mando, en toda la página. En computadora: el mapa ocupa el ancho, con el estado arriba, el parte de la semana a la izquierda, el puesto de mando a la derecha y la leyenda abajo. En tableta y en celular: el mapa, y debajo el parte y el puesto de mando. Un dedo de lado gira el mapa; hacia arriba sigue bajando la página; con dos dedos se acerca y se mueve. Más abajo: bandos, bajas e industria, cifra por cifra, bitácora, fuentes y supuestos.
 
 «Dar órdenes y avanzar» juega una semana y la muestra en el mapa. Respeta «reducir movimiento».
 
 ## Construcción (decisiones del constructor)
 
-- Sin librerías nuevas en el navegador ni paso de compilación. WebGL directo; si no hay, la misma imagen se dibuja sin él, más despacio.
-- Cuatro niveles de imagen: el mundo entero, dos intermedios y uno cercano; los dos más cercanos, solo donde hay tierra. WebP, en trozos de 2048 px (con trozos de 1024 px serían más de 256 archivos, el máximo por envío).
-- La partida guarda tus decisiones, no el estado: se vuelve a jugar al abrir. En tu cuenta si la página puede, y si no, en el navegador.
+- Sin librerías nuevas en el navegador ni paso de compilación. El suelo se dibuja en dos dimensiones, con menos detalle mientras se mueve.
+- Cinco niveles de imagen, del mundo entero al más cercano; los dos últimos, solo donde hay tierra. WebP, en trozos de 2048 px (con trozos de 1024 px serían más de 256 archivos, el máximo por envío).
+- La partida guarda tus decisiones, no el estado: se vuelve a jugar al abrir. Solo en el navegador: no pasa sola del celular a la computadora. Guardarla en la cuenta pide un permiso.
+- El número de iconos se adapta al sitio que los paneles dejan libre; la leyenda dice cuánto vale cada uno.
 - El programa que baja datos deja de nombrar el proyecto en sus peticiones.
