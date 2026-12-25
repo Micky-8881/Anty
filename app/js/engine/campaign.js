@@ -8,7 +8,7 @@ import { forcePool, medianSpendPerSoldier } from './forces.js';
 import { access } from './geography.js';
 import { coalitions } from './diplomacy.js';
 import { aiOrders } from './ai.js';
-import { depth, productionRate, weeklyOutput, blockaded } from './industry.js';
+import { depth, productionRate, weeklyOutput, blockaded, sanctionWeight } from './industry.js';
 
 const v = (name) => PARAMS[name].value;
 const SIDES = ['attacker', 'defender'];
@@ -180,6 +180,7 @@ export function createWar({ attacker, defender, choices = {}, seed = 1 }, data) 
       shells,
       shellsStart: shells,
       supply: 1,
+      boycott: [], // third countries that sanction this side
       members,
     };
   };
@@ -198,6 +199,9 @@ export function createWar({ attacker, defender, choices = {}, seed = 1 }, data) 
     airShare: 0.5, // attacker's share of what is left in the air after each week
     seaShare: 0.5,
     un: null,
+    mediator: null,
+    resolution: null, // who the Security Council has condemned
+    condemned: [], // who the General Assembly has condemned
     sides: { attacker: buildSide(lineup.attackers), defender: buildSide(lineup.defenders) },
     log: [],
     history: [],
@@ -504,8 +508,9 @@ function economy(state, side) {
   const own = gdp(side);
   const enemy = gdp(other(side));
   if (!own || !enemy) return 1;
-  const sanctions = state.sides[other(side)].sanctions
-    ? 1 + v('sanctionsWeight') * (enemy / (enemy + own)) : 1;
+  // The rival coalition, if it sanctions, and any third country that does.
+  const against = sanctionWeight(state, side);
+  const sanctions = against ? 1 + v('sanctionsWeight') * (against / (against + own)) : 1;
   return clamp((enemy / own) ** 0.2, 0.6, 1.8) * sanctions;
 }
 
@@ -700,7 +705,8 @@ const losing = (state, side) => {
 export function proposeCeasefire(state, side) {
   const enemy = other(side);
   let probability = v('ceasefireBase') + 0.5 * (1 - state.sides[enemy].morale / 100)
-    + 0.15 * (Math.min(state.week, 52) / 52) + (state.un === 'llamado' ? 0.1 : 0);
+    + 0.15 * (Math.min(state.week, 52) / 52) + (state.un === 'llamado' ? 0.1 : 0)
+    + (state.mediator ? v('mediationBonus') : 0) + (state.resolution ? v('resolutionCeasefire') : 0);
   if (losing(state, enemy)) probability += 0.25;
   else if (losing(state, side)) probability -= 0.2;
   probability = clamp(probability, 0.02, 0.9);
@@ -744,6 +750,18 @@ export function askPartner(state, side, id) {
     next.log.push({ week: next.week, text: `{${id}} no entra en la guerra.` });
   }
   return { state: next, probability, accepted };
+}
+
+/** A country outside the war joins `side` sending material (see statecraft.js). */
+export function join(state, side, id, data) {
+  const { byId, median } = indexed(data);
+  const friends = state.sides[side].members.map((m) => m.id);
+  const way = access(byId[id], byId[state.defender],
+    { byId, bases: data.bases, points: data.points, sea: data.sea, friends });
+  const member = makeMember({ id, role: 'socio', via: 'ayuda pedida' }, byId[id], median, way,
+    data.industry ? data.industry[id] ?? {} : null);
+  member.joinWeek = state.week;
+  state.sides[side].members.push(member);
 }
 
 /** Losses of a coalition so far (or of one of its members), in people and equipment. */

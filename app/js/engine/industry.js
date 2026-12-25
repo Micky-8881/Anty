@@ -75,6 +75,14 @@ export function surge(kind, week, h, steady) {
 /** An island whose sea the attacker controls cannot import what it needs. */
 export const blockaded = (state) => state.island && state.seaShare >= v('blockadeThreshold');
 
+const gdpOf = (side) => side.members.reduce((total, m) => total + m.gdp, 0);
+
+/** The economic weight of those sanctioning `side`: the rival coalition and third countries. */
+export function sanctionWeight(state, side) {
+  const enemy = state.sides[side === 'attacker' ? 'defender' : 'attacker'];
+  return (enemy.sanctions ? gdpOf(enemy) : 0) + state.sides[side].boycott.reduce((total, b) => total + b.gdp, 0);
+}
+
 /**
  * The part of a member's production that survives the war: occupation and
  * blockade of the invaded country, bombing within reach and sanctions on the
@@ -93,11 +101,12 @@ export function damage(state, side, member, wartime = false) {
     const over = Math.max(0, enemyAir - v('bombingThreshold')) / (1 - v('bombingThreshold'));
     factor *= 1 - v('bombingProd') * over;
   }
-  if (!wartime && member.id === state[side] && state.sides[enemy].sanctions) {
-    const gdp = (s) => state.sides[s].members.reduce((total, m) => total + m.gdp, 0);
-    const own = gdp(side);
-    const theirs = gdp(enemy);
-    if (own + theirs > 0) factor *= 1 - v('sanctionsProd') * (theirs / (own + theirs));
+  if (!wartime && member.id === state[side]) {
+    const against = sanctionWeight(state, side);
+    if (against > 0) {
+      const own = gdpOf(state.sides[side]);
+      factor *= 1 - v('sanctionsProd') * (against / (own + against));
+    }
   }
   return factor;
 }
