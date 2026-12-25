@@ -318,6 +318,7 @@ def write_json(name, rows):
 def main(raw):
     from airforces import load_air
     from bases import load_bases
+    from outlines import outlines
 
     os.makedirs(OUT, exist_ok=True)
     countries = Countries(raw)
@@ -343,6 +344,10 @@ def main(raw):
         json.dump(bases, handle, ensure_ascii=False, indent=1)
     shutil.copy(os.path.join(raw, "npm", "world-atlas", "package", "countries-50m.json"),
                 os.path.join(OUT, "world.json"))
+
+    numbers = {r["ccn3"]: cid for cid, r in countries.rows.items() if r["ccn3"]}
+    with open(os.path.join(OUT, "points.json"), "w", encoding="utf-8") as handle:
+        json.dump(outlines(os.path.join(OUT, "world.json"), numbers), handle, separators=(",", ":"))
 
     print("countries:", len(countries.rows))
     for field in FIELDS:

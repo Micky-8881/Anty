@@ -227,6 +227,15 @@ class DataTests(unittest.TestCase):
         self.check("TWN", "pop", 22_000_000, 25_000_000)
         self.check("TWN", "gdp", 6e11, 1.2e12)
 
+    def test_outlines_cover_the_territory_of_each_country(self):
+        with open(os.path.join(DATA, "points.json"), encoding="utf-8") as f:
+            points = json.load(f)
+        self.assertGreaterEqual(len(points["JPN"]), 40)
+        lats = [lat for lat, _ in points["JPN"]]
+        self.assertLess(min(lats), 29)  # the southern islands are included
+        self.assertGreater(max(lats), 44)
+        self.assertNotIn("TUV", points)  # not drawn on the map
+
     def test_sparse_country_keeps_nulls(self):
         self.assertIsNone(self.rows["TUV"]["active"])
         self.assertIsNone(self.rows["TUV"]["tanks"])
