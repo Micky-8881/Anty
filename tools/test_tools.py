@@ -1,0 +1,236 @@
+"""Tests for the data tools. Run: python3 -m unittest tools/test_tools.py"""
+import json
+import os
+import sys
+import unittest
+
+sys.path.insert(0, os.path.dirname(__file__))
+
+DATA = os.path.join(os.path.dirname(__file__), "..", "app", "data")
+
+
+class TableTests(unittest.TestCase):
+    def test_expand_table_applies_rowspan_and_colspan(self):
+        from wikitable import expand_table
+        html = """<table>
+          <tr><th>Country</th><th>Type</th><th>Qty</th></tr>
+          <tr><td rowspan="2">Japan</td><td>Type 90</td><td>300</td></tr>
+          <tr><td>Type 10</td><td>100</td></tr>
+          <tr><td colspan="3">Combat Aircraft</td></tr>
+        </table>"""
+        grid = expand_table(html)
+        self.assertEqual(grid[1], ["Japan", "Type 90", "300"])
+        self.assertEqual(grid[2], ["Japan", "Type 10", "100"])
+        self.assertEqual(grid[3], ["Combat Aircraft"] * 3)
+
+    def test_parse_number_reads_first_quantity_and_ignores_notes(self):
+        from wikitable import parse_number
+        self.assertEqual(parse_number("200+ [ 12 ]"), 200)
+        self.assertEqual(parse_number("2,035,000"), 2035000)
+        self.assertEqual(parse_number("1 (inactive)"), 1)
+        self.assertEqual(parse_number("~140"), 140)
+        self.assertIsNone(parse_number("N/A [ citation needed ]"))
+        self.assertIsNone(parse_number(""))
+        self.assertIsNone(parse_number("— N/a"))
+        self.assertIsNone(parse_number("[ 3 ]"))
+
+
+class AirForceTests(unittest.TestCase):
+    def count(self, body):
+        from airforces import count_aircraft
+        return count_aircraft(f"<table class='wikitable'>{body}</table>")
+
+    def test_counts_combat_section_and_attack_helicopters_only(self):
+        rows = """
+          <tr><th>Aircraft</th><th>Origin</th><th>Type</th><th>Variant</th><th>In service</th></tr>
+          <tr><th colspan="5">Combat aircraft</th></tr>
+          <tr><td>F-15</td><td>USA</td><td>Air superiority</td><td>J</td><td>155</td></tr>
+          <tr><td>F-35</td><td>USA</td><td>Multirole</td><td>A</td><td>45+ [ 3 ]</td></tr>
+          <tr><th colspan="5">Trainer aircraft</th></tr>
+          <tr><td>T-4</td><td>Japan</td><td>Jet trainer</td><td></td><td>200</td></tr>
+          <tr><th colspan="5">Helicopters</th></tr>
+          <tr><td>AH-64 Apache</td><td>USA</td><td>Attack</td><td>D</td><td>12</td></tr>
+          <tr><td>UH-60</td><td>USA</td><td>Utility</td><td></td><td>80</td></tr>
+          <tr><th colspan="5">UAV</th></tr>
+          <tr><td>RQ-4</td><td>USA</td><td>Surveillance</td><td></td><td>3</td></tr>"""
+        self.assertEqual(self.count(rows), (200, 12))
+
+    def test_a_quantity_shared_by_variants_is_counted_once(self):
+        rows = """
+          <tr><th>Aircraft</th><th>Type</th><th>Variant</th><th>In service</th></tr>
+          <tr><th colspan="4">Combat aircraft</th></tr>
+          <tr><td rowspan="2">J-10</td><td rowspan="2">Multirole</td><td>A</td><td rowspan="2">300</td></tr>
+          <tr><td>S</td></tr>"""
+        self.assertEqual(self.count(rows), (300, 0))
+
+    def test_role_column_decides_when_there_are_no_sections(self):
+        rows = """
+          <tr><th>Type</th><th>Role</th><th>Control</th><th>Inventory</th></tr>
+          <tr><td>B-52H</td><td>Bomber</td><td>Manned</td><td>76</td></tr>
+          <tr><td>A-10C</td><td>CAS / Attack</td><td>Manned</td><td>162</td></tr>
+          <tr><td>KC-135</td><td>Tanker</td><td>Manned</td><td>370</td></tr>
+          <tr><td>MQ-9</td><td>Attack</td><td>Unmanned</td><td>200</td></tr>
+          <tr><td>T-38</td><td>Fighter trainer</td><td>Manned</td><td>500</td></tr>"""
+        self.assertEqual(self.count(rows), (238, 0))
+
+
+class AirForceEdgeTests(unittest.TestCase):
+    def count(self, body, heading="Current inventory"):
+        from airforces import count_aircraft
+        return count_aircraft(f"<h2>{heading}</h2><table class='wikitable'>{body}</table>")
+
+    def test_quantities_of_two_variants_in_one_cell_are_added(self):
+        rows = """
+          <tr><th>Aircraft</th><th>Type</th><th>Variant</th><th>In service</th></tr>
+          <tr><td>F-16</td><td>Multirole</td><td>C/D<br>A/B</td><td>10<br>36</td></tr>"""
+        self.assertEqual(self.count(rows), (46, 0))
+
+    def test_cobra_ball_and_naval_helicopters_are_not_attack_helicopters(self):
+        rows = """
+          <tr><th>Type</th><th>Propulsion</th><th>Role</th><th>Inventory</th></tr>
+          <tr><td>RC-135 Cobra Ball</td><td>Jet</td><td>Reconnaissance</td><td>25</td></tr>
+          <tr><td>AW159 Wildcat</td><td>Helicopter</td><td>Attack</td><td>22</td></tr>
+          <tr><td>AH-1Z Viper</td><td>Helicopter</td><td>Close air support</td><td>189</td></tr>"""
+        self.assertEqual(self.count(rows), (0, 189))
+
+    def test_two_seat_conversion_variants_in_the_combat_section_count(self):
+        rows = """
+          <tr><th>Aircraft</th><th>Type</th><th>Variant</th><th>In service</th></tr>
+          <tr><th colspan="4">Combat aircraft</th></tr>
+          <tr><td>F-15</td><td>Air superiority</td><td>J</td><td>155</td></tr>
+          <tr><td>F-15</td><td>Conversion trainer</td><td>DJ</td><td>44</td></tr>
+          <tr><th colspan="4">Trainer aircraft</th></tr>
+          <tr><td>T-7</td><td>Conversion trainer</td><td></td><td>40</td></tr>"""
+        self.assertEqual(self.count(rows), (199, 0))
+
+    def test_tables_of_past_years_are_ignored(self):
+        rows = """
+          <tr><th>Aircraft</th><th>Type</th><th>In service</th></tr>
+          <tr><td>PZL P.11</td><td>Fighter</td><td>175</td></tr>"""
+        self.assertEqual(self.count(rows, "Strength of the Air Force on 1 September 1939"), (0, 0))
+
+    def test_orders_and_prototypes_are_not_in_service(self):
+        rows = """
+          <tr><th>Aircraft</th><th>Type</th><th>In service</th></tr>
+          <tr><th colspan="3">Combat aircraft</th></tr>
+          <tr><td>F-16 Block 70</td><td>Multirole</td><td>40 on order</td></tr>
+          <tr><td>Ka-52</td><td>Multirole</td><td>16+25 on order</td></tr>
+          <tr><td>KF-21</td><td>Multirole</td><td>6 prototypes, 1 in service</td></tr>"""
+        self.assertEqual(self.count(rows), (17, 0))
+
+    def test_a_fleet_listed_by_two_services_is_counted_once(self):
+        from airforces import count_aircraft
+        table = ("<table class='wikitable'><tr><th>Type</th><th>Role</th><th>In service</th></tr>"
+                 "<tr><td>F-35B</td><td>Multirole</td><td>47</td></tr></table>")
+        html = f"<h2>Royal Air Force</h2>{table}<h2>Fleet Air Arm</h2>{table}"
+        self.assertEqual(count_aircraft(html), (47, 0))
+
+    def test_an_attack_and_transport_helicopter_counts(self):
+        rows = """
+          <tr><th>Type</th><th>Class</th><th>Role</th><th>In service</th></tr>
+          <tr><td>Mil Mi-24</td><td>Helicopter</td><td>Attack / transport</td><td>300</td></tr>"""
+        self.assertEqual(self.count(rows), (0, 300))
+
+    def test_aircraft_under_development_are_not_in_service(self):
+        rows = """
+          <tr><th>Type</th><th>Role</th><th>In service</th></tr>
+          <tr><td>PAK DA</td><td>Bomber</td><td>2027</td></tr>"""
+        self.assertEqual(self.count(rows, "Developmental aircraft"), (0, 0))
+
+
+class BasesTests(unittest.TestCase):
+    def test_reads_troops_by_host_and_branch_and_skips_home_totals_and_tiny_posts(self):
+        from bases import parse_bases
+        head = "<tr>" + "".join(f"<th>{h}</th>" for h in
+                                ["Jurisdiction", "Total", "Army", "Navy", "USAF", "USMC", "USCG"]) + "</tr>"
+        row = lambda *cells: "<tr>" + "".join(f"<td>{c}</td>" for c in cells) + "</tr>"
+        html = "<table class='wikitable'>" + head + "".join([
+            row("United States (contiguous)", "1,102,181", "1", "1", "1", "1", "1"),
+            row("Japan", "56,601", "2,770", "22,189", "12,766", "18,710", "26"),
+            row("Guam", "7,537", "100", "200", "300", "400", "–"),
+            row("Chad", "12", "1", "–", "1", "10", "–"),
+            row("Total", "64,138", "", "", "", "", ""),
+        ]) + "</table>"
+        ids = {"Japan": "JPN", "Chad": "TCD", "United States (contiguous)": "USA"}
+        found = parse_bases(html, ids.get)
+        self.assertEqual(found, [
+            {"host": "JPN", "troops": 56601, "army": 2770, "navy": 22189, "air": 12766, "marines": 18710},
+            {"host": "GUM", "troops": 7537, "army": 100, "navy": 200, "air": 300, "marines": 400},
+        ])
+
+
+class DataTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        with open(os.path.join(DATA, "countries.json"), encoding="utf-8") as f:
+            cls.rows = {c["id"]: c for c in json.load(f)}
+
+    def check(self, cid, field, low, high):
+        value = self.rows[cid][field]
+        self.assertIsNotNone(value, f"{cid}.{field} is missing")
+        self.assertTrue(low <= value <= high, f"{cid}.{field}={value} not in [{low}, {high}]")
+
+    def test_sipri_2025_spending_is_copied_exactly(self):
+        self.assertEqual(self.rows["USA"]["milex"], 954387)
+        self.assertEqual(self.rows["CHN"]["milex"], 335524)
+        self.assertEqual(self.rows["JPN"]["milex"], 62158)
+
+    def test_major_powers_are_in_plausible_ranges(self):
+        self.check("USA", "active", 1_200_000, 1_450_000)
+        self.check("CHN", "active", 1_900_000, 2_200_000)
+        self.check("JPN", "active", 200_000, 300_000)
+        self.check("USA", "tanks", 2000, 9000)
+        self.check("CHN", "tanks", 3000, 9000)
+        self.check("JPN", "tanks", 250, 1000)
+        self.check("USA", "aircraft", 2000, 3800)
+        self.check("CHN", "aircraft", 1500, 3200)
+        self.check("JPN", "aircraft", 250, 450)
+        self.check("USA", "carriers", 11, 11)
+        self.check("CHN", "carriers", 3, 3)
+        self.check("USA", "nukes", 3700, 3700)
+        self.check("CHN", "nukes", 620, 620)
+        self.check("USA", "subsNuclear", 60, 75)
+
+    def test_every_record_has_identity_geography_and_no_invented_zero(self):
+        self.assertGreaterEqual(len(self.rows), 190)
+        for c in self.rows.values():
+            self.assertTrue(c["name"], c["id"])
+            self.assertIsNotNone(c["lat"], c["id"])
+            self.assertIsInstance(c["borders"], list, c["id"])
+            for field in ("milex", "active", "tanks", "aircraft"):
+                if c[field] is not None:
+                    self.assertIn(field, c["src"], f"{c['id']}.{field} has no source")
+
+    def test_us_troops_abroad_come_from_the_2026_report(self):
+        with open(os.path.join(DATA, "bases.json"), encoding="utf-8") as f:
+            troops = {b["host"]: b["troops"] for b in json.load(f) if b["owner"] == "USA"}
+        self.assertEqual(troops["JPN"], 56601)
+        self.assertEqual(troops["KOR"], 22332)
+        self.assertEqual(troops["DEU"], 37479)
+
+    def test_stored_retired_or_partial_fleets_do_not_replace_the_uniform_source(self):
+        self.check("ISR", "tanks", 1000, 2000)    # current list adds retired Magach
+        self.check("SYR", "tanks", 0, 500)        # current list is pre-war stock
+        self.check("FRA", "tanks", 200, 260)      # current list adds stored tanks
+        self.check("FRA", "aircraft", 250, 320)   # air page omits naval aviation
+        self.check("RUS", "tanks", 2500, 3000)    # without tanks "not in service"
+        self.check("GBR", "aircraft", 140, 180)   # shared F-35B counted once
+
+    def test_only_six_navies_have_nuclear_powered_submarines(self):
+        operators = {c["id"] for c in self.rows.values() if c["subsNuclear"]}
+        self.assertEqual(operators, {"USA", "RUS", "CHN", "GBR", "FRA", "IND"})
+
+    def test_helicopter_carriers_are_not_aircraft_carriers(self):
+        self.assertEqual(self.rows["EGY"]["carriers"], 0)
+
+    def test_taiwan_has_population_and_gdp(self):
+        self.check("TWN", "pop", 22_000_000, 25_000_000)
+        self.check("TWN", "gdp", 6e11, 1.2e12)
+
+    def test_sparse_country_keeps_nulls(self):
+        self.assertIsNone(self.rows["TUV"]["active"])
+        self.assertIsNone(self.rows["TUV"]["tanks"])
+
+
+if __name__ == "__main__":
+    unittest.main()

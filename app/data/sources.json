@@ -1,0 +1,76 @@
+{
+ "sipri2025": {
+  "name": "SIPRI Military Expenditure Database 2025",
+  "year": 2025,
+  "url": "https://www.sipri.org/databases/milex",
+  "license": "uso no comercial con cita"
+ },
+ "sipri2025e": {
+  "name": "SIPRI 2025 (estimación de SIPRI)",
+  "year": 2025,
+  "url": "https://www.sipri.org/databases/milex",
+  "license": "uso no comercial con cita"
+ },
+ "nukes2026": {
+  "name": "Wikipedia: estados con armas nucleares (cifras SIPRI/FAS)",
+  "year": 2026,
+  "url": "https://en.wikipedia.org/wiki/List_of_states_with_nuclear_weapons"
+ },
+ "wiki-personnel": {
+  "name": "Wikipedia: personal militar por país (IISS y otras)",
+  "year": 2026,
+  "url": "https://en.wikipedia.org/wiki/List_of_countries_by_number_of_military_and_paramilitary_personnel"
+ },
+ "wiki-equip": {
+  "name": "Wikipedia: equipo militar por país (base IISS 2020)",
+  "year": 2020,
+  "url": "https://en.wikipedia.org/wiki/List_of_countries_by_level_of_military_equipment"
+ },
+ "wiki-mbt": {
+  "name": "Wikipedia: tanques de batalla por país",
+  "year": 2026,
+  "url": "https://en.wikipedia.org/wiki/List_of_main_battle_tanks_by_country"
+ },
+ "wiki-carriers": {
+  "name": "Wikipedia: portaaviones",
+  "year": 2026,
+  "url": "https://en.wikipedia.org/wiki/List_of_aircraft_carriers"
+ },
+ "wiki-subs": {
+  "name": "Wikipedia: submarinos en servicio",
+  "year": 2026,
+  "url": "https://en.wikipedia.org/wiki/List_of_submarine_classes_in_service"
+ },
+ "wiki-air": {
+  "name": "Wikipedia: aeronaves militares en servicio del país",
+  "year": 2026,
+  "url": "https://en.wikipedia.org/wiki/Lists_of_currently_active_military_equipment_by_country"
+ },
+ "wiki-pop": {
+  "name": "Wikipedia: países por población",
+  "year": 2026,
+  "url": "https://en.wikipedia.org/wiki/List_of_countries_and_dependencies_by_population"
+ },
+ "wiki-gdp": {
+  "name": "Wikipedia: países por PIB nominal (FMI)",
+  "year": 2026,
+  "url": "https://en.wikipedia.org/wiki/List_of_countries_by_GDP_(nominal)"
+ },
+ "us-deploy": {
+  "name": "Departamento de Defensa de EE. UU. al 30-09-2026 (vía Wikipedia)",
+  "year": 2026,
+  "url": "https://en.wikipedia.org/wiki/United_States_military_deployments"
+ },
+ "wb": {
+  "name": "Banco Mundial (población y PIB)",
+  "year": 2025,
+  "url": "https://data.worldbank.org",
+  "license": "CC BY 4.0"
+ },
+ "wc": {
+  "name": "world-countries (nombres, fronteras, coordenadas)",
+  "year": 2026,
+  "url": "https://github.com/mledoze/countries",
+  "license": "ODbL"
+ }
+}
