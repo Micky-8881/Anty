@@ -61,6 +61,22 @@ export const METRICS = [
   { key: 'nukes', label: 'Ojivas nucleares' },
   { key: 'pop', label: 'Población' },
   { key: 'gdp', label: 'PIB (US$)' },
+  { key: 'mva', label: 'Manufactura (US$ al año)' },
+  { key: 'steel', label: 'Acero (millones de toneladas al año)' },
+  { key: 'armsRevenue', label: 'Ventas de sus empresas de armas del top 100 (millones de US$)' },
 ];
 
-export const figure = (key, value) => (key === 'pop' || key === 'gdp' ? big(value) : num(value));
+export const figure = (key, value) => (['pop', 'gdp', 'mva'].includes(key) ? big(value)
+  : key === 'steel' ? decimal(value) : num(value));
+
+/**
+ * The countries by code, each with the figures of its industry that METRICS
+ * compares; `years` holds the year of a figure when it is not that of its source.
+ */
+export function withIndustry(countries, industry) {
+  return Object.fromEntries(countries.map((country) => {
+    const { mva, mvaYear, mvaSrc, steel, steelSrc, armsRevenue, armsSrc } = industry[country.id] ?? {};
+    return [country.id, { ...country, mva, steel, armsRevenue, years: { mva: mvaYear },
+      src: { ...country.src, mva: mvaSrc, steel: steelSrc, armsRevenue: armsSrc } }];
+  }));
+}

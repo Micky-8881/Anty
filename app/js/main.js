@@ -8,8 +8,11 @@ import { iconSvg } from './ui/sprites.js';
 import { renderSide, renderCompare, renderDiplomacy, renderWarnings } from './ui/cards.js';
 import { createCommand, startingOrders } from './ui/command.js';
 import { createAuto } from './ui/auto.js';
+import { createTabs } from './ui/tabs.js';
+import { createReport } from './ui/report.js';
+import { createStatecraft } from './ui/statecraft.js';
 import { renderAbout } from './ui/about.js';
-import { RESULT_NAMES, escapeHtml, num, withNames } from './ui/format.js';
+import { RESULT_NAMES, escapeHtml, num, withIndustry, withNames } from './ui/format.js';
 
 const FILES = ['countries', 'bases', 'points', 'treaties', 'context', 'sources', 'world',
   'industry', 'sea', 'airbases'];
@@ -46,7 +49,7 @@ const mySide = () => (setup.who === 'me' ? 'attacker' : 'defender');
 async function main() {
   const data = await load();
   data.land = createLand(data, globalThis.topojson);
-  const byId = Object.fromEntries(data.countries.map((c) => [c.id, c]));
+  const byId = withIndustry(data.countries, data.industry);
   const sorted = [...data.countries].sort((a, b) => a.name.localeCompare(b.name, 'es'));
   for (const select of [$('#me'), $('#rival')]) {
     select.append(...sorted.map((c) => new Option(`${c.flag} ${c.name}`, c.id)));
@@ -68,19 +71,24 @@ async function main() {
     },
     frame: (t) => globe.frame(t),
   });
+  // Something you did in the war, on any of the tabs.
+  const apply = (changes) => {
+    player.stop();
+    war = changes.war;
+    render();
+  };
   const command = createCommand($('#command'), {
     byId,
-    apply(changes) {
-      player.stop();
-      war = changes.war;
-      render();
-    },
+    apply,
     restart() {
       setup.seed += 1;
       if (newWar()) render();
     },
   });
   const auto = createAuto($('#auto'), { byId, data });
+  const report = createReport($('#panel-report'), { byId, data });
+  const statecraft = createStatecraft($('#statecraft'), { byId, data, apply });
+  createTabs($('#tabs'), renderTab);
   renderAbout($('#about'), data);
 
   const oneCountry = () => setup.me === setup.rival;
@@ -114,13 +122,23 @@ async function main() {
     for (const side of ['attacker', 'defender']) {
       renderSide($(`#side-${side}`), war, side, { byId, you: side === mySide() });
     }
-    renderDiplomacy($('#allies'), config(), war, { byId, treaties: data.treaties });
     renderCompare($('#compare'), war, { byId, sources: data.sources, scope: setup.scope });
-    command.render({ war, orders, side: mySide() });
     auto.reset(config(), war);
+    renderTab();
     renderMap({ recentre });
     $('#log').innerHTML = [...shown().log].reverse().map((event) => `<li><span class="when">Semana ${
       event.week}</span> ${escapeHtml(withNames(event.text, byId))}</li>`).join('');
+  }
+
+  // Only the tab on the screen; the others are drawn when they are opened.
+  function renderTab() {
+    if (oneCountry()) return;
+    if (!$('#panel-war').hidden) command.render({ war, orders, side: mySide() });
+    if (!$('#panel-report').hidden) report.render(shown());
+    if (!$('#panel-diplomacy').hidden) {
+      statecraft.render({ war, side: mySide(), orders, mode: setup.mode });
+      renderDiplomacy($('#allies'), config(), shown(), { byId, treaties: data.treaties });
+    }
   }
 
   function renderMap({ recentre }) {

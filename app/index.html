@@ -79,8 +79,6 @@
       <article class="side defender panel" id="side-defender"></article>
     </section>
 
-    <section class="diplomacy panel" id="allies" aria-label="Diplomacia"></section>
-
     <section class="chronicle panel">
       <h2>Bitácora</h2>
       <ol id="log" class="log" reversed></ol>
@@ -89,8 +87,20 @@
 
     <div class="column">
     <section class="play panel" aria-label="Partida">
-      <div id="command"></div>
-      <div id="auto" hidden></div>
+      <div class="tabs" id="tabs" role="tablist" aria-label="Partida">
+        <button type="button" role="tab" id="tab-war" aria-controls="panel-war" aria-selected="true">Guerra</button>
+        <button type="button" role="tab" id="tab-report" aria-controls="panel-report" aria-selected="false" tabindex="-1">Bajas e industria</button>
+        <button type="button" role="tab" id="tab-diplomacy" aria-controls="panel-diplomacy" aria-selected="false" tabindex="-1">Diplomacia</button>
+      </div>
+      <div role="tabpanel" id="panel-war" aria-labelledby="tab-war">
+        <div id="command"></div>
+        <div id="auto" hidden></div>
+      </div>
+      <div role="tabpanel" id="panel-report" aria-labelledby="tab-report" hidden></div>
+      <div role="tabpanel" id="panel-diplomacy" aria-labelledby="tab-diplomacy" hidden>
+        <div id="statecraft"></div>
+        <div id="allies" class="allies-panel"></div>
+      </div>
     </section>
     <section class="compare panel" id="compare" aria-label="Cifra por cifra"></section>
     </div>

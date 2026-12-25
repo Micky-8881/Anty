@@ -95,7 +95,10 @@ for (const width of [390, 1280]) {
   test(`at ${width} px there are no errors and nothing scrolls sideways`, async () => {
     const { page, errors } = await open(width);
     await page.click('#advance4');
-    assert.ok((await sideways(page)) <= 0, `${await sideways(page)} px too wide`);
+    for (const tab of ['report', 'diplomacy', 'war']) {
+      await page.click(`#tab-${tab}`);
+      assert.ok((await sideways(page)) <= 0, `${await sideways(page)} px too wide in ${tab}`);
+    }
     await page.check('#mode-auto');
     await page.click('#run');
     await page.waitForSelector('#results [data-outcome]', { timeout: 60000 });
@@ -119,7 +122,6 @@ test('advancing a week moves the war on and logs it', async () => {
   await page.click('#advance');
   assert.match(await text(page, '#week'), /Semana 1\b/);
   assert.match(await text(page, '#log'), /ONU/);
-  assert.match(await text(page, '#ceasefire'), /%/);
   await page.close();
 });
 
@@ -161,12 +163,14 @@ test('two members of the same alliance: it says why the alliance stays out', asy
   const { page } = await open();
   await page.selectOption('#me', 'GRC');
   await page.selectOption('#rival', 'TUR');
+  await page.click('#tab-diplomacy');
   assert.match(await text(page, '#allies'), /OTAN.*no se activa/s);
   await page.close();
 });
 
 test('an ally can be kept out of the war', async () => {
   const { page } = await open();
+  await page.click('#tab-diplomacy');
   await page.uncheck('#ally-USA');
   assert.doesNotMatch(await text(page, '#side-defender'), /Estados Unidos/);
   await page.close();
@@ -183,8 +187,12 @@ test('a partner can be asked to join and answers', async () => {
   const { page } = await open();
   await page.selectOption('#me', 'UKR');
   await page.selectOption('#rival', 'RUS');
-  await page.click('#partners [data-partner="POL"]');
+  await page.click('#tab-diplomacy');
+  await page.selectOption('#moves [data-move="combatir"] select', 'POL');
+  assert.match(await text(page, '#moves [data-move="combatir"] button'), /\d+ %/);
+  await page.click('#moves [data-move="combatir"] button');
   assert.match(await text(page, '#log'), /Polonia (acepta entrar|no entra)/);
+  assert.match(await text(page, '#answer'), /Polonia (acepta entrar|no entra)/);
   await page.close();
 });
 
@@ -205,6 +213,7 @@ test('while both sides are the same country the game is put away', async () => {
 test('sanctions in force cannot be unticked, since they stay', async () => {
   const { page } = await open();
   await page.click('#advance');
+  await page.click('#tab-diplomacy');
   assert.equal(await page.isDisabled('#sanctions'), true);
   assert.equal(await page.isChecked('#sanctions'), true);
   await page.close();
@@ -212,6 +221,7 @@ test('sanctions in force cannot be unticked, since they stay', async () => {
 
 test('the diplomacy panel warns that changing it restarts the war', async () => {
   const { page } = await open();
+  await page.click('#tab-diplomacy');
   assert.match(await text(page, '#allies'), /semana 0/);
   await page.close();
 });
@@ -459,5 +469,149 @@ test('a game saved by an earlier version of the page starts over', async () => {
   await page.waitForSelector('html[data-ready]', { timeout: 15000 });
   assert.match(await text(page, '#week'), /Semana 0/);
   assert.deepEqual(errors, []);
+  await page.close();
+});
+
+// ---------------------------------------------------------------- the three tabs
+test('the game panel has three tabs and shows one at a time', async () => {
+  const { page } = await open();
+  const shown = () => page.evaluate(() => ['war', 'report', 'diplomacy']
+    .filter((id) => !document.querySelector(`#panel-${id}`).hidden));
+  assert.deepEqual(await shown(), ['war']);
+  await page.click('#tab-report');
+  assert.deepEqual(await shown(), ['report']);
+  await page.press('#tab-report', 'ArrowRight');
+  assert.deepEqual(await shown(), ['diplomacy']);
+  assert.equal(await page.getAttribute('#tab-diplomacy', 'aria-selected'), 'true');
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'tab-diplomacy');
+  await page.close();
+});
+
+test('on a phone the tabs come right after the map', async () => {
+  const { page } = await open(390);
+  const top = async (selector) => (await page.locator(selector).boundingBox()).y;
+  assert.ok((await top('.theater')) < (await top('.play')));
+  assert.ok((await top('.play')) < (await top('.sides')));
+  await page.close();
+});
+
+test('the losses of each country are in a table and week by week', async () => {
+  const { page, errors } = await open(1280, { game: saved('RUS', 'UKR', 6) });
+  await page.click('#tab-report');
+  assert.match(await text(page, '#casualties'), /Rusia\s+[\d.]+\s+[\d.]+\s+[\d.]+\s+[\d.]+/);
+  assert.match(await text(page, '#casualties'), /Ucrania/);
+  const charts = page.locator('#weekly svg');
+  assert.equal(await charts.count(), 2);
+  assert.match(await text(page, '#weekly'), /Semana 6/);
+  const box = await charts.first().boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  assert.match(await text(page, '#weekly'), /Semana [34]/);
+  await page.click('#weekly [data-kind="aircraft"]');
+  assert.equal(await page.getAttribute('#weekly [data-kind="aircraft"]', 'aria-pressed'), 'true');
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('before the first week nobody has lost anything', async () => {
+  const { page } = await open();
+  await page.click('#tab-report');
+  assert.match(await text(page, '#casualties'), /Todavía no hay bajas/);
+  assert.equal(await page.locator('#weekly svg').count(), 0);
+  await page.close();
+});
+
+test('what each country builds can show its source and what it adds to the war', async () => {
+  const { page } = await open(1280, { game: saved('RUS', 'UKR', 6) });
+  await page.click('#tab-report');
+  assert.match(await text(page, '#industry'), /Rusia[\s\S]*250/);
+  await page.click('#industry [data-country="RUS"][data-kind="tanks"]');
+  assert.match(await text(page, '#industry-source'), /Rusia.*250.*2025.*según prensa/s);
+  assert.equal(await page.locator('#industry-source a').count(), 1);
+  assert.match(await text(page, '#shells'), /Rusia.*semanas.*Ucrania.*semanas/s);
+  await page.close();
+});
+
+test('countries without industry, bases or a coast show no broken figures', async () => {
+  for (const [me, rival] of [['CHN', 'TUV'], ['BOL', 'CHL'], ['VAT', 'ITA']]) {
+    const { page, errors } = await open(390);
+    await page.selectOption('#me', me);
+    await page.selectOption('#rival', rival);
+    await page.check('#who-me');
+    if (!(await page.isDisabled('#advance4'))) await page.click('#advance4');
+    for (const tab of ['war', 'report', 'diplomacy']) {
+      await page.click(`#tab-${tab}`);
+      assert.doesNotMatch(await text(page, '.play'), /NaN|undefined|null|Infinity|∞/, `${me}>${rival} ${tab}`);
+    }
+    assert.deepEqual(errors, [], `${me}>${rival}`);
+    await page.close();
+  }
+});
+
+test('a diplomatic move shows its odds, is answered and cannot be repeated that week', async () => {
+  const { page } = await open();
+  await page.click('#tab-diplomacy');
+  const button = (kind) => `#moves [data-move="${kind}"] button`;
+  for (const kind of ['alto', 'ayuda', 'mediacion', 'sanciones', 'asamblea']) {
+    assert.match(await text(page, button(kind)), /\d+ %/, kind);
+  }
+  assert.match(await text(page, '#moves [data-move="consejo"]'), /vetaría China/);
+  await page.click(button('asamblea'));
+  assert.equal(await page.isDisabled(button('asamblea')), true);
+  assert.match(await text(page, '#answer'), /Asamblea General/);
+  assert.match(await text(page, '#log'), /Asamblea General/);
+  await page.selectOption('#moves [data-move="ayuda"] select', 'DEU');
+  assert.match(await text(page, button('ayuda')), /\d+ %/);
+  await page.click(button('ayuda'));
+  assert.match(await text(page, '#answer'), /Alemania/);
+  assert.equal(await page.isDisabled(button('ayuda')), true);
+  await page.close();
+});
+
+test('who is with whom links to the treaty behind it', async () => {
+  const { page } = await open();
+  await page.click('#tab-diplomacy');
+  const link = page.locator('#allies .bloc.defender a').first();
+  assert.match(await link.getAttribute('href'), /^https:\/\//);
+  assert.match(await text(page, '#allies .bloc.defender'), /Estados Unidos/);
+  await page.close();
+});
+
+test('in automatic mode the computer plays both sides, so there are no moves to make', async () => {
+  const { page } = await open();
+  await page.check('#mode-auto');
+  await page.click('#tab-diplomacy');
+  assert.equal(await page.isVisible('#moves'), false);
+  assert.match(await text(page, '#allies'), /Estados Unidos/);
+  await page.close();
+});
+
+test('the industry of both sides is compared, with the year of each figure', async () => {
+  const { page } = await open();
+  const row = (label) => page.locator('#compare tr', { hasText: label });
+  assert.match(await row('Manufactura').innerText(), /billones/);
+  assert.match(await row('Acero').innerText(), /80,7/);
+  await row('Manufactura').locator('.defender .cell').click(); // Japan's figure is a year older than China's
+  assert.match(await text(page, '#source-line'), /Banco Mundial.*\(2024\)/);
+  await row('Manufactura').locator('.attacker .cell').click();
+  assert.match(await text(page, '#source-line'), /Banco Mundial.*\(2025\)/);
+  await page.close();
+});
+
+test('an ally left to chance says what chance decided', async () => {
+  const { page } = await open();
+  await page.selectOption('#me', 'TWN');
+  await page.click('#tab-diplomacy');
+  assert.match(await text(page, '#allies .toggles'), /Estados Unidos[\s\S]*En esta guerra (entra|no entra)/);
+  await page.close();
+});
+
+test('the last panel says what is assumed, what the map shows and which figures come from the press', async () => {
+  const { page } = await open();
+  await page.evaluate(() => document.querySelectorAll('#about details').forEach((d) => { d.open = true; }));
+  const about = await text(page, '#about');
+  assert.match(about, /Kyiv Post[^\n]*según prensa/);
+  assert.doesNotMatch(about, /Banco Mundial[^\n]*según prensa/);
+  assert.match(about, /posiciones[\s\S]*Crimea/);
+  assert.match(about, /renueva su inventario/);
   await page.close();
 });

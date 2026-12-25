@@ -60,7 +60,8 @@ export function renderCompare(element, war, { byId, sources, scope }) {
   const lists = ['attacker', 'defender'].map((side) => (scope === 'coalition'
     ? fighting(war.sides[side]) : war.sides[side].members.slice(0, 1)).map((m) => byId[m.id]));
   const [left, right] = lists;
-  const old = (countries, key) => countries.some((c) => sources[c.src[key]]?.year <= 2020);
+  const yearOf = (country, key) => country.years[key] ?? sources[country.src[key]]?.year;
+  const old = (countries, key) => countries.some((c) => yearOf(c, key) <= 2020);
 
   const rows = METRICS.map(({ key, label }) => {
     const a = total(left, [key]);
@@ -96,25 +97,26 @@ export function renderCompare(element, war, { byId, sources, scope }) {
     const countries = button.dataset.side === 'attacker' ? left : right;
     const { key } = button.dataset;
     const label = METRICS.find((m) => m.key === key).label;
-    const bySource = new Map();
+    const bySource = new Map(); // countries whose figure has the same source and year
     for (const country of countries) {
-      const id = country.src[key] ?? null;
-      if (!bySource.has(id)) bySource.set(id, []);
-      bySource.get(id).push(country.name);
+      const source = sources[country.src[key]];
+      const year = yearOf(country, key);
+      const group = `${country.src[key]} ${year}`;
+      if (!bySource.has(group)) bySource.set(group, { source, year, names: [] });
+      bySource.get(group).names.push(country.name);
     }
-    const parts = [...bySource].map(([id, names]) => {
+    const parts = [...bySource.values()].map(({ source, year, names }) => {
       const who = names.length > 3 ? `${names.length} países` : names.join(', ');
-      if (!id) return `${who}: sin dato`;
-      const source = sources[id];
-      return `${who}: <a href="${source.url}" target="_blank" rel="noopener">${escapeHtml(source.name)}</a> (${source.year})`;
+      if (!source) return `${who}: sin dato`;
+      return `${who}: <a href="${source.url}" target="_blank" rel="noopener">${escapeHtml(source.name)}</a> (${year})`;
     });
     element.querySelector('#source-line').innerHTML = `${escapeHtml(label)}. ${parts.join('; ')}.`;
   }));
 }
 
 /**
- * Who could join, with the player's say: keep an ally out, or decide an
- * ambiguous one. setup = { attacker, defender, choices }.
+ * Who is with whom and by which treaty, with the player's say: keep an ally out,
+ * or decide an ambiguous one. setup = { attacker, defender, choices }.
  */
 export function renderDiplomacy(element, setup, war, { byId, treaties }) {
   const { attacker, defender, choices } = setup;
@@ -123,19 +125,36 @@ export function renderDiplomacy(element, setup, war, { byId, treaties }) {
   const lineup = coalitions({ attacker, defender, choices: { ambiguous: allYes } }, treaties);
   const out = new Set(choices.excluded);
   const isAmbiguous = new Set(open.map((a) => a.id));
+  const bound = Object.fromEntries(['attacker', 'defender'].map((side) => (
+    [side, lineup[`${side}s`].filter((e) => e.role === 'aliado' && !isAmbiguous.has(e.id))])));
 
-  const allyRow = (entry, sideName) => {
-    const country = byId[entry.id];
-    return `<li><label><input type="checkbox" id="ally-${entry.id}" data-ally="${entry.id}" ${
-      out.has(entry.id) ? '' : 'checked'}> ${nameChip(country)}</label><small>${sideName} · ${
-      escapeHtml(entry.via)}</small></li>`;
+  const because = (via) => {
+    const treaty = treaties.find((t) => t.name === via);
+    if (!treaty) return escapeHtml(via);
+    return `<a href="${treaty.url}" target="_blank" rel="noopener">${escapeHtml(treaty.name)}</a> (${treaty.year})`;
   };
-  const allies = [
-    ...lineup.defenders.filter((e) => e.role === 'aliado' && !isAmbiguous.has(e.id))
-      .map((e) => allyRow(e, 'con el defensor')),
-    ...lineup.attackers.filter((e) => e.role === 'aliado').map((e) => allyRow(e, 'con el atacante')),
-  ];
+  const toggle = ({ id }) => `<label class="chip"><input type="checkbox" id="ally-${id}" data-ally="${id}" ${
+    out.has(id) ? '' : 'checked'}> <span aria-hidden="true">${byId[id].flag}</span> ${escapeHtml(byId[id].name)}</label>`;
 
+  // One block for each side: its allies in groups that share a treaty.
+  const bloc = (side) => {
+    const rest = war.sides[side].members.slice(1)
+      .filter((m) => !isAmbiguous.has(m.id) && !bound[side].some((e) => e.id === m.id));
+    const groups = new Map();
+    const add = (title, entry, html) => {
+      const key = `${title}|${entry.via}`;
+      if (!groups.has(key)) groups.set(key, { title, via: entry.via, items: [] });
+      groups.get(key).items.push(html);
+    };
+    for (const entry of bound[side]) add('Entran en la guerra', entry, toggle(entry));
+    for (const m of rest) add(m.role === 'socio' ? 'Envían material' : 'Aceptaron combatir', m, nameChip(byId[m.id]));
+    const principal = byId[war[side]];
+    return `<section class="bloc ${side}"><h4>Con ${escapeHtml(principal.name)}</h4>${
+      [...groups.values()].map(({ title, via, items }) => `<div class="pact"><p>${title}: ${because(via)}</p>
+        <div class="chips">${items.join('')}</div></div>`).join('') || '<p class="muted">Nadie: pelea sin aliados.</p>'}</section>`;
+  };
+
+  const inWar = new Set([...war.sides.attacker.members, ...war.sides.defender.members].map((m) => m.id));
   const maybes = open.map((entry) => {
     const value = choices.ambiguous[entry.id] ?? 'azar';
     const option = (v, label) => `<option value="${v}" ${v === value ? 'selected' : ''}>${label}</option>`;
@@ -143,24 +162,24 @@ export function renderDiplomacy(element, setup, war, { byId, treaties }) {
       <select id="amb-${entry.id}" data-ambiguous="${entry.id}">
         ${option('azar', 'Al azar')}${option('si', 'Entra')}${option('no', 'No entra')}
       </select>
-      <small>${escapeHtml(entry.via)}${entry.note ? `. ${escapeHtml(entry.note)}` : ''}</small></li>`;
+      <small>En esta guerra ${inWar.has(entry.id) ? 'entra' : 'no entra'}. ${because(entry.via)}${
+      entry.note ? `. ${escapeHtml(entry.note)}` : ''}</small></li>`;
   });
 
-  const notes = war.sides.attacker.members.concat(war.sides.defender.members)
-    .map((m) => m.via).filter(Boolean);
-  const treatyNotes = [...new Set(notes)]
+  const notes = [...new Set(war.sides.attacker.members.concat(war.sides.defender.members).map((m) => m.via))]
     .map((via) => treaties.find((t) => t.name === via))
     .filter((t) => t?.note)
     .map((t) => `<li>${escapeHtml(t.name)}: ${escapeHtml(t.note)}</li>`);
   const why = lineup.notes.map((n) => `<li>${escapeHtml(withNames(n, byId))}</li>`);
+  const choosing = maybes.length || bound.attacker.length || bound.defender.length;
 
   element.innerHTML = `
-    <h2>Diplomacia</h2>
-    ${allies.length || maybes.length ? '<p class="hint">Cambiar esto vuelve la guerra a la semana 0.</p>' : ''}
-    ${allies.length ? `<h3>Entran por tratado</h3><ul class="toggles">${allies.join('')}</ul>` : ''}
+    <h2>Quién está con quién</h2>
+    ${choosing ? '<p class="hint">Quitar o poner un aliado vuelve la guerra a la semana 0.</p>' : ''}
+    ${bloc('attacker')}${bloc('defender')}
     ${maybes.length ? `<h3>Podrían entrar</h3><ul class="toggles">${maybes.join('')}</ul>` : ''}
-    ${!allies.length && !maybes.length ? '<p>Ningún tratado obliga a otro país a combatir en esta guerra.</p>' : ''}
-    ${why.length || treatyNotes.length ? `<ul class="notes">${why.join('')}${treatyNotes.join('')}</ul>` : ''}`;
+    ${why.length ? `<h3>Por qué no entran otros</h3><ul class="notes">${why.join('')}</ul>` : ''}
+    ${notes.length ? `<h3>Sobre estos tratados</h3><ul class="notes">${notes.join('')}</ul>` : ''}`;
 }
 
 export function renderWarnings(element, war, { byId, countries, context }) {

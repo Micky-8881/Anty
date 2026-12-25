@@ -124,3 +124,16 @@ export function weeklyOutput(state, side, member) {
   }
   return out;
 }
+
+/**
+ * How many weeks a side could fight with its shells if its whole army were in
+ * combat; null if it has no army or industry is not modelled.
+ */
+export function shellWeeks(state, side) {
+  const { shells, members } = state.sides[side];
+  let points = 0;
+  for (const { role, ground: g } of members) {
+    if (role !== 'socio') points += g.home + g.theater + g.reserve + g.transit.reduce((sum, t) => sum + t.pts, 0);
+  }
+  return state.ammo && points > 0 ? shells / (v('shellsPerPoint') * points) : null;
+}

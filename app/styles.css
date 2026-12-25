@@ -148,7 +148,54 @@ input[type="range"] { width: 100%; accent-color: var(--defender); }
 .chips { display: flex; flex-wrap: wrap; gap: 4px; }
 .chip { border: 1px solid var(--rule); border-radius: 99px; padding: 1px 8px; font-size: 13px; }
 
+/* the three tabs of the game */
+.tabs { display: flex; gap: 2px; margin: -6px 0 12px; border-bottom: 1px solid var(--rule); }
+.tabs button {
+  flex: 1 1 auto; min-height: 44px; padding: 6px; margin-bottom: -1px; border: 0; border-bottom: 3px solid transparent;
+  border-radius: 0; background: none; font: 600 17px/1.1 var(--display); color: var(--muted);
+}
+.tabs button:hover { color: var(--ink); }
+.tabs button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--ink); }
+
+/* losses and industry */
+#panel-report .scroll { max-height: none; }
+#panel-report .table-view .scroll { max-height: 360px; }
+.by-country { margin-top: 8px; font-size: 14px; }
+.by-country th, .by-country td { padding: 4px; }
+.by-country th:not(:first-child), .by-country td:not(:only-child) { text-align: right; }
+.by-country thead th { font-size: 13px; color: var(--muted); vertical-align: bottom; }
+.by-country tbody { border-left: 4px solid var(--attacker); }
+.by-country tbody.defender { border-left-color: var(--defender); }
+.by-country tbody + tbody { border-top: 10px solid var(--panel); }
+.by-country tbody th { hyphens: none; }
+.by-country .total th, .by-country .total td { font-weight: 600; }
+.by-country td small, .by-country th small { display: block; }
+.multiples { display: grid; gap: 10px 16px; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); margin-top: 4px; }
+.multiples figure { margin: 0; min-width: 0; }
+.multiples figcaption { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 8px; font-size: 13px; }
+.multiples strong { font-weight: 600; font-variant-numeric: tabular-nums; }
+#weekly { margin-top: 14px; }
+#weekly + h2 { margin-top: 20px; }
+
 /* diplomacy */
+.allies-panel { margin-top: 20px; }
+.standing { margin: 8px 0 0; padding-left: 18px; }
+.answer { font-weight: 600; margin-top: 8px; }
+.answer:empty { display: none; }
+.moves { list-style: none; margin: 8px 0 0; padding: 0; }
+.moves > li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px;
+  padding: 8px 0; border-top: 1px solid var(--rule); }
+.move-text { flex: 1 1 200px; }
+.move-text strong { font-weight: 600; }
+.move-text small { display: block; }
+.move-do { flex: 1 1 210px; display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+.move-do select { flex: 1 1 130px; width: auto; min-width: 0; }
+.bloc { border-left: 4px solid var(--attacker); padding-left: 10px; margin-top: 12px; }
+.bloc.defender { border-left-color: var(--defender); }
+.bloc h4 { color: var(--ink); font-weight: 600; }
+.pact { margin-top: 8px; font-size: 13px; }
+.pact .chips { margin-top: 4px; }
+.chip:has(input) { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; cursor: pointer; }
 .toggles { list-style: none; margin: 8px 0 0; padding: 0; max-height: 300px; overflow-y: auto; }
 .toggles li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 4px 0; border-bottom: 1px solid var(--rule); }
 .toggles label { display: flex; align-items: center; gap: 8px; min-height: 32px; }
@@ -174,13 +221,8 @@ input[type="range"] { width: 100%; accent-color: var(--defender); }
 .orders legend { float: left; width: 100%; font: 600 17px var(--display); color: var(--ink); }
 .orders > label { display: flex; justify-content: space-between; clear: both; margin-top: 8px; }
 .orders .segmented { clear: both; margin-top: 10px; }
-.orders .toggle { justify-content: flex-start; margin-top: 4px; }
 .hint { font-size: 13px; color: var(--muted); }
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
-.partners:empty { display: none; }
-.partners { display: flex; flex-wrap: wrap; gap: 6px; }
-.partners h3 { width: 100%; }
-.partners button { font-size: 13px; }
 .charts { display: flex; flex-direction: column; gap: 12px; margin-top: 14px; }
 .legend { display: flex; gap: 12px; font-size: 13px; }
 .legend i { display: inline-block; width: 14px; height: 2px; margin-right: 6px; vertical-align: middle; }
@@ -246,11 +288,14 @@ th.defender { box-shadow: inset 0 -3px 0 var(--defender); }
   .theater { order: 1; }
   .play { order: 2; }
   .sides { order: 3; }
-  .diplomacy { order: 4; }
-  .compare { order: 5; }
-  .chronicle { order: 6; }
-  .about { order: 7; }
+  .compare { order: 4; }
+  .chronicle { order: 5; }
+  .about { order: 6; }
   h1 { font-size: 32px; }
+}
+@media (max-width: 380px) {
+  .by-country { font-size: 13px; }
+  .by-country th, .by-country td { padding: 4px 2px; }
 }
 @media (max-width: 420px) {
   .page { padding: 16px 16px; }

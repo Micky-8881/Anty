@@ -23,6 +23,13 @@ function bond(treaties, a, b) {
   return ['defense', 'ambiguous', 'partner'].find((level) => levels.includes(level)) ?? null;
 }
 
+// Whether a treaty would move `id` to help `friend`. An agreement of support
+// binds only who gives it: Japan backs Ukraine, not the other way round.
+function backs(treaties, id, friend) {
+  return ['defense', 'ambiguous'].includes(bond(treaties, id, friend)) || treaties
+    .some((t) => t.level === 'partner' && t.guarantors.includes(id) && t.protects.includes(friend));
+}
+
 // Whether the Council member `member` would protect `accused` with its veto.
 function shields(treaties, member, accused) {
   return treaties.some((t) => t.protects.includes(accused) && t.guarantors.includes(member)
@@ -42,7 +49,7 @@ function veto(state, side, treaties) {
 // Common to asking for material or for sanctions.
 function willingness(state, side, country, treaties) {
   const enemy = other(side);
-  let odd = bond(treaties, country.id, state[side]) ? v('askTreaty') : 0;
+  let odd = backs(treaties, country.id, state[side]) ? v('askTreaty') : 0;
   const against = bond(treaties, country.id, state[enemy]);
   if (against === 'defense') odd -= v('askEnemyDefense');
   else if (against) odd -= v('askEnemyPartner');

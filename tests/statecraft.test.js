@@ -78,6 +78,14 @@ test('a country bound to the enemy by a defence treaty is very unlikely to help'
   assert.ok(india.probability > kazakhstan.probability);
 });
 
+test('an agreement of support binds who gives it, not who gets it', () => {
+  const odds = (state, side, id) => offers(state, side, 'ayuda').find((o) => o.target === id).probability;
+  const japan = war('CHN', 'JPN'); // Japan supports Ukraine
+  assert.equal(odds(japan, 'defender', 'UKR'), odds(japan, 'defender', 'DEU'));
+  const chile = war('CHL', 'NZL'); // the Rio treaty binds both ways
+  assert.ok(odds(chile, 'attacker', 'ARG') > odds(chile, 'attacker', 'DEU') + 0.3);
+});
+
 test('a neutral that agrees to send material joins as a partner', () => {
   const { state } = accepted('CHN', 'JPN', 'defender', { kind: 'ayuda', target: 'IND' });
   const india = state.sides.defender.members.find((m) => m.id === 'IND');

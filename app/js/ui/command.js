@@ -1,5 +1,5 @@
 // Commander mode: the war's state and your orders, one week at a time.
-import { playWeek, proposeCeasefire, askPartner, losses } from '../engine/campaign.js';
+import { playWeek, losses } from '../engine/campaign.js';
 import { aiOrders } from '../engine/ai.js';
 import { lineChart, historyTable } from './charts.js';
 import { RESULT_NAMES, pct, escapeHtml, withNames } from './format.js';
@@ -45,16 +45,14 @@ export function createCommand(root, { byId, apply, restart }) {
       <div class="segmented" role="radiogroup" aria-label="Postura">
         ${POSTURES.map(([value, label]) => `<label><input type="radio" name="posture" id="posture-${value}" value="${value}"> ${label}</label>`).join('')}
       </div>
-      <label class="toggle"><input type="checkbox" id="sanctions"> <span id="sanctions-text"></span></label>
       <p class="hint" id="orders-hint"></p>
     </fieldset>
     <div class="actions">
       <button type="button" id="advance" class="primary">Avanzar 1 semana</button>
       <button type="button" id="advance4">Avanzar 4 semanas</button>
-      <button type="button" id="ceasefire"></button>
       <button type="button" id="restart">Otra partida</button>
     </div>
-    <div id="partners" class="partners"></div>
+    <p class="hint" id="elsewhere">Alto el fuego, aliados, sanciones y ONU: en la pestaña Diplomacia.</p>
     <div class="losses" id="losses"></div>
     <div class="charts">
       <div id="chart-morale" class="chart"></div>
@@ -73,11 +71,6 @@ export function createCommand(root, { byId, apply, restart }) {
   $('#advance').addEventListener('click', () => advance(1));
   $('#advance4').addEventListener('click', () => advance(4));
   $('#restart').addEventListener('click', restart);
-  $('#ceasefire').addEventListener('click', () => apply({ war: proposeCeasefire(game.war, game.side).state }));
-  $('#partners').addEventListener('click', (event) => {
-    const id = event.target.closest('[data-partner]')?.dataset.partner;
-    if (id) apply({ war: askPartner(game.war, game.side, id).state });
-  });
   $('#orders').addEventListener('input', (event) => {
     const { target } = event;
     if (target.dataset.domain) {
@@ -85,7 +78,6 @@ export function createCommand(root, { byId, apply, restart }) {
       $(`#out-${target.dataset.domain}`).textContent = `${target.value} %`;
     }
     if (target.name === 'posture') game.orders.posture = target.value;
-    if (target.id === 'sanctions') game.orders.sanctions = target.checked;
   });
 
   return {
@@ -120,29 +112,14 @@ export function createCommand(root, { byId, apply, restart }) {
         $(`#out-${key}`).textContent = `${input.value} %`;
       }
       $(`#posture-${orders.posture}`).checked = true;
-      // Once imposed they stay, so the box is locked.
-      const imposed = war.sides[side].sanctions;
-      $('#sanctions').checked = imposed || orders.sanctions;
-      $('#sanctions').disabled = imposed;
-      $('#sanctions-text').textContent = imposed ? 'Sanciones al rival en vigor' : 'Sancionar al rival';
       const principal = war.sides[side].members[0];
       $('#orders-hint').textContent = side === 'attacker' && !principal.access.land && principal.access.sea
         ? 'Para desembarcar conviene dominar primero el aire y el mar.'
         : '';
 
-      const ceasefire = proposeCeasefire(war, side);
-      $('#ceasefire').textContent = `Proponer alto el fuego (${pct(ceasefire.probability)} de que acepten)`;
-      for (const id of ['#advance', '#advance4', '#ceasefire']) $(id).disabled = Boolean(over);
-      if (!over && war.asked[`alto-${side}`] === war.week) $('#ceasefire').disabled = true;
+      for (const id of ['#advance', '#advance4']) $(id).disabled = Boolean(over);
       $('#orders').disabled = Boolean(over);
-
-      const partners = war.sides[side].members.filter((m) => m.role === 'socio');
-      $('#partners').innerHTML = partners.length ? `<h3>Pedir a un socio que entre</h3>${partners.map((m) => {
-        const asked = war.asked[m.id] !== undefined;
-        const odds = askPartner(war, side, m.id).probability;
-        return `<button type="button" data-partner="${m.id}" ${asked || over ? 'disabled' : ''}>${
-          escapeHtml(byId[m.id].name)} ${asked ? '(ya contestó)' : `(${pct(odds)})`}</button>`;
-      }).join('')}` : '';
+      $('#elsewhere').hidden = Boolean(over);
 
       const columns = ['attacker', 'defender'].map((s) => headlineLosses(losses(war, s)));
       $('#losses').innerHTML = `<h3>Bajas hasta ahora</h3><table>

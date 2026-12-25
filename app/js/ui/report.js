@@ -1,0 +1,212 @@
+// What the war costs each country and what its factories can put back.
+import { depth, shellWeeks, weeklyOutput } from '../engine/industry.js';
+import { PARAMS } from '../engine/params.js';
+import { casualties, weekly } from './tally.js';
+import { smallMultiples } from './charts.js';
+import { num, decimal, big, pct, escapeHtml, NO_DATA } from './format.js';
+
+const LOSSES = [['soldiers', 'Soldados'], ['tanks', 'Tanques'], ['aircraft', 'Aviones'], ['ships', 'Buques']];
+const MAKES = [['tanks', 'Tanques'], ['aircraft', 'Aviones'], ['ships', 'Buques'], ['shells', 'Obuses (miles)']];
+const SHIP_NAMES = { carriers: 'portaaviones', amphib: 'de desembarco', cruisers: 'cruceros', destroyers: 'destructores',
+  frigates: 'fragatas', corvettes: 'corbetas', subsNuclear: 'submarinos nucleares', subsConv: 'submarinos convencionales' };
+const MOST_CHARTS = 6;
+const FEW = 6; // countries of a side shown before asking for all of them
+const SIDES = ['attacker', 'defender'];
+const YEAR = 52;
+
+const some = (row) => LOSSES.some(([key]) => row[key] >= 0.5);
+const amount = (x) => (x >= 100 || Number.isInteger(x) ? num(x) : x < 0.05 ? '0' : decimal(x));
+// An estimate, without more figures than it deserves.
+const rough = (x) => `≈\u00a0${amount(Number(x.toPrecision(2)))}`;
+
+/** data = { industry, sources, countries }. */
+export function createReport(root, { byId, data }) {
+  root.innerHTML = `
+    <h2>Bajas por país</h2>
+    <div id="casualties"></div>
+    <div id="weekly" hidden>
+      <div class="section-head"><h3>Bajas por semana</h3>
+        <div class="segmented small" role="group" aria-label="Qué contar">${LOSSES.map(([key, label]) => (
+    `<button type="button" data-kind="${key}">${label}</button>`)).join('')}</div></div>
+      <div id="weekly-charts" class="chart"></div>
+      <details class="table-view"><summary>Ver las semanas en una tabla</summary><div id="weekly-table"></div></details>
+    </div>
+    <h2>Industria</h2>
+    <p class="hint">Lo que cada país fabrica al año y, debajo, lo que ya sumó en esta guerra. Toca una cifra para ver de dónde sale. ≈ regla del modelo, no un dato.</p>
+    <div id="industry"></div>
+    <p class="source-line" id="industry-source" aria-live="polite"></p>
+    <h3>Reserva de obuses</h3>
+    <div id="shells"></div>`;
+  const $ = (selector) => root.querySelector(selector);
+  const flagged = (id) => `<span aria-hidden="true">${byId[id].flag}</span> ${escapeHtml(byId[id].name)}`;
+  const link = (source) => `<a href="${source.url}" target="_blank" rel="noopener">${escapeHtml(source.name)}</a>`;
+  let war = null;
+  let kind = 'soldiers';
+  // Tables that show every country of a side: 'casualties attacker', …
+  const whole = new Set();
+
+  $('#weekly').addEventListener('click', (event) => {
+    const chosen = event.target.closest('[data-kind]')?.dataset.kind;
+    if (!chosen) return;
+    kind = chosen;
+    renderWeekly(casualties(war));
+  });
+  root.addEventListener('click', (event) => {
+    const { more, country, kind: made } = event.target.closest('button')?.dataset ?? {};
+    if (more) {
+      if (!whole.delete(more)) whole.add(more);
+      renderCasualties(casualties(war));
+      renderIndustry();
+      $(`[data-more="${more}"]`).focus();
+    } else if (country) explain(country, made);
+  });
+
+  // The rows of a side that fit at first, and the button that shows or hides the rest.
+  function fold(table, side, rows, shown) {
+    const key = `${table} ${side}`;
+    const open = whole.has(key);
+    return [open ? rows : shown, rows.length === shown.length ? '' : `<tr><td colspan="5">
+      <button type="button" data-more="${key}">${open ? 'Ver menos' : `Ver los ${rows.length} países de este bando`}</button></td></tr>`];
+  }
+
+  function renderCasualties(tally) {
+    if (!SIDES.some((side) => tally[side].some(some))) {
+      $('#casualties').innerHTML = `<p class="muted">${war.over ? 'La guerra terminó sin bajas.'
+        : 'Todavía no hay bajas. Pulsa ▶ en el mapa o avanza una semana.'}</p>`;
+      return;
+    }
+    const cells = (row) => LOSSES.map(([key]) => `<td>${num(row[key])}</td>`).join('');
+    const body = SIDES.map((side) => {
+      const rows = tally[side];
+      const [seen, more] = fold('casualties', side, rows, rows.filter((row, i) => i === 0 || some(row)).slice(0, FEW));
+      const total = Object.fromEntries(LOSSES.map(([key]) => [key, rows.reduce((sum, row) => sum + row[key], 0)]));
+      return `<tbody class="${side}">
+        ${rows.length > 1 ? `<tr class="total"><th scope="row">Bando ${side === 'attacker' ? 'atacante' : 'defensor'}</th>${cells(total)}</tr>` : ''}
+        ${seen.map((row) => `<tr><th scope="row">${flagged(row.id)}</th>${cells(row)}</tr>`).join('')}${more}
+      </tbody>`;
+    }).join('');
+    $('#casualties').innerHTML = `<div class="scroll"><table class="by-country"><thead><tr><th>País</th>${
+      LOSSES.map(([, label]) => `<th>${label}</th>`).join('')}</tr></thead>${body}</table></div>`;
+  }
+
+  function renderWeekly(tally) {
+    const rows = SIDES.flatMap((side) => tally[side].map((row) => ({ ...row, side })));
+    const lost = rows.filter(some);
+    $('#weekly').hidden = !lost.length || war.history.length < 2;
+    if ($('#weekly').hidden) return;
+    for (const button of root.querySelectorAll('#weekly [data-kind]')) {
+      button.setAttribute('aria-pressed', button.dataset.kind === kind);
+    }
+    const hit = rows.filter((row) => row[kind] >= 0.5).sort((a, b) => b[kind] - a[kind]);
+    const [, label] = LOSSES.find(([key]) => key === kind);
+    if (!hit.length) {
+      $('#weekly-charts').innerHTML = `<p class="muted">Nadie ha perdido ${label.toLowerCase()} todavía.</p>`;
+      $('#weekly-table').innerHTML = '';
+      return;
+    }
+    const drawn = hit.slice(0, MOST_CHARTS)
+      .map(({ id, side }) => ({ name: byId[id].name, color: `--${side}`, values: weekly(war.history, id, kind) }));
+    smallMultiples($('#weekly-charts'), drawn, { format: amount, what: `${label} perdidos` });
+    if (hit.length > drawn.length) {
+      const rest = document.createElement('p');
+      rest.className = 'hint';
+      rest.textContent = `Los ${drawn.length} países con más bajas de ${hit.length}.`;
+      $('#weekly-charts').append(rest);
+    }
+    $('#weekly-table').innerHTML = `<div class="scroll"><table><tr><th>Semana</th>${
+      drawn.map(({ name }) => `<th>${escapeHtml(name)}</th>`).join('')}</tr>${
+      drawn[0].values.map(({ week }, i) => `<tr><td>${week}</td>${
+        drawn.map(({ values }) => `<td>${amount(values[i].value)}</td>`).join('')}</tr>`).join('')}</table></div>`;
+  }
+
+  function cell(member, key) {
+    const { basis } = member.rates[key];
+    const perYear = member.rates[key].perYear / (key === 'shells' ? 1000 : 1);
+    const figure = basis === 'unknown' ? NO_DATA : basis === 'none' || !(perYear > 0) ? '—'
+      : ['renewal', 'share'].includes(basis) ? rough(perYear) : amount(perYear);
+    const built = key === 'shells' ? 0 : member.built[key];
+    return `<td><button type="button" class="cell" data-country="${member.id}" data-kind="${key}">${figure}</button>${
+      built >= 0.05 ? `<small>+${amount(built)}</small>` : ''}</td>`;
+  }
+
+  function renderIndustry() {
+    const body = SIDES.map((side) => {
+      const [first, ...allies] = war.sides[side].members;
+      const weight = (m) => data.industry[m.id]?.mva ?? 0;
+      const rows = [first, ...allies.sort((a, b) => weight(b) - weight(a))];
+      const [seen, more] = fold('industry', side, rows, rows.slice(0, FEW));
+      return `<tbody class="${side}">${seen.map((member) => `<tr><th scope="row">${flagged(member.id)}${
+        member.role === 'socio' ? '<small>solo apoya</small>' : ''}</th>${
+        MAKES.map(([key]) => cell(member, key)).join('')}</tr>`).join('')}${more}</tbody>`;
+    }).join('');
+    $('#industry').innerHTML = `<div class="scroll"><table class="by-country"><thead><tr><th>Al año</th>${
+      MAKES.map(([, label]) => `<th>${label}</th>`).join('')}</tr></thead>${body}</table></div>`;
+  }
+
+  // Where a figure of the industry table comes from, or the rule that stands in for it.
+  function explain(id, key) {
+    const side = SIDES.find((s) => war.sides[s].members.some((m) => m.id === id));
+    const member = war.sides[side].members.find((m) => m.id === id);
+    const rate = member.rates[key];
+    const row = data.industry[id] ?? {};
+    const what = { tanks: 'tanques', aircraft: 'aviones de combate', ships: 'buques', shells: 'obuses' }[key];
+    const parts = [`<strong>${escapeHtml(byId[id].name)}, ${what}.</strong>`];
+    const v = (constant) => PARAMS[constant].value;
+    if (rate.basis === 'published') {
+      const found = row[key];
+      parts.push(`${num(found.perYear)} al año (${found.year}${found.press ? ', según prensa' : ''}): ${link(data.sources[found.src])}.`);
+      if (found.note) parts.push(`${escapeHtml(found.note)}.`);
+    } else if (rate.basis === 'fleet') {
+      const types = Object.entries(row.ships).map(([type, n]) => `${decimal(n)} ${SHIP_NAMES[type]}`).join(', ');
+      parts.push(`Promedio de los que entraron en servicio cada año de 2021 a 2025 (${types}): ${link(data.sources[row.shipsSrc])}.`);
+    } else if (rate.basis === 'unknown') {
+      parts.push('Sin dato: el modelo no le suma ninguno.');
+    } else if (rate.basis === 'renewal') {
+      const { model, url } = row.makes[key];
+      parts.push(`Fabrica ${link({ url, name: model })}, pero no hay cifra publicada. El modelo supone que renueva su inventario cada ${v('renewalYears')} años.`);
+    } else if (rate.basis === 'share') {
+      parts.push(depth(byId[id], row) === null
+        ? `Sin cifra publicada ni dato de manufactura. El modelo supone que cubre el ${pct(rate.share)} de lo que dispara su ejército.`
+        : `Sin cifra publicada. Por su manufactura (${big(row.mva)} de US$) frente a su gasto militar, el modelo supone que cubre el ${pct(rate.share)} de lo que dispara su ejército.`);
+    } else {
+      parts.push('No consta que fabrique: el modelo no le suma nada.');
+    }
+    if (rate.perYear > 0 && war.week > 0) {
+      const now = (weeklyOutput(war, side, member)[key] * YEAR) / rate.perYear;
+      parts.push(`${war.over ? 'Al terminar la guerra trabajaba' : 'Esta semana trabaja'} al ${pct(now)} de ese ritmo.`);
+    }
+    if (key !== 'shells' && member.role === 'socio') parts.push('No los suma a la guerra: solo envía material.');
+    $('#industry-source').innerHTML = parts.join(' ');
+  }
+
+  function renderShells() {
+    const start = PARAMS.shellStockWeeks.value;
+    const left = { attacker: shellWeeks(war, 'attacker'), defender: shellWeeks(war, 'defender') };
+    const most = Math.max(start, left.attacker, left.defender);
+    $('#shells').innerHTML = SIDES.map((side) => {
+      const weeks = left[side];
+      const name = escapeHtml(byId[war[side]].name);
+      if (weeks === null) return `<div class="meter"><div class="meter-label"><span>${name}</span><span>${NO_DATA}</span></div></div>`;
+      const text = `${decimal(weeks)} semanas con todo su ejército en combate`;
+      const { supply } = war.sides[side];
+      return `<div class="meter"><div class="meter-label"><span>${name}</span><span>${text}</span></div>
+        <div class="track" role="img" aria-label="${name}: ${text}"><span class="${side}" style="width:${(100 * weeks) / most}%"></span></div>
+        ${supply < 0.995 ? `<p class="hint">Le faltan obuses: en tierra pelea al ${pct(supply)} de su eficacia.</p>` : ''}</div>`;
+    }).join('') + `<p class="hint">Todos empiezan con ${start} semanas de reserva: es un supuesto, las reservas reales son secretas.</p>`;
+  }
+
+  return {
+    render(next) {
+      if (war && (war.attacker !== next.attacker || war.defender !== next.defender)) {
+        whole.clear();
+      }
+      war = next;
+      const tally = casualties(war);
+      renderCasualties(tally);
+      renderWeekly(tally);
+      renderIndustry();
+      renderShells();
+      $('#industry-source').textContent = '';
+    },
+  };
+}

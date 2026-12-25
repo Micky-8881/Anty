@@ -302,7 +302,7 @@ def main(raw):
         sources = json.load(handle)
     sources.update({
         "airbases": {"name": "Wikipedia: listas de bases aéreas (China, EE. UU., India, Pakistán, Rusia —incluye las "
-                             "de Crimea ocupada— y Corea del Norte); en unos 75 países, bases elegidas a mano con las "
+                             "de Crimea ocupada— y Corea del Norte); en unos 80 países, bases elegidas a mano con las "
                              "coordenadas de airportsdata y Wikipedia; en el resto, aeródromos militares de "
                              "airportsdata (alguno puede estar cerrado) y aeropuertos civiles", "year": 2026,
                      "url": "https://en.wikipedia.org/wiki/Lists_of_military_installations", "license": "CC BY-SA 4.0 / MIT"},
