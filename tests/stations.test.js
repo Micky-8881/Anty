@@ -69,7 +69,7 @@ test('sea: the ships of both sides by class, and what a blockade would do', () =
   const state = war('CHN', 'JPN', 2);
   const said = text('sea', state, 'defender');
   assert.match(said, /Portaaviones 13 3 /); // Japan and the United States, 2 + 11; China, 3
-  assert.match(said, /Submarinos que combaten 75 53 /); // 22 + 67 − 14 and 46 + 13 − 6: those with nuclear missiles do not fight
+  assert.match(said, /Submarinos que combaten 73 60 /); // 23 + 64 − 14 and 48 + 18 − 6: those with nuclear missiles do not fight
   assert.match(said, /Japón depende del mar: si China domina el 80 %, lo bloquea/);
   assert.match(text('sea', war('RUS', 'UKR'), 'attacker'), /Ucrania tiene salida por tierra: no se le puede bloquear por mar/);
 });
@@ -77,7 +77,7 @@ test('sea: the ships of both sides by class, and what a blockade would do', () =
 test('submarines: yours by what they do, those that deter, and the enemy out of sight', () => {
   const said = text('subs', war('CHN', 'JPN'), 'defender');
   assert.match(said, new RegExp(`Japón, convencionales ${byId.JPN.subsConv}`));
-  assert.match(said, /Estados Unidos, nucleares de ataque 49 .*con misiles de crucero 4/);
+  assert.match(said, /Estados Unidos, nucleares de ataque 47 .*con misiles de crucero 3/);
   assert.match(said, /Disuasión: 14 submarinos de Estados Unidos con misiles nucleares, ocultos en el mar Activa/);
   assert.match(said, /China y sus aliados .*Con misiles nucleares, ocultos 6 .*no los ves hasta que atacan/);
   assert.match(text('subs', war('BOL', 'PRY'), 'attacker'), /Tu bando no tiene submarinos/);

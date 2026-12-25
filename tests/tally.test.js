@@ -47,7 +47,7 @@ test('the country at war comes first and its allies by what they have lost', () 
   const [first, ...allies] = casualties(war('RUS', 'POL', 6)).defender;
   assert.equal(first.id, 'POL');
   assert.ok(allies.length > 5);
-  for (let i = 1; i < allies.length; i++) assert.ok(allies[i - 1].soldiers >= allies[i].soldiers);
+  for (let i = 1; i < allies.length; i++) assert.ok(allies[i - 1].troops >= allies[i].troops);
 });
 
 test('the losses of the weeks add up to the total, also for who joined late', () => {

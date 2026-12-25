@@ -62,7 +62,7 @@ test('the submarines of each country by what they do', () => {
   assert.deepEqual(list.map(({ id }) => id), ['JPN', 'USA']);
   const [japan, america] = list;
   assert.deepEqual([japan.conventional, japan.attack, japan.cruise, japan.ballistic], [byId.JPN.subsConv, 0, 0, 0]);
-  assert.deepEqual([america.attack, america.cruise, america.ballistic], [49, 4, 14]);
+  assert.deepEqual([america.attack, america.cruise, america.ballistic], [47, 3, 14]);
   assert.equal(america.attack + america.cruise + america.ballistic, byId.USA.subsNuclear);
 });
 

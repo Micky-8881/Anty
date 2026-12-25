@@ -330,7 +330,7 @@ class DataTests(unittest.TestCase):
     def test_missile_submarines_are_told_apart_from_attack_ones(self):
         nuclear = {cid: (row["subsBallistic"], row["subsCruise"], row["subsNuclear"])
                    for cid, row in self.rows.items() if row["subsNuclear"]}
-        self.assertEqual(nuclear, {"USA": (14, 4, 67), "RUS": (13, 12, 38), "CHN": (6, 1, 13),
+        self.assertEqual(nuclear, {"USA": (14, 3, 64), "RUS": (13, 12, 38), "CHN": (6, 1, 18),
                                    "GBR": (4, 0, 10), "FRA": (4, 0, 9), "IND": (3, 0, 3)})
         self.assertEqual(self.rows["PRK"]["subsBallistic"], 0)  # its missile submarine is diesel-electric
         self.assertIsNone(self.rows["TUV"]["subsBallistic"])
@@ -416,6 +416,49 @@ class FleetTests(unittest.TestCase):
         # The years of the ships, and how many are active without a date.
         self.assertEqual(class_ships(BeautifulSoup(html, "lxml")), ([2014, 2021], 1))
 
+    def test_counts_the_ships_in_service_and_not_the_ones_on_order(self):
+        from bs4 import BeautifulSoup
+        from fleets import ships_of
+        page = BeautifulSoup("""
+          <h2>Surface fleet</h2><table class='wikitable'>
+          <tr><th>Class</th><th>Type</th><th>Ship</th><th>Comm.</th></tr>
+          <tr><th colspan="4">Frigates (2 active) + (1 on order)</th></tr>
+          <tr><td>A class</td><td>Frigate</td><td>One</td><td>2001</td></tr>
+          <tr><td>A class</td><td>Frigate</td><td>Two</td><td>2003</td></tr>
+          <tr><td>B class</td><td>Frigate</td><td>Three</td><td>Projected 2029</td></tr>
+          <tr><th colspan="4">Patrol vessels (1)</th></tr>
+          <tr><td>C class</td><td>Patrol boat</td><td>Four</td><td>1999</td></tr></table>""", "lxml")
+        self.assertEqual(ships_of(page, "Surface fleet", "Frigates"), 2)
+
+    def test_the_total_a_list_states_counts_when_its_rows_are_classes(self):
+        from bs4 import BeautifulSoup
+        from fleets import ships_of
+        page = BeautifulSoup("""
+          <h2>Frigates</h2><table class='wikitable'>
+          <tr><th>Class</th><th>Type</th><th>Quantity</th></tr>
+          <tr><th colspan="3">Active (9)</th></tr>
+          <tr><td>A class</td><td>Frigate</td><td>4</td></tr>
+          <tr><td>B class</td><td>Frigate</td><td>5</td></tr></table>""", "lxml")
+        self.assertEqual(ships_of(page, "Frigates", "Active"), 9)
+
+    def test_the_fleets_of_today_match_a_count_by_hand(self):
+        with open(os.path.join(DATA, "countries.json"), encoding="utf-8") as handle:
+            rows = {r["id"]: r for r in json.load(handle)}
+        kinds = ["carriers", "amphib", "cruisers", "destroyers", "frigates", "corvettes", "subsNuclear",
+                 "subsBallistic", "subsConv"]
+        # Counted on the lists of ships in service of December 2026.
+        for cid, counts in {
+                "CHN": [3, 82, 0, 62, 58, 50, 18, 6, 48], "USA": [11, 31, 5, 78, 0, 27, 64, 14, 0],
+                "RUS": [0, 17, 3, 8, 12, 78, 38, 13, 19], "JPN": [2, 3, 0, 36, 16, 0, 0, 0, 23],
+                "IND": [2, 13, 0, 13, 20, 24, 3, 3, 16], "KOR": [0, 10, 0, 13, 18, 2, 0, 0, 21],
+                "GBR": [2, 3, 0, 6, 5, 0, 10, 4, 0], "FRA": [1, 3, 0, 0, 15, 0, 9, 4, 0],
+                "ITA": [2, 3, 0, 2, 15, 0, 0, 0, 8], "DEU": [0, 0, 0, 0, 11, 6, 0, 0, 6],
+                "ESP": [1, 2, 0, 0, 11, 0, 0, 0, 2], "TUR": [0, 5, 0, 0, 16, 4, 0, 0, 13],
+                "TWN": [0, 8, 0, 4, 21, 9, 0, 0, 4], "AUS": [0, 3, 0, 3, 7, 0, 0, 0, 6]}.items():
+            with self.subTest(cid):
+                self.assertEqual([rows[cid][kind] for kind in kinds], counts)
+                self.assertEqual(rows[cid]["src"]["frigates"], f"navy-{cid}")
+
 
 class IndustryTests(unittest.TestCase):
     @classmethod
@@ -492,6 +535,40 @@ class IndustryTests(unittest.TestCase):
         self.assertIsNone(self.rows.get("TUV", {}).get("ships"))
         self.assertIsNone(self.rows.get("PRK", {}).get("ships"))
         self.assertNotIn("tanks", self.rows.get("BOL", {}).get("makes", {}))
+
+
+class TechnologyTests(unittest.TestCase):
+    def setUp(self):
+        with open(os.path.join(DATA, "tech.json"), encoding="utf-8") as handle:
+            self.rows = json.load(handle)
+        with open(os.path.join(DATA, "sources.json"), encoding="utf-8") as handle:
+            self.sources = json.load(handle)
+
+    def test_the_figures_are_those_of_their_source(self):
+        # [value, year, source] of the World Bank; Taiwan's come from the OECD and the CIA.
+        self.assertEqual(self.rows["KOR"]["rd"], [4.94, 2023, "wb-rd"])
+        self.assertEqual(self.rows["CHN"]["patents"], [1672001, 2024, "wb-patents"])
+        self.assertEqual(self.rows["CHN"]["hitech"], [913953896393, 2025, "wb-hitech"])
+        self.assertEqual(self.rows["IND"]["urban"], [35.7, 2025, "wb-urban"])
+        self.assertEqual(self.rows["TWN"]["rd"], [4.1, 2024, "wiki-rd"])
+
+    def test_every_figure_has_a_known_source_and_nothing_is_filled_in(self):
+        for cid, row in self.rows.items():
+            for key in ("rd", "hitech", "patents", "urban"):
+                if key in row:
+                    self.assertIn(row[key][2], self.sources, (cid, key))
+        self.assertNotIn("rd", self.rows["PRK"])
+
+    def test_what_a_country_makes_links_to_its_article(self):
+        makes = {cid: row["makes"] for cid, row in self.rows.items() if "makes" in row}
+        self.assertGreaterEqual(len(makes), 20)
+        kinds = {"ship", "submarine", "missile", "defence", "drone", "space"}
+        for cid, made in makes.items():
+            for kind, item in made.items():
+                self.assertIn(kind, kinds)
+                self.assertTrue(item["url"].startswith("https://en.wikipedia.org/wiki/"), (cid, kind))
+        self.assertEqual(set(makes["USA"]), kinds)
+        self.assertNotIn("space", makes["GBR"])
 
 
 class PortTests(unittest.TestCase):

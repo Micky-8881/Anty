@@ -91,6 +91,91 @@
   "url": "https://visibleearth.nasa.gov/collection/1484/blue-marble",
   "license": "dominio público"
  },
+ "navy-CHN": {
+  "name": "Wikipedia: buques en servicio, según la lista de cada marina (CHN)",
+  "year": 2026,
+  "url": "https://en.wikipedia.org/wiki/List_of_active_People%27s_Liberation_Army_Navy_ships"
+ },
+ "navy-RUS": {
+  "name": "Wikipedia: buques en servicio, según la lista de cada marina (RUS)",
+  "year": 2026,
+  "url": "https://en.wikipedia.org/wiki/List_of_active_Russian_Navy_ships"
+ },
+ "navy-JPN": {
+  "name": "Wikipedia: buques en servicio, según la lista de cada marina (JPN)",
+  "year": 2026,
+  "url": "https://en.wikipedia.org/wiki/List_of_active_Japan_Maritime_Self-Defense_Force_ships"
+ },
+ "navy-IND": {
+  "name": "Wikipedia: buques en servicio, según la lista de cada marina (IND)",
+  "year": 2026,
+  "url": "https://en.wikipedia.org/wiki/List_of_active_Indian_Navy_ships"
+ },
+ "navy-KOR": {
+  "name": "Wikipedia: buques en servicio, según la lista de cada marina (KOR)",
+  "year": 2026,
+  "url": "https://en.wikipedia.org/wiki/List_of_active_Republic_of_Korea_Navy_ships"
+ },
+ "navy-GBR": {
+  "name": "Wikipedia: buques en servicio, según la lista de cada marina (GBR)",
+  "year": 2026,
+  "url": "https://en.wikipedia.org/wiki/List_of_active_Royal_Navy_ships"
+ },
+ "navy-FRA": {
+  "name": "Wikipedia: buques en servicio, según la lista de cada marina (FRA)",
+  "year": 2026,
+  "url": "https://en.wikipedia.org/wiki/List_of_active_French_Navy_ships"
+ },
+ "navy-ITA": {
+  "name": "Wikipedia: buques en servicio, según la lista de cada marina (ITA)",
+  "year": 2026,
+  "url": "https://en.wikipedia.org/wiki/List_of_active_Italian_Navy_ships"
+ },
+ "navy-DEU": {
+  "name": "Wikipedia: buques en servicio, según la lista de cada marina (DEU)",
+  "year": 2026,
+  "url": "https://en.wikipedia.org/wiki/List_of_active_German_Navy_ships"
+ },
+ "navy-ESP": {
+  "name": "Wikipedia: buques en servicio, según la lista de cada marina (ESP)",
+  "year": 2026,
+  "url": "https://en.wikipedia.org/wiki/List_of_active_Spanish_Navy_ships"
+ },
+ "navy-TUR": {
+  "name": "Wikipedia: buques en servicio, según la lista de cada marina (TUR)",
+  "year": 2026,
+  "url": "https://en.wikipedia.org/wiki/List_of_active_Turkish_Navy_ships"
+ },
+ "navy-TWN": {
+  "name": "Wikipedia: buques en servicio, según la lista de cada marina (TWN)",
+  "year": 2026,
+  "url": "https://en.wikipedia.org/wiki/List_of_active_Republic_of_China_Navy_ships"
+ },
+ "navy-AUS": {
+  "name": "Wikipedia: buques en servicio, según la lista de cada marina (AUS)",
+  "year": 2026,
+  "url": "https://en.wikipedia.org/wiki/List_of_current_ships_of_the_Royal_Australian_Navy"
+ },
+ "navy-IDN": {
+  "name": "Wikipedia: buques en servicio, según la lista de cada marina (IDN)",
+  "year": 2026,
+  "url": "https://en.wikipedia.org/wiki/List_of_active_Indonesian_Navy_ships"
+ },
+ "navy-PAK": {
+  "name": "Wikipedia: buques en servicio, según la lista de cada marina (PAK)",
+  "year": 2026,
+  "url": "https://en.wikipedia.org/wiki/List_of_active_Pakistan_Navy_ships"
+ },
+ "navy-NLD": {
+  "name": "Wikipedia: buques en servicio, según la lista de cada marina (NLD)",
+  "year": 2026,
+  "url": "https://en.wikipedia.org/wiki/List_of_active_Royal_Netherlands_Navy_ships"
+ },
+ "navy-USA": {
+  "name": "Wikipedia: buques en servicio, según la lista de cada marina (USA)",
+  "year": 2026,
+  "url": "https://en.wikipedia.org/wiki/List_of_current_ships_of_the_United_States_Navy"
+ },
  "air-USA": {
   "name": "Wikipedia: aviones en servicio, por modelo (USA)",
   "year": 2026,
@@ -387,5 +472,39 @@
   "year": 2022,
   "url": "https://www.naturalearthdata.com/downloads/10m-cultural-vectors/10m-populated-places/",
   "license": "dominio público"
+ },
+ "wb-rd": {
+  "name": "Banco Mundial: gasto en investigación y desarrollo (% del PIB)",
+  "year": 2025,
+  "url": "https://data.worldbank.org/indicator/GB.XPD.RSDV.GD.ZS",
+  "license": "CC BY 4.0"
+ },
+ "wb-hitech": {
+  "name": "Banco Mundial: exportaciones de alta tecnología (US$)",
+  "year": 2025,
+  "url": "https://data.worldbank.org/indicator/TX.VAL.TECH.CD",
+  "license": "CC BY 4.0"
+ },
+ "wb-patents": {
+  "name": "Banco Mundial: patentes que piden sus residentes en un año",
+  "year": 2025,
+  "url": "https://data.worldbank.org/indicator/IP.PAT.RESD",
+  "license": "CC BY 4.0"
+ },
+ "wb-urban": {
+  "name": "Banco Mundial: población que vive en ciudades (%)",
+  "year": 2025,
+  "url": "https://data.worldbank.org/indicator/SP.URB.TOTL.IN.ZS",
+  "license": "CC BY 4.0"
+ },
+ "wiki-rd": {
+  "name": "Wikipedia: gasto en investigación por país (OCDE)",
+  "year": 2024,
+  "url": "https://en.wikipedia.org/wiki/List_of_sovereign_states_by_research_and_development_spending"
+ },
+ "wiki-urban": {
+  "name": "Wikipedia: población urbana por país (CIA)",
+  "year": 2023,
+  "url": "https://en.wikipedia.org/wiki/Urbanization_by_sovereign_state"
  }
 }

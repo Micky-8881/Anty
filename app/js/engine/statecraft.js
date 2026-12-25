@@ -3,7 +3,7 @@
 // shows its odds first; the computer does not use any of them.
 import { R } from './params.js';
 import { makeRng } from './rng.js';
-import { cloneState, join } from './campaign.js';
+import { cloneState, join, losses } from './campaign.js';
 
 const other = (side) => (side === 'attacker' ? 'defender' : 'attacker');
 const odds = (x) => Math.min(0.9, Math.max(0.02, x));
@@ -68,6 +68,8 @@ export function options(state, side, data) {
   const accused = state[enemy];
   const inWar = new Set([...state.sides.attacker.members, ...state.sides.defender.members].map((m) => m.id));
   const outside = data.countries.filter((c) => !inWar.has(c.id));
+  // The world reacts to the harm done to the people of who asks.
+  const outcry = losses(state, side).civilians >= R.outcryFrom ? R.outcry : 0;
   const boycott = new Set(state.sides[enemy].boycott.map((b) => b.id));
   const byId = new Map(data.countries.map((c) => [c.id, c]));
   const list = [];
@@ -90,7 +92,7 @@ export function options(state, side, data) {
     if (!(c.gdp > 0) || boycott.has(c.id)) continue;
     const { odd } = willingness(state, side, c, data.treaties);
     const extra = (state.condemned.includes(accused) ? R.sanctionCondemned : 0)
-      + (state.resolution === accused ? R.sanctionResolution : 0);
+      + (state.resolution === accused ? R.sanctionResolution : 0) + outcry;
     offer('sanciones', c.id, odds(R.sanctionBase + odd + extra));
   }
 
@@ -99,7 +101,7 @@ export function options(state, side, data) {
   offer('consejo', accused, blocked ? 0 : odds(R.councilBase + (victim ? R.councilVictim : -R.councilAggressor)),
     { veto: blocked });
   if (state.resolution === accused) list.at(-1).used = true;
-  offer('asamblea', accused, odds(R.assemblyBase + (victim ? R.assemblyVictim : -R.assemblyAggressor)));
+  offer('asamblea', accused, odds(R.assemblyBase + (victim ? R.assemblyVictim : -R.assemblyAggressor) + outcry));
   if (state.condemned.includes(accused)) list.at(-1).used = true;
   return list;
 }

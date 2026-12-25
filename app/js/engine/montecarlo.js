@@ -5,7 +5,7 @@ import { coalitions } from './diplomacy.js';
 import { R } from './params.js';
 
 const RESULTS = ['agresor', 'defensor', 'estancada', 'nuclear', 'alto_el_fuego', 'sin_alcance'];
-const METRICS = ['soldiers', 'tanks', 'aircraft', 'ships'];
+const METRICS = ['troops', 'civilians', 'soldiers', 'tanks', 'aircraft', 'ships'];
 const DOMINANT = 0.65; // share of the air or sea that counts as controlling it
 
 // Each way a war can end, told without the details of any one run.

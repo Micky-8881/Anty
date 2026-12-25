@@ -70,15 +70,22 @@ export function flights({ shapes, bases, deck, afloat, target, turn, gap }) {
 
 const WAITS = { tanker: 0.2, radar: 0.4, drone: 0.95 }; // how far from the base to the front each one waits
 
-/** The aircraft that wait in the air instead of attacking: { shape, at, wide } with `wide` in km. */
-export function patrolsOf(support, origin, front, gap) {
+/**
+ * The aircraft that wait in the air instead of attacking: { shape, at, wide }
+ * with `wide` in km. Radar aircraft and tankers stay closer to their base,
+ * `origin`, than to any of the bases of the enemy, `rivals`.
+ */
+export function patrolsOf(support, origin, front, gap, rivals = []) {
   const goal = front.reduce((best, spot) => (dist(spot, origin) < dist(best, origin) ? spot : best));
   const [east, north] = [(goal[0] - origin[0]) * Math.cos(goal[1] * RAD), goal[1] - origin[1]];
   const size = Math.hypot(east, north) || 1;
   return Object.keys(WAITS).filter((shape) => support[shape] > 0).map((shape, i) => {
     // Side by side, not in a line.
     const aside = (i - 1) * 1.4 * gap;
-    return { shape, wide: (shape === 'drone' ? 0.9 : 1.5) * gap,
-      at: shifted(between(origin, goal, WAITS[shape]), (north / size) * aside, (-east / size) * aside) };
+    const spot = (far) => shifted(between(origin, goal, far * WAITS[shape]),
+      (north / size) * far * aside, (-east / size) * far * aside);
+    const safe = (at) => rivals.every((base) => dist(base, at) > dist(origin, at));
+    const at = shape === 'drone' ? spot(1) : [1, 0.75, 0.5, 0.25, 0].map(spot).find(safe) ?? origin;
+    return { shape, wide: (shape === 'drone' ? 0.9 : 1.5) * gap, at };
   });
 }

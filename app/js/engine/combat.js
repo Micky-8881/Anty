@@ -73,12 +73,24 @@ function fire(state, rates, amounts) {
   return { left: { attacker: after.a, defender: after.b }, lost: { attacker: a - after.a, defender: b - after.b } };
 }
 
+// Whether the two sides are face to face this week, in the air, at sea or on land.
+function meets(state, teams) {
+  const both = (has) => SIDES.every((side) => teams[side].some(has));
+  return both((m) => m.airNow > 0) || both((m) => m.seaNow > 0) || both((m) => m.ground.theater > 0);
+}
+
 /** Air, sea and land battles of the week, on `state` itself. */
 export function fight(state, orders, rng, teams) {
   const rate = {};
   for (const side of SIDES) {
     rate[side] = state.sides[side].effect * lognormal(rng, R.sigmaWeek) * aid(state.sides[side])
       * posture(orders[side], orders[other(side)]);
+  }
+  // Who attacks hits first: once, in the first week with any fighting.
+  if (state.struck === null && meets(state, teams)) {
+    state.struck = state.week;
+    rate.attacker *= R.strikeOwn;
+    rate.defender *= R.strikeSurprise;
   }
   const share = (left) => {
     const total = left.attacker + left.defender;

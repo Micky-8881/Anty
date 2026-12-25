@@ -2,7 +2,9 @@
 import { R } from './params.js';
 import { forcePool } from './forces.js';
 import { depth, productionRate } from './industry.js';
+import { techFactor } from './technology.js';
 
+const URBAN = 0.58; // the share of the world that lives in cities, for a country without data
 
 export const SIDES = ['attacker', 'defender'];
 export const other = (side) => (side === 'attacker' ? 'defender' : 'attacker');
@@ -15,8 +17,26 @@ export const clamp = (x, low, high) => Math.min(high, Math.max(low, x));
 /** The members that send forces; partners only send material. */
 export const fighting = (side) => side.members.filter((m) => m.role !== 'socio');
 
-export function makeMember(entry, country, median, way, row) {
-  const pool = forcePool(country, median);
+// The ships that fight, with the crew of each one.
+const CREWS = { carriers: R.crewCarrier, amphib: R.crewAmphib, cruisers: R.crewCruiser, destroyers: R.crewDestroyer,
+  frigates: R.crewFrigate, corvettes: R.crewCorvette, subsNuclear: R.crewSubNuclear, subsConv: R.crewSubConv };
+
+function fleet(country) {
+  let ships = 0;
+  let crew = 0;
+  for (const [key, each] of Object.entries(CREWS)) {
+    // Those with ballistic missiles do not fight.
+    const n = (country[key] ?? 0) - (key === 'subsNuclear' ? country.subsBallistic ?? 0 : 0);
+    ships += n;
+    crew += n * each;
+  }
+  return { ships, crew: ships ? crew / ships : R.crewFrigate };
+}
+
+/** `row` is its industry and `tech` its entry in tech.json; either can be missing. */
+export function makeMember(entry, country, median, way, row, tech) {
+  const pool = forcePool(country, median, techFactor(tech));
+  const { ships, crew } = fleet(country);
   const c = country;
   return {
     id: entry.id,
@@ -24,6 +44,8 @@ export function makeMember(entry, country, median, way, row) {
     via: entry.via,
     access: way,
     pop: c.pop ?? 0,
+    urban: tech?.urban ? tech.urban[0] / 100 : URBAN,
+    crew,
     ashoreSince: null,
     // Far from home: it keeps part of its forces elsewhere.
     expeditionary: !way.land && !way.airHome,
@@ -41,7 +63,8 @@ export function makeMember(entry, country, median, way, row) {
     airNow: 0,
     seaNow: 0,
     lost: { ground: 0, air: 0, navy: 0 }, // points
-    toll: { soldiers: 0, tanks: 0, aircraft: 0, ships: 0 }, // the same losses as people and equipment
+    // The same losses as people (killed and injured) and equipment.
+    toll: { soldiers: 0, sailors: 0, airmen: 0, civilians: 0, tanks: 0, aircraft: 0, ships: 0 },
     // Industry: its pace, what it has built (units) and added (points).
     depth: depth(country, row) ?? 0,
     rates: productionRate(country, row, pool.ground + pool.reserve),
@@ -53,8 +76,7 @@ export function makeMember(entry, country, median, way, row) {
         + R.perParamilitary * (c.paramilitary ?? 0),
       tanks: c.tanks ?? 0,
       aircraft: c.aircraft ?? 0,
-      ships: ['carriers', 'amphib', 'cruisers', 'destroyers', 'frigates', 'corvettes', 'subsNuclear',
-        'subsConv'].reduce((total, key) => total + (c[key] ?? 0), -(c.subsBallistic ?? 0)), // those do not fight
+      ships,
       carriers: c.carriers ?? 0,
     },
   };
@@ -74,21 +96,32 @@ export function bury(member, kind, pts, alive) {
     toll.soldiers += share * Math.max(0, counts.soldiers + member.recruits - toll.soldiers);
     toll.tanks += share * Math.max(0, counts.tanks + built.tanks - toll.tanks);
   } else if (kind === 'air') {
-    toll.aircraft += share * Math.max(0, counts.aircraft + built.aircraft - toll.aircraft);
+    const aircraft = share * Math.max(0, counts.aircraft + built.aircraft - toll.aircraft);
+    toll.aircraft += aircraft;
+    toll.airmen += R.airmenLost * aircraft;
   } else {
-    toll.ships += share * Math.max(0, counts.ships + built.ships - toll.ships);
+    const ships = share * Math.max(0, counts.ships + built.ships - toll.ships);
+    toll.ships += ships;
+    toll.sailors += R.sailorsLost * member.crew * ships;
   }
 }
 
-/** Losses of a coalition so far (or of one of its members), in people and equipment. */
+/**
+ * Losses of a coalition so far (or of one of its members), in people and
+ * equipment. `troops` are the soldiers, sailors and aviators together.
+ */
 export function losses(state, side, id) {
-  const total = { soldiers: 0, tanks: 0, aircraft: 0, ships: 0 };
+  const total = { soldiers: 0, sailors: 0, airmen: 0, civilians: 0, tanks: 0, aircraft: 0, ships: 0, troops: 0 };
   for (const m of state.sides[side].members) {
     if (id && m.id !== id) continue;
     total.soldiers += m.toll.soldiers;
+    total.sailors += m.toll.sailors;
+    total.airmen += m.toll.airmen;
+    total.civilians += m.toll.civilians;
     total.tanks += m.toll.tanks;
     total.aircraft += m.toll.aircraft;
     total.ships += m.toll.ships;
   }
+  total.troops = total.soldiers + total.sailors + total.airmen;
   return total;
 }

@@ -66,8 +66,9 @@ test('only fighters fly from a carrier', () => {
 });
 
 test('radar aircraft and tankers stay behind, over their own side of the front', () => {
-  for (const [a, d] of [['CHN', 'JPN'], ['RUS', 'UKR'], ['USA', 'IRN'], ['IND', 'PAK']]) {
-    const scene = buildScene(war(a, d, 3), data);
+  for (const [a, d, weeks] of [['CHN', 'JPN', 3], ['RUS', 'UKR', 3], ['USA', 'IRN', 3], ['IND', 'PAK', 3], ['CHN', 'IND', 0],
+    ['CHN', 'TWN', 2], ['RUS', 'POL', 2]]) {
+    const scene = buildScene(war(a, d, weeks), data);
     const behind = scene.patrols.filter((p) => ['radar', 'tanker'].includes(p.shape));
     assert.ok(behind.length >= 2, `${a}>${d}`);
     for (const { side, member, shape, at } of behind) {

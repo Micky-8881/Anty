@@ -22,8 +22,9 @@ export function qualityFactor(country, median) {
   return Math.min(R.qualityMax, Math.max(R.qualityMin, ratio ** R.qualityExponent));
 }
 
-export function forcePool(country, median) {
-  const quality = qualityFactor(country, median);
+/** `boost` multiplies the quality (technology.js). */
+export function forcePool(country, median, boost = 1) {
+  const quality = qualityFactor(country, median) * boost;
   const c = country;
   const ground = R.perActive * n(c.active) + R.perParamilitary * n(c.paramilitary)
     + R.perTank * n(c.tanks) + R.perAttackHeli * n(c.attackHelis);

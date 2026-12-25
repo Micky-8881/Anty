@@ -10,11 +10,12 @@ import { aiOrders } from './ai.js';
 import { weeklyOutput, blockaded, sanctionWeight } from './industry.js';
 import { SIDES, other, sum, clamp, fighting, makeMember, losses } from './roster.js';
 import { commitment, present, fight } from './combat.js';
+import { harm } from './civilians.js';
 
 export { losses };
 
 /** Shape of the war state; a game saved with another one cannot go on. */
-export const STATE_VERSION = 3;
+export const STATE_VERSION = 4;
 
 const P5 = ['USA', 'GBR', 'FRA', 'RUS', 'CHN'];
 const POSTURES = ['ofensiva', 'equilibrada', 'defensiva'];
@@ -104,7 +105,7 @@ export function createWar({ attacker, defender, choices = {}, seed = 1 }, data) 
     const friends = entries.map((e) => e.id);
     const world = { byId, bases: data.bases, points: data.points, sea: data.sea, friends };
     const members = entries.map((e) => makeMember(e, byId[e.id], median, access(byId[e.id], theater, world),
-      data.industry ? data.industry[e.id] ?? {} : null));
+      data.industry ? data.industry[e.id] ?? {} : null, data.tech?.[e.id]));
     // A common reserve of shells: so many weeks of the whole army at war.
     const shells = data.industry ? R.shellStockWeeks * R.shellsPerPoint
       * sum(members.filter((m) => m.role !== 'socio'), (m) => m.ground.initial) : 0;
@@ -132,6 +133,8 @@ export function createWar({ attacker, defender, choices = {}, seed = 1 }, data) 
     island: isIsland(theater, lineup.attackers),
     ammo: Boolean(data.industry),
     control: 0,
+    deepest: 0, // the most territory the attacker has held
+    struck: null, // the week of the first strike
     airShare: 0.5, // attacker's share of what is left in the air after each week
     seaShare: 0.5,
     un: null,
@@ -430,6 +433,19 @@ function imposeSanctions(state, side) {
     text: `El bando de {${state[side]}} impone sanciones a {${state[other(side)]}}.` });
 }
 
+// Soldiers fallen on land on both sides so far.
+const fallen = (state) => sum(SIDES, (side) => sum(state.sides[side].members, (m) => m.toll.soldiers));
+
+// What the first strike cost to who received it: nobody had lost anything before.
+function firstStrike(state) {
+  const lost = losses(state, 'defender');
+  const parts = [[lost.troops, 'militar', 'militares'], [lost.aircraft, 'avión', 'aviones'], [lost.ships, 'buque', 'buques']]
+    .map(([n, one, many]) => [Math.round(n), one, many]).filter(([n]) => n > 0)
+    .map(([n, one, many]) => `${n.toLocaleString('es-ES')} ${n === 1 ? one : many}`);
+  const cost = parts.length > 1 ? `${parts.slice(0, -1).join(', ')} y ${parts.at(-1)}` : parts[0];
+  return `{${state.attacker}} da el primer golpe${cost ? `: el bando de {${state.defender}} pierde ${cost}` : ''}.`;
+}
+
 /** Play one week on `state` itself (the Monte Carlo runs use this to avoid copies). */
 export function stepWeek(state, wanted = {}) {
   if (state.over) return state;
@@ -453,14 +469,18 @@ export function stepWeek(state, wanted = {}) {
   for (const side of SIDES) deploy(state, side, orders[side], teams);
   present(state, orders);
   const lostBefore = { attacker: lostSoFar(teams.attacker), defender: lostSoFar(teams.defender) };
+  const fallenBefore = fallen(state);
   const airBefore = state.airShare;
   const combat = fight(state, orders, rng, teams);
+  harm(state, fallen(state) - fallenBefore);
+  if (state.struck === state.week) state.log.push({ week: state.week, text: firstStrike(state) });
   for (const [limit, name, sideName] of [[0.75, 'El atacante', 'up'], [0.25, 'El defensor', 'down']]) {
     const crossed = sideName === 'up' ? airBefore < limit && state.airShare >= limit
       : airBefore > limit && state.airShare <= limit;
     if (crossed) state.log.push({ week: state.week, text: `${name} domina el aire.` });
   }
   const { gained, edge } = advance(state, orders, combat);
+  state.deepest = Math.max(state.deepest, state.control);
   if (blockaded(state) && !state.log.some((e) => e.text.includes('bloquea'))) {
     state.log.push({ week: state.week, text: `{${state.attacker}} bloquea a {${state.defender}} por mar.` });
   }
@@ -561,7 +581,7 @@ export function join(state, side, id, data) {
   const way = access(byId[id], byId[state.defender],
     { byId, bases: data.bases, points: data.points, sea: data.sea, friends });
   const member = makeMember({ id, role: 'socio', via: 'ayuda pedida' }, byId[id], median, way,
-    data.industry ? data.industry[id] ?? {} : null);
+    data.industry ? data.industry[id] ?? {} : null, data.tech?.[id]);
   member.joinWeek = state.week;
   state.sides[side].members.push(member);
 }

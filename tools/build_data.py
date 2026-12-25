@@ -99,6 +99,19 @@ NAVIES = {
 # missile submarines, such as North Korea's, are diesel-electric.
 NUCLEAR_POWERED = {"USA", "RUS", "CHN", "GBR", "FRA", "IND"}
 
+# The current list of ships of each navy (fleets.py says where each type is in it).
+NAVY_LISTS = {
+    "CHN": "List_of_active_People%27s_Liberation_Army_Navy_ships",
+    "USA": "List_of_current_ships_of_the_United_States_Navy", "RUS": "List_of_active_Russian_Navy_ships",
+    "JPN": "List_of_active_Japan_Maritime_Self-Defense_Force_ships", "IND": "List_of_active_Indian_Navy_ships",
+    "KOR": "List_of_active_Republic_of_Korea_Navy_ships", "GBR": "List_of_active_Royal_Navy_ships",
+    "FRA": "List_of_active_French_Navy_ships", "ITA": "List_of_active_Italian_Navy_ships",
+    "DEU": "List_of_active_German_Navy_ships", "ESP": "List_of_active_Spanish_Navy_ships",
+    "TUR": "List_of_active_Turkish_Navy_ships", "TWN": "List_of_active_Republic_of_China_Navy_ships",
+    "AUS": "List_of_current_ships_of_the_Royal_Australian_Navy", "IDN": "List_of_active_Indonesian_Navy_ships",
+    "PAK": "List_of_active_Pakistan_Navy_ships", "NLD": "List_of_active_Royal_Netherlands_Navy_ships",
+}
+
 FIELDS = ["pop", "gdp", "milex", "active", "reserve", "paramilitary", "tanks", "aircraft",
           "attackHelis", "carriers", "amphib", "cruisers", "destroyers", "frigates", "corvettes",
           "subsNuclear", "subsBallistic", "subsCruise", "subsConv", "nukes"]
@@ -311,6 +324,17 @@ def load_submarines(raw, countries, navy_countries):
             countries.set(cid, field, 0, "wiki-subs")
 
 
+def load_navies(raw, countries):
+    """The navies with a current list of ships replace the older figures."""
+    from fleets import in_service
+
+    for cid, types in in_service(raw).items():
+        for kind, number in types.items():
+            countries.set(cid, kind, number, f"navy-{cid}")
+            SOURCES[f"navy-{cid}"] = {"name": f"Wikipedia: buques en servicio, según la lista de cada marina ({cid})",
+                                      "year": 2026, "url": "https://en.wikipedia.org/wiki/" + NAVY_LISTS[cid]}
+
+
 def load_nukes(raw, countries):
     grid = expand_table(page(raw, "nukes").select("table.wikitable")[0])
     armed = set()
@@ -345,6 +369,7 @@ def main(raw):
     load_tanks(raw, countries)
     load_carriers(raw, countries)
     load_submarines(raw, countries, listed)
+    load_navies(raw, countries)
     write_air(load_air(raw, countries, SOURCES), os.path.join(OUT, "air.json"))
     load_nukes(raw, countries)
 
@@ -362,6 +387,8 @@ def main(raw):
     production.main(raw)  # industry.json, and its sources added to sources.json
     import posts
     posts.main(raw)  # posts.json, and its sources
+    import technology
+    technology.main(raw)  # tech.json, and its sources
 
     numbers = {r["ccn3"]: cid for cid, r in countries.rows.items() if r["ccn3"]}
     with open(os.path.join(OUT, "points.json"), "w", encoding="utf-8") as handle:

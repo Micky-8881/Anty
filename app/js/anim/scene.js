@@ -183,6 +183,7 @@ export function buildScene(state, data, orders = {}, { viewer = null, small = fa
   for (const side of SIDES) {
     let n = 0;
     let spare = screen.extra.aircraft;
+    const rivals = members.filter((m) => m.side !== side).flatMap((m) => m.bases.map((b) => [b.lng, b.lat]));
     const helped = new Set(); // which aircraft that help are there already
     for (const group of allot(groups.aircraft[side], unit.aircraft, screen.most.aircraft)) {
       const station = group.carriers > 0 && group.fleet?.there ? group.fleet.station : null;
@@ -199,12 +200,14 @@ export function buildScene(state, data, orders = {}, { viewer = null, small = fa
       const { combat, support } = aircraftOf(group.member, data);
       const shapes = deal(combat, group.icons, spare);
       spare -= Math.max(0, shapes.length - group.icons);
+      const used = new Set();
       for (const { base, ...flight } of flights({ shapes, bases: group.bases, deck: station, afloat, gap,
         turn: () => fract(n++ * GOLDEN + (side === 'defender' ? 0.37 : 0)),
         // Of a few targets, the one closest to its base.
         target: (origin) => [0, 1, 2, 3].map((k) => geo.target[side](4 * n + k + 1))
           .reduce((best, spot) => (dist(spot, origin) < dist(best, origin) ? spot : best)) })) {
         const key = base && `${base.country}:${base.name}`;
+        if (base) used.add(base.name);
         if (base && !seen.has(key)) {
           seen.add(key);
           scene.bases.push({ side, member: group.member, ...base });
@@ -214,8 +217,10 @@ export function buildScene(state, data, orders = {}, { viewer = null, small = fa
       // The two main countries send the aircraft that help; allies, those still missing.
       const principal = group.member === state[side];
       const wanted = Object.fromEntries(Object.entries(support).filter(([shape]) => principal || !helped.has(shape)));
-      const origin = group.bases.length ? [group.bases[0].lng, group.bases[0].lat] : station;
-      for (const patrol of patrolsOf(wanted, origin, geo.front, gap)) {
+      // From the base closest to the front among those on the map.
+      const drawn = group.bases.find((b) => used.has(b.name)) ?? group.bases[0];
+      const origin = drawn ? [drawn.lng, drawn.lat] : station;
+      for (const patrol of patrolsOf(wanted, origin, geo.front, gap, rivals)) {
         helped.add(patrol.shape);
         scene.patrols.push({ side, member: group.member, count: support[patrol.shape], ...patrol, offset: fract(n++ * GOLDEN) });
       }

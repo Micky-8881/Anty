@@ -1,4 +1,5 @@
-"""Warships each navy commissioned in 2021-2025, from Wikipedia fleet lists.
+"""Warships each navy has in service, and the ones it commissioned in 2021-2025,
+from Wikipedia fleet lists.
 
 The yearly average of those five years is how fast its yards deliver. Only
 combat types the model counts are read; auxiliaries, patrol and mine ships are
@@ -229,3 +230,129 @@ def load_ships(raw):
     if counts:
         out["CHN"] = per_year(counts)
     return out, undated
+
+
+# ---------------------------------------------------------------- in service
+
+# Where each list keeps the ships of each type: (section, group of rows in it).
+# Chosen by hand, one navy at a time. A type with an empty list has no ships in
+# it; one that is not here keeps the older figure. The escorts of Japan (DE) go
+# with the frigates because of their size.
+IN_SERVICE = {
+    "CHN": ("fleet_chn", {
+        "amphib": [("Amphibious assault ships", "Active"), ("Amphibious transport docks", "Active"),
+                   ("Amphibious landing ships", "Active")],
+        "cruisers": [], "destroyers": [("Destroyers", "Active")], "frigates": [("Frigates", "Active")],
+        "corvettes": [("Corvettes", "Active")],
+        "subsNuclear": [("Strategic", "Type 094"), ("Nuclear-powered attack", "Active")],
+        "subsBallistic": [("Strategic", "Type 094")], "subsConv": [("Conventionally powered", "Active")]}),
+    "RUS": ("fleet_rus", {
+        "amphib": [("Landing ships", "Quantity")], "cruisers": [("Battlecruiser", "Quantity"), ("Cruisers", "Quantity")],
+        "destroyers": [("Destroyers", "Quantity")], "frigates": [("Frigates", "Quantity")],
+        "corvettes": [("Multipurpose corvettes", "Quantity"), ("Surface warfare corvettes", "Quantity"),
+                      ("Anti-submarine corvettes", "Quantity"), ("Artillery corvettes", "Quantity")]}),
+    "JPN": ("fleet_jpn", {
+        "amphib": [("Landing ships", "Landing ships")], "cruisers": [],
+        "destroyers": [("Destroyers", "Aegis"), ("Destroyers", "Destroyers - DD"), ("Helicopter destroyers", "DDH")],
+        "frigates": [("Frigate Multi-Purpose", "Frigate"), ("Destroyer escorts", "Destroyer escorts")],
+        "corvettes": [], "subsConv": [("Submarines", "Submarines")]}),
+    "IND": ("fleet_ind", {
+        "amphib": [("Amphibious", "Amphibious transport dock"), ("Amphibious", "Landing Ship Tank"),
+                   ("Amphibious", "Landing Craft Utility")],
+        "cruisers": [], "destroyers": [("Destroyers", "Destroyer")], "frigates": [("Frigates", "Frigate")],
+        "corvettes": [("Corvettes", "Corvette")], "subsConv": [("Submarine fleet", "Attack submarine")]}),
+    "KOR": ("fleet_kor", {
+        "amphib": [("Amphibious assault ships", "Active"), ("Landing ship tank", "Active")], "cruisers": [],
+        "destroyers": [("Destroyers", None)],  # its heading is older than its rows
+        "frigates": [("Frigates", "Active")], "corvettes": [("Corvettes", "Active")],
+        "subsConv": [("Attack submarines with ballistic", "Active"), ("Attack submarines", "Active")]}),
+    "GBR": ("fleet_gbr", {
+        "cruisers": [], "destroyers": [("Surface fleet", "Destroyers")], "frigates": [("Surface fleet", "Frigates")],
+        "corvettes": []}),
+    "FRA": ("fleet_fra", {
+        "amphib": [("Helicopter carriers", "")], "cruisers": [], "destroyers": [],
+        "frigates": [("Major surface combatants", "")], "corvettes": []}),
+    "ITA": ("fleet_ita", {
+        "amphib": [("Surface warship fleet", "Amphibious")], "cruisers": [],
+        "destroyers": [("Surface warship fleet", "Destroyers")], "frigates": [("Surface warship fleet", "Frigates")],
+        "corvettes": [], "subsConv": [("Submarine fleet", "Attack submarines")]}),
+    "DEU": ("fleet_deu", {
+        "amphib": [], "cruisers": [], "destroyers": [], "frigates": [("Surface fleet", "Frigates")],
+        "corvettes": [("Surface fleet", "Corvettes")]}),
+    "ESP": ("fleet_esp", {
+        "amphib": [("Surface warship fleet", "Amphibious")], "cruisers": [], "destroyers": [],
+        "frigates": [("Surface warship fleet", "Major surface combatants")], "corvettes": []}),
+    "TUR": ("fleet_tur", {
+        "amphib": [("Combatant ships", "Drone carrier"), ("Mine and Amphibious", "Landing ships tank")],
+        "cruisers": [], "destroyers": [], "frigates": [("Combatant ships", "Frigates")],
+        "corvettes": [("Combatant ships", "Corvettes")], "subsConv": [("Submarine fleet", "(13 active)")]}),
+    "TWN": ("fleet_twn", {
+        "amphib": [("Surface combat fleet", "Amphibious")], "cruisers": [],
+        "destroyers": [("Surface combat fleet", "Destroyers")], "frigates": [("Surface combat fleet", "Frigates")],
+        "corvettes": [("Surface combat fleet", "Corvettes")], "subsConv": [("Submarine fleet", "Current fleet")]}),
+    "AUS": ("fleet_aus", {
+        "amphib": [("Canberra", ""), ("Choules", "")], "cruisers": [], "destroyers": [("Hobart", "")],
+        "frigates": [("Anzac", "")], "corvettes": []}),
+    "IDN": ("fleet_idn", {
+        "amphib": [("Amphibious Warfare fleet", "Landing Platform Dock"), ("Amphibious Warfare fleet", "Landing Ship")],
+        "cruisers": [], "destroyers": [], "frigates": [("Surface fleet", "Frigate")],
+        "corvettes": [("Surface fleet", "Corvette")], "subsConv": [("Submarine fleet", "Submarine (")]}),
+    "PAK": ("fleet_pak", {
+        "cruisers": [], "destroyers": [], "frigates": [("Frigates", "Active")], "corvettes": [("Corvettes", "Active")],
+        "subsConv": [("Conventional Attack", "Active")]}),
+    "NLD": ("fleet_nld", {
+        "amphib": [("Navy combat fleet", "Amphibious")], "cruisers": [], "destroyers": [],
+        "frigates": [("Navy combat fleet", "Frigates")], "corvettes": []}),
+}
+# The list of the United States is one table with the type of each ship.
+UNITED_STATES = {
+    "amphib": ("Amphibious transport dock", "Amphibious assault ship", "Dock landing ship"), "cruisers": ("Cruiser",),
+    "destroyers": ("Destroyer",), "frigates": (), "corvettes": ("Littoral combat ship",),
+    "subsNuclear": ("Attack submarine", "Ballistic missile submarine", "Guided missile submarine"),
+    "subsBallistic": ("Ballistic missile submarine",), "subsCruise": ("Guided missile submarine",), "subsConv": (),
+}
+
+
+def stated(text):
+    """The ships a heading says are in service: "Frigates (16 active) + (7 on order)" -> 16."""
+    match = re.search(r"\((?:active\s+)?[≥>~]?\s*(\d+)", text or "", re.I)
+    return int(match.group(1)) if match else None
+
+
+def ships_of(page, section, group):
+    """Ships in service of a group of rows ("": the whole section; None: its rows
+    with a full date) of the first table under a section."""
+    tables = [t for t in page.select("table.wikitable") if title_of(t).startswith(section)]
+    table = next((t for t in tables if title_of(t) == section), tables[0])
+    grid = grid_of(table)
+    if group is None:
+        _, date_col = header_row(grid, "commission")
+        return sum(1 for row in grid if len(set(row)) > 1 and re.fullmatch(r"\d{4}-\d\d-(?!00)\d\d", row[date_col]))
+    if group == "":
+        return stated(title_of(table))
+    row = next(r for r in grid if any(cell.startswith(group) for cell in r[:2]))
+    if len(set(row)) > 1:  # a class with its number of ships
+        _, number_col = header_row(grid, "number in service")
+        return int(re.search(r"\d+", row[number_col]).group())
+    return stated(row[0])
+
+
+def in_service(raw):
+    """{country: {type: ships}} of the navies with a current list."""
+    out = {}
+    for cid, (key, types) in IN_SERVICE.items():
+        page = soup(raw, key)
+        if page is not None:
+            out[cid] = {kind: sum(ships_of(page, *where) for where in places) for kind, places in types.items()}
+    page = soup(raw, "fleet_usa")
+    if page is not None:
+        grid = grid_of(page.select_one("table.wikitable"))
+        _, type_col = header_row(grid, "type")
+        listed = [row[type_col] for row in grid[1:]]
+        out["USA"] = {kind: sum(listed.count(name) for name in names) for kind, names in UNITED_STATES.items()}
+    # The landing ships of the United Kingdom sail with its auxiliary fleet.
+    page = soup(raw, "fleet_rfa")
+    if page is not None and "GBR" in out:
+        out["GBR"]["amphib"] = sum(1 for t in page.select("table.wikitable") for row in grid_of(t)
+                                   if row and row[0].startswith("Bay class"))
+    return out

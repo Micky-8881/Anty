@@ -17,7 +17,10 @@ import requests
 UA = "data-collection-script/1.0 (non-commercial)"
 SIPRI_XLSX = "https://www.sipri.org/sites/default/files/SIPRI-Milex-data-1949-2025_v1.2.xlsx"
 SIPRI_TOP100 = "https://www.sipri.org/sites/default/files/SIPRI-Top-100-2002-2025.xlsx"
-WORLD_BANK = {"pop": "SP.POP.TOTL", "gdp": "NY.GDP.MKTP.CD", "manuf": "NV.IND.MANF.CD"}
+WORLD_BANK = {"pop": "SP.POP.TOTL", "gdp": "NY.GDP.MKTP.CD", "manuf": "NV.IND.MANF.CD",
+              # tools/technology.py
+              "rd": "GB.XPD.RSDV.GD.ZS", "hitech": "TX.VAL.TECH.CD", "patents": "IP.PAT.RESD",
+              "urban": "SP.URB.TOTL.IN.ZS"}
 PLACES = "https://naturalearth.s3.amazonaws.com/10m_cultural/ne_10m_populated_places.zip"
 NPM = {"world-countries": "5.1.0", "world-atlas": "2.0.2"}
 
@@ -65,6 +68,9 @@ WIKI = {
     "air_IDN": ["List of active Indonesian military aircraft", "Indonesian Air Force"],
     "air_VNM": ["List of active Vietnamese military aircraft", "Vietnam People's Air Force"],
     "steel": ["List of countries by steel production"],
+    # what the World Bank does not give for Taiwan (tools/technology.py)
+    "rdspend": ["List of sovereign states by research and development spending"],
+    "urban": ["Urbanization by sovereign state"],
     # fleet lists and Chinese ship classes (tools/fleets.py)
     "fleet_usa": ["List of current ships of the United States Navy"],
     "fleet_rus": ["List of active Russian Navy ships"],
@@ -76,6 +82,14 @@ WIKI = {
     "fleet_ita": ["List of active Italian Navy ships"],
     "fleet_deu": ["List of active German Navy ships"],
     "fleet_esp": ["List of active Spanish Navy ships"],
+    "fleet_chn": ["List of active People's Liberation Army Navy ships"],
+    "fleet_tur": ["List of active Turkish Navy ships"],
+    "fleet_twn": ["List of active Republic of China Navy ships"],
+    "fleet_aus": ["List of current ships of the Royal Australian Navy"],
+    "fleet_idn": ["List of active Indonesian Navy ships"],
+    "fleet_pak": ["List of active Pakistan Navy ships"],
+    "fleet_nld": ["List of active Royal Netherlands Navy ships"],
+    "fleet_rfa": ["Royal Fleet Auxiliary"],
     "fleet_type055": ["Type 055 destroyer"],
     "fleet_type052d": ["Type 052D destroyer"],
     "fleet_type054a": ["Type 054A frigate"],
