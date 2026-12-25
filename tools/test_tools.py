@@ -241,5 +241,74 @@ class DataTests(unittest.TestCase):
         self.assertIsNone(self.rows["TUV"]["tanks"])
 
 
+class FleetTests(unittest.TestCase):
+    def test_counts_only_combat_ships_commissioned_in_the_window(self):
+        from bs4 import BeautifulSoup
+        from fleets import count_table
+        html = """<table class="wikitable"><tr><th>Class</th><th>Ship</th><th>Commissioned</th><th>Type</th></tr>
+          <tr><td>A</td><td>One</td><td>2021</td><td>Destroyer</td></tr>
+          <tr><td>A</td><td>Two</td><td>2019</td><td>Destroyer</td></tr>
+          <tr><td>B</td><td>Three</td><td>2024</td><td>Patrol vessel</td></tr>
+          <tr><td>C</td><td>Four</td><td>2023</td><td>Attack submarine</td></tr></table>"""
+        page = BeautifulSoup(html, "lxml")
+        self.assertEqual(count_table(page, "USA"), {"destroyers": 1, "subsNuclear": 1})
+        self.assertEqual(count_table(page, "KOR"), {"destroyers": 1, "subsConv": 1})
+
+    def test_section_rows_above_the_header_name_the_type(self):
+        from bs4 import BeautifulSoup
+        from fleets import count_table
+        html = """<table class="wikitable"><tr><td colspan="3">Nuclear ballistic missile submarine (1)</td></tr>
+          <tr><th>Class</th><th>Boat</th><th>Comm.</th></tr>
+          <tr><td>Arihant</td><td>Arighaat</td><td>2024</td></tr></table>"""
+        self.assertEqual(count_table(BeautifulSoup(html, "lxml"), "IND"), {"subsNuclear": 1})
+
+
+class IndustryTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        with open(os.path.join(DATA, "industry.json"), encoding="utf-8") as f:
+            cls.rows = json.load(f)
+        with open(os.path.join(DATA, "sources.json"), encoding="utf-8") as f:
+            cls.sources = json.load(f)
+
+    def test_manufacturing_value_added_comes_from_the_world_bank(self):
+        self.assertAlmostEqual(self.rows["CHN"]["mva"] / 1e12, 4.82, delta=0.05)
+        self.assertEqual(self.rows["CHN"]["mvaSrc"], "wb-mva")
+
+    def test_steel_and_arms_sales(self):
+        self.assertAlmostEqual(self.rows["CHN"]["steel"], 960.8, delta=0.05)
+        self.assertEqual(self.rows["USA"]["armsRevenue"], 351820)
+        self.assertEqual(self.rows["RUS"]["armsCompanies"], 2)
+
+    def test_published_rates_keep_their_source(self):
+        self.assertEqual(self.rows["RUS"]["shells"]["perYear"], 3_400_000)
+        self.assertTrue(self.rows["RUS"]["shells"]["wartime"])
+        self.assertEqual(self.rows["USA"]["tanks"]["perYear"], 109)
+        self.assertEqual(self.rows["CHN"]["aircraft"]["perYear"], 200)
+        for cid, row in self.rows.items():
+            for kind in ("tanks", "aircraft", "shells"):
+                if row.get(kind):
+                    self.assertGreaterEqual(row[kind]["perYear"], 0)
+                    self.assertIn(row[kind]["src"], self.sources, f"{cid}.{kind}")
+                    self.assertTrue(self.sources[row[kind]["src"]]["url"].startswith("https://"))
+
+    def test_ship_commissionings_are_yearly_averages_of_2021_2025(self):
+        self.assertGreater(self.rows["CHN"]["ships"]["destroyers"], 2)
+        self.assertGreater(self.rows["USA"]["ships"]["subsNuclear"], 0.5)
+        self.assertNotIn("subsConv", self.rows["USA"]["ships"])
+        self.assertNotIn("subsNuclear", self.rows["KOR"]["ships"])
+        self.assertGreater(self.rows["JPN"]["ships"]["frigates"], 1)
+
+    def test_producers_are_listed_with_their_article(self):
+        for cid in ("USA", "CHN", "RUS"):
+            self.assertIn("wikipedia.org", self.rows[cid]["makes"]["tanks"]["url"])
+            self.assertIn("wikipedia.org", self.rows[cid]["makes"]["aircraft"]["url"])
+
+    def test_no_production_is_invented(self):
+        self.assertIsNone(self.rows.get("TUV", {}).get("ships"))
+        self.assertIsNone(self.rows.get("PRK", {}).get("ships"))
+        self.assertNotIn("tanks", self.rows.get("BOL", {}).get("makes", {}))
+
+
 if __name__ == "__main__":
     unittest.main()

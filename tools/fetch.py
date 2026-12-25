@@ -15,7 +15,8 @@ import requests
 
 UA = "anty-war-sim/0.1 (data collection script; private non-commercial project)"
 SIPRI_XLSX = "https://www.sipri.org/sites/default/files/SIPRI-Milex-data-1949-2025_v1.2.xlsx"
-WORLD_BANK = {"pop": "SP.POP.TOTL", "gdp": "NY.GDP.MKTP.CD"}
+SIPRI_TOP100 = "https://www.sipri.org/sites/default/files/SIPRI-Top-100-2002-2025.xlsx"
+WORLD_BANK = {"pop": "SP.POP.TOTL", "gdp": "NY.GDP.MKTP.CD", "manuf": "NV.IND.MANF.CD"}
 NPM = {"world-countries": "5.1.0", "world-atlas": "2.0.2"}
 
 # key -> article titles, tried in order
@@ -61,6 +62,28 @@ WIKI = {
     "air_ESP": ["List of active Spanish military aircraft", "Spanish Air and Space Force"],
     "air_IDN": ["List of active Indonesian military aircraft", "Indonesian Air Force"],
     "air_VNM": ["List of active Vietnamese military aircraft", "Vietnam People's Air Force"],
+    "steel": ["List of countries by steel production"],
+    # fleet lists and Chinese ship classes (tools/fleets.py)
+    "fleet_usa": ["List of current ships of the United States Navy"],
+    "fleet_rus": ["List of active Russian Navy ships"],
+    "fleet_jpn": ["List of active Japan Maritime Self-Defense Force ships"],
+    "fleet_ind": ["List of active Indian Navy ships"],
+    "fleet_kor": ["List of active Republic of Korea Navy ships"],
+    "fleet_gbr": ["List of active Royal Navy ships"],
+    "fleet_fra": ["List of active French Navy ships"],
+    "fleet_ita": ["List of active Italian Navy ships"],
+    "fleet_deu": ["List of active German Navy ships"],
+    "fleet_esp": ["List of active Spanish Navy ships"],
+    "fleet_type055": ["Type 055 destroyer"],
+    "fleet_type052d": ["Type 052D destroyer"],
+    "fleet_type054a": ["Type 054A frigate"],
+    "fleet_type054b": ["Type 054B frigate"],
+    "fleet_type056": ["Type 056 corvette"],
+    "fleet_type075": ["Type 075 landing helicopter dock"],
+    "fleet_type071": ["Type 071 amphibious transport dock"],
+    "fleet_type039a": ["Type 039A submarine"],
+    "fleet_type093": ["Type 093 submarine"],
+    "fleet_fujian": ["Chinese aircraft carrier Fujian"],
 }
 
 session = requests.Session()
@@ -108,10 +131,11 @@ def main(raw):
                    "?format=json&per_page=400&mrnev=1")
             save(path, get(url, 1).content)
             print(path, flush=True)
-    path = os.path.join(raw, "sipri_milex.xlsx")
-    if not os.path.exists(path):
-        save(path, get(SIPRI_XLSX, 10).content)
-        print(path, flush=True)
+    for name, url in (("sipri_milex", SIPRI_XLSX), ("sipri_top100", SIPRI_TOP100)):
+        path = os.path.join(raw, f"{name}.xlsx")
+        if not os.path.exists(path):
+            save(path, get(url, 10).content)
+            print(path, flush=True)
     for name, version in NPM.items():
         target = os.path.join(raw, "npm", name)
         if not os.path.exists(target):

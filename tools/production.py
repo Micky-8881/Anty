@@ -1,0 +1,211 @@
+"""Industry figures -> app/data/industry.json (and their sources).
+
+Usage: python3 tools/production.py RAW_DIR   (files from fetch.py)
+
+Published production rates are written here by hand, each with where it comes
+from. `press` marks a figure read only through a search summary of the page,
+`wartime` one already measured during mobilisation (the model does not raise it
+again) and `capacity` a maximum of the line, not what it builds today.
+"""
+import json
+import os
+import sys
+
+import openpyxl
+
+from fleets import CHINA_CLASSES, LISTS, load_ships, soup
+from wikitable import expand_table
+
+OUT = os.path.join(os.path.dirname(__file__), "..", "app", "data")
+WIKI = "https://en.wikipedia.org/wiki/"
+
+SOURCES = {
+    "wb-mva": {"name": "Banco Mundial (manufactura, valor agregado)", "year": 2025,
+               "url": "https://data.worldbank.org/indicator/NV.IND.MANF.CD", "license": "CC BY 4.0"},
+    "worldsteel": {"name": "Wikipedia: producción de acero por país (worldsteel)", "year": 2025,
+                   "url": WIKI + "List_of_countries_by_steel_production"},
+    "sipri-top100": {"name": "SIPRI: 100 mayores empresas de armas", "year": 2025,
+                     "url": "https://www.sipri.org/databases/armsindustry", "license": "uso no comercial con cita"},
+    "prod-j20": {"name": "Wikipedia: Chengdu J-20 (100–120 al año)", "year": 2025, "url": WIKI + "Chengdu_J-20"},
+    "prod-rusi": {"name": "RUSI: poder aéreo ruso y chino (J-16 y J-15, según prensa)", "year": 2025,
+                  "url": "https://www.rusi.org/explore-our-research/publications/insights-papers/evolution-russian-and-chinese-air-power-threats",
+                  "license": "según prensa"},
+    "prod-f35": {"name": "Wikipedia: F-35 (ritmo pleno de 156 al año)", "year": 2024,
+                 "url": WIKI + "Lockheed_Martin_F-35_Lightning_II"},
+    "prod-rus-air": {"name": "Militär Aktuell: aviones de combate entregados por Rusia", "year": 2025,
+                     "url": "https://militaeraktuell.at/en/russia-2025-was-a-record-year-for-fighter-aircraft-production/",
+                     "license": "según prensa"},
+    "prod-rafale": {"name": "Dassault Aviation: resultados anuales (26 Rafale entregados)", "year": 2025,
+                    "url": "https://live.euronext.com/en/products/equities/company-news/2026-03-04-dassault-aviation-2025-annual-results-financial-release",
+                    "license": "según prensa"},
+    "prod-tejas": {"name": "Wikipedia: HAL Tejas (16 al año)", "year": 2024, "url": WIKI + "HAL_Tejas"},
+    "prod-jf17": {"name": "Wikipedia: JF-17 (16 al año)", "year": 2016, "url": WIKI + "CAC/PAC_JF-17_Thunder"},
+    "prod-abrams": {"name": "Wikipedia: M1 Abrams (109 al año, presupuesto del Ejército de EE. UU.)", "year": 2023,
+                    "url": WIKI + "M1_Abrams"},
+    "prod-t90": {"name": "Defence Express: T-90M según la inteligencia ucraniana", "year": 2025,
+                 "url": "https://en.defence-ua.com/industries/russia_produces_up_to_250_t_90ms_and_150_t_80bvms_per_year_so_how_is_its_tank_force_regeneration_really_progressing-16512.html",
+                 "license": "según prensa"},
+    "prod-k2": {"name": "Seoul Economic Daily: tanque K2", "year": 2026,
+                "url": "https://en.sedaily.com/politics/2026/04/02/k2-tank-eyes-new-export-markets-at-half-the-price-of-us",
+                "license": "según prensa"},
+    "prod-altay": {"name": "Defence Security Asia: tanque Altay (96 al año)", "year": 2025,
+                   "url": "https://defencesecurityasia.com/en/turkey-altay-main-battle-tank-serial-production-96-annually/",
+                   "license": "según prensa"},
+    "prod-rus-shells": {"name": "Euromaidan Press: obuses rusos según la inteligencia estonia", "year": 2025,
+                        "url": "https://euromaidanpress.com/2026/02/11/russian-shell-production-reaches-7-million-annually-17-times-pre-invasion-levels-estonian-intelligence/",
+                        "license": "según prensa"},
+    "prod-us-shells": {"name": "Envanter: obuses de 155 mm de EE. UU. (36.000 al mes)", "year": 2026,
+                       "url": "https://envantermedya.com/en/en-155mm-shell-consumption-rate/", "license": "según prensa"},
+    "prod-prk-shells": {"name": "Kyiv Post: obuses norcoreanos según la inteligencia ucraniana", "year": 2026,
+                        "url": "https://www.kyivpost.com/post/79862", "license": "según prensa"},
+}
+
+
+def rate(per_year, src, year, note, press=False, wartime=False, capacity=False, src2=None):
+    entry = {"perYear": per_year, "src": src, "year": year, "press": press, "wartime": wartime,
+             "capacity": capacity, "note": note}
+    if src2:
+        entry["src2"] = src2
+    return entry
+
+
+PUBLISHED = {
+    "CHN": {"aircraft": rate(200, "prod-j20", 2025, "Mínimos publicados por modelo: J-20 100, J-16 80, J-15 20, J-10 0",
+                             press=True, src2="prod-rusi")},
+    "USA": {
+        "aircraft": rate(156, "prod-f35", 2024, "Capacidad del F-35, con las plantas de Italia y Japón; "
+                         "no cuenta otras líneas de cazas", capacity=True),
+        "tanks": rate(109, "prod-abrams", 2023, "Ritmo anual de Abrams; la planta admite hasta 35 al mes"),
+        "shells": rate(432_000, "prod-us-shells", 2026, "Solo 155 mm: 36.000 al mes", press=True),
+    },
+    "RUS": {
+        "aircraft": rate(55, "prod-rus-air", 2025, "Incluye la exportación; solo para Rusia fueron unos 33",
+                         press=True, wartime=True),
+        "tanks": rate(250, "prod-t90", 2025, "T-90M nuevos; otras fuentes dan entre 150 y 300", press=True, wartime=True),
+        "shells": rate(3_400_000, "prod-rus-shells", 2025, "Obuses de 122, 152 y 203 mm", press=True, wartime=True),
+    },
+    "PRK": {"shells": rate(1_000_000, "prod-prk-shells", 2026, "Mínimo del rango publicado, de 1 a 2 millones",
+                           press=True, wartime=True)},
+    "FRA": {"aircraft": rate(26, "prod-rafale", 2025, "Rafale entregados, 15 de ellos para exportación", press=True)},
+    "IND": {"aircraft": rate(16, "prod-tejas", 2024, "Capacidad declarada de Tejas", capacity=True)},
+    "PAK": {"aircraft": rate(16, "prod-jf17", 2016, "JF-17 entregados al año; la planta admite 25")},
+    "KOR": {"tanks": rate(100, "prod-k2", 2026, "Ritmo actual del K2; capacidad de 120 a 200", press=True)},
+    "TUR": {"tanks": rate(96, "prod-altay", 2025, "Capacidad de la línea del Altay", press=True, capacity=True)},
+}
+
+# Countries with a production line of their own, with the article about it.
+MAKES = {
+    "tanks": {
+        "USA": ("M1 Abrams", "M1_Abrams"), "CHN": ("Type 99 y VT-4", "Type_99_tank"), "RUS": ("T-90", "T-90"),
+        "DEU": ("Leopard 2", "Leopard_2"), "KOR": ("K2", "K2_Black_Panther"), "TUR": ("Altay", "Altay_(tank)"),
+        "IND": ("T-90S y Arjun", "Arjun_(tank)"), "PAK": ("Al-Khalid", "Al-Khalid_tank"),
+        "IRN": ("Karrar", "Karrar_(tank)"), "ISR": ("Merkava", "Merkava"), "JPN": ("Type 10", "Type_10_tank"),
+        "PRK": ("Chonma", "Chonma-ho"),
+    },
+    "aircraft": {
+        "USA": ("F-35", "Lockheed_Martin_F-35_Lightning_II"), "CHN": ("J-20 y J-16", "Chengdu_J-20"),
+        "RUS": ("Su-34, Su-35 y Su-57", "Sukhoi_Su-34"), "FRA": ("Rafale", "Dassault_Rafale"),
+        "GBR": ("Eurofighter", "Eurofighter_Typhoon"), "DEU": ("Eurofighter", "Eurofighter_Typhoon"),
+        "ITA": ("Eurofighter y F-35", "Eurofighter_Typhoon"), "ESP": ("Eurofighter", "Eurofighter_Typhoon"),
+        "SWE": ("Gripen", "Saab_JAS_39_Gripen"), "IND": ("Tejas", "HAL_Tejas"),
+        "PAK": ("JF-17", "CAC/PAC_JF-17_Thunder"), "KOR": ("KF-21 y FA-50", "KAI_KF-21_Boramae"),
+        "JPN": ("F-35 (montaje)", "Lockheed_Martin_F-35_Lightning_II"), "BRA": ("Gripen (montaje)", "Saab_JAS_39_Gripen"),
+    },
+}
+
+
+def manufacturing(raw, countries, rows):
+    with open(os.path.join(raw, "wb_manuf.json"), encoding="utf-8") as handle:
+        _, listed = json.load(handle)
+    for item in listed:
+        cid = item["countryiso3code"]
+        if cid in countries.rows and item["value"]:
+            rows.setdefault(cid, {}).update(mva=round(item["value"]), mvaYear=int(item["date"]), mvaSrc="wb-mva")
+
+
+def steel(raw, countries, rows):
+    grid = expand_table(soup(raw, "steel").select("table.wikitable")[0])
+    column = grid[0].index("2025")
+    for row in grid[1:]:
+        cid = countries.find(row[0])
+        try:
+            value = float(row[column].replace(",", ""))
+        except ValueError:
+            continue
+        if cid:
+            rows.setdefault(cid, {}).update(steel=value, steelSrc="worldsteel")
+
+
+def arms_sales(raw, countries, rows):
+    """Arms revenue of the companies of each country among SIPRI's Top 100 (US$ millions)."""
+    book = openpyxl.load_workbook(os.path.join(raw, "sipri_top100.xlsx"), read_only=True, data_only=True)
+    totals = {}
+    header = None
+    for row in book["2025"].iter_rows(values_only=True):
+        if header is None:
+            if row and row[0] and str(row[0]).startswith("Rank"):
+                header = row
+                country = next(i for i, c in enumerate(header) if str(c).startswith("Country"))
+                revenue = next(i for i, c in enumerate(header) if str(c).startswith("Arms revenues (2025)"))
+            continue
+        if not isinstance(row[0], (int, str)) or not row[country] or not isinstance(row[revenue], (int, float)):
+            continue
+        cid = countries.find(str(row[country]))
+        if cid:
+            total, count = totals.get(cid, (0, 0))
+            totals[cid] = (total + row[revenue], count + 1)
+    for cid, (total, count) in totals.items():
+        rows.setdefault(cid, {}).update(armsRevenue=round(total), armsCompanies=count, armsSrc="sipri-top100")
+
+
+def ships(raw, rows):
+    titles = {cid: key for key, cid in LISTS.items()}
+    pages = {"USA": "List_of_current_ships_of_the_United_States_Navy", "RUS": "List_of_active_Russian_Navy_ships",
+             "JPN": "List_of_active_Japan_Maritime_Self-Defense_Force_ships", "IND": "List_of_active_Indian_Navy_ships",
+             "KOR": "List_of_active_Republic_of_Korea_Navy_ships", "GBR": "List_of_active_Royal_Navy_ships",
+             "FRA": "List_of_active_French_Navy_ships", "ITA": "List_of_active_Italian_Navy_ships",
+             "DEU": "List_of_active_German_Navy_ships", "ESP": "List_of_active_Spanish_Navy_ships",
+             "CHN": "List_of_active_People%27s_Liberation_Army_Navy_ships"}
+    assert set(titles) | {"CHN"} == set(pages) and CHINA_CLASSES
+    for cid, counts in load_ships(raw).items():
+        source = f"fleet-{cid}"
+        SOURCES[source] = {"name": f"Wikipedia: buques en servicio, altas de 2021 a 2025 ({cid})", "year": 2026,
+                           "url": WIKI + pages[cid]}
+        rows.setdefault(cid, {}).update(ships=counts, shipsSrc=source)
+
+
+def build(raw, countries):
+    rows = {}
+    manufacturing(raw, countries, rows)
+    steel(raw, countries, rows)
+    arms_sales(raw, countries, rows)
+    ships(raw, rows)
+    for kind, listed in MAKES.items():
+        for cid, (model, article) in listed.items():
+            rows.setdefault(cid, {}).setdefault("makes", {})[kind] = {"model": model, "url": WIKI + article}
+    for cid, figures in PUBLISHED.items():
+        rows.setdefault(cid, {}).update(figures)
+    return {cid: rows[cid] for cid in sorted(rows)}
+
+
+def write(rows):
+    with open(os.path.join(OUT, "industry.json"), "w", encoding="utf-8") as handle:
+        handle.write("{\n" + ",\n".join(
+            f"{json.dumps(cid)}:{json.dumps(row, ensure_ascii=False, separators=(',', ':'))}"
+            for cid, row in rows.items()) + "\n}\n")
+
+
+def main(raw):
+    from build_data import Countries
+
+    write(build(raw, Countries(raw)))
+    path = os.path.join(OUT, "sources.json")
+    with open(path, encoding="utf-8") as handle:
+        sources = json.load(handle)
+    sources.update(SOURCES)
+    with open(path, "w", encoding="utf-8") as handle:
+        json.dump(sources, handle, ensure_ascii=False, indent=1)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1])

@@ -72,5 +72,156 @@
   "year": 2026,
   "url": "https://github.com/mledoze/countries",
   "license": "ODbL"
+ },
+ "wb-mva": {
+  "name": "Banco Mundial (manufactura, valor agregado)",
+  "year": 2025,
+  "url": "https://data.worldbank.org/indicator/NV.IND.MANF.CD",
+  "license": "CC BY 4.0"
+ },
+ "worldsteel": {
+  "name": "Wikipedia: producción de acero por país (worldsteel)",
+  "year": 2025,
+  "url": "https://en.wikipedia.org/wiki/List_of_countries_by_steel_production"
+ },
+ "sipri-top100": {
+  "name": "SIPRI: 100 mayores empresas de armas",
+  "year": 2025,
+  "url": "https://www.sipri.org/databases/armsindustry",
+  "license": "uso no comercial con cita"
+ },
+ "prod-j20": {
+  "name": "Wikipedia: Chengdu J-20 (100–120 al año)",
+  "year": 2025,
+  "url": "https://en.wikipedia.org/wiki/Chengdu_J-20"
+ },
+ "prod-rusi": {
+  "name": "RUSI: poder aéreo ruso y chino (J-16 y J-15, según prensa)",
+  "year": 2025,
+  "url": "https://www.rusi.org/explore-our-research/publications/insights-papers/evolution-russian-and-chinese-air-power-threats",
+  "license": "según prensa"
+ },
+ "prod-f35": {
+  "name": "Wikipedia: F-35 (ritmo pleno de 156 al año)",
+  "year": 2024,
+  "url": "https://en.wikipedia.org/wiki/Lockheed_Martin_F-35_Lightning_II"
+ },
+ "prod-rus-air": {
+  "name": "Militär Aktuell: aviones de combate entregados por Rusia",
+  "year": 2025,
+  "url": "https://militaeraktuell.at/en/russia-2025-was-a-record-year-for-fighter-aircraft-production/",
+  "license": "según prensa"
+ },
+ "prod-rafale": {
+  "name": "Dassault Aviation: resultados anuales (26 Rafale entregados)",
+  "year": 2025,
+  "url": "https://live.euronext.com/en/products/equities/company-news/2026-03-04-dassault-aviation-2025-annual-results-financial-release",
+  "license": "según prensa"
+ },
+ "prod-tejas": {
+  "name": "Wikipedia: HAL Tejas (16 al año)",
+  "year": 2024,
+  "url": "https://en.wikipedia.org/wiki/HAL_Tejas"
+ },
+ "prod-jf17": {
+  "name": "Wikipedia: JF-17 (16 al año)",
+  "year": 2016,
+  "url": "https://en.wikipedia.org/wiki/CAC/PAC_JF-17_Thunder"
+ },
+ "prod-abrams": {
+  "name": "Wikipedia: M1 Abrams (109 al año, presupuesto del Ejército de EE. UU.)",
+  "year": 2023,
+  "url": "https://en.wikipedia.org/wiki/M1_Abrams"
+ },
+ "prod-t90": {
+  "name": "Defence Express: T-90M según la inteligencia ucraniana",
+  "year": 2025,
+  "url": "https://en.defence-ua.com/industries/russia_produces_up_to_250_t_90ms_and_150_t_80bvms_per_year_so_how_is_its_tank_force_regeneration_really_progressing-16512.html",
+  "license": "según prensa"
+ },
+ "prod-k2": {
+  "name": "Seoul Economic Daily: tanque K2",
+  "year": 2026,
+  "url": "https://en.sedaily.com/politics/2026/04/02/k2-tank-eyes-new-export-markets-at-half-the-price-of-us",
+  "license": "según prensa"
+ },
+ "prod-altay": {
+  "name": "Defence Security Asia: tanque Altay (96 al año)",
+  "year": 2025,
+  "url": "https://defencesecurityasia.com/en/turkey-altay-main-battle-tank-serial-production-96-annually/",
+  "license": "según prensa"
+ },
+ "prod-rus-shells": {
+  "name": "Euromaidan Press: obuses rusos según la inteligencia estonia",
+  "year": 2025,
+  "url": "https://euromaidanpress.com/2026/02/11/russian-shell-production-reaches-7-million-annually-17-times-pre-invasion-levels-estonian-intelligence/",
+  "license": "según prensa"
+ },
+ "prod-us-shells": {
+  "name": "Envanter: obuses de 155 mm de EE. UU. (36.000 al mes)",
+  "year": 2026,
+  "url": "https://envantermedya.com/en/en-155mm-shell-consumption-rate/",
+  "license": "según prensa"
+ },
+ "prod-prk-shells": {
+  "name": "Kyiv Post: obuses norcoreanos según la inteligencia ucraniana",
+  "year": 2026,
+  "url": "https://www.kyivpost.com/post/79862",
+  "license": "según prensa"
+ },
+ "fleet-USA": {
+  "name": "Wikipedia: buques en servicio, altas de 2021 a 2025 (USA)",
+  "year": 2026,
+  "url": "https://en.wikipedia.org/wiki/List_of_current_ships_of_the_United_States_Navy"
+ },
+ "fleet-RUS": {
+  "name": "Wikipedia: buques en servicio, altas de 2021 a 2025 (RUS)",
+  "year": 2026,
+  "url": "https://en.wikipedia.org/wiki/List_of_active_Russian_Navy_ships"
+ },
+ "fleet-JPN": {
+  "name": "Wikipedia: buques en servicio, altas de 2021 a 2025 (JPN)",
+  "year": 2026,
+  "url": "https://en.wikipedia.org/wiki/List_of_active_Japan_Maritime_Self-Defense_Force_ships"
+ },
+ "fleet-IND": {
+  "name": "Wikipedia: buques en servicio, altas de 2021 a 2025 (IND)",
+  "year": 2026,
+  "url": "https://en.wikipedia.org/wiki/List_of_active_Indian_Navy_ships"
+ },
+ "fleet-KOR": {
+  "name": "Wikipedia: buques en servicio, altas de 2021 a 2025 (KOR)",
+  "year": 2026,
+  "url": "https://en.wikipedia.org/wiki/List_of_active_Republic_of_Korea_Navy_ships"
+ },
+ "fleet-GBR": {
+  "name": "Wikipedia: buques en servicio, altas de 2021 a 2025 (GBR)",
+  "year": 2026,
+  "url": "https://en.wikipedia.org/wiki/List_of_active_Royal_Navy_ships"
+ },
+ "fleet-FRA": {
+  "name": "Wikipedia: buques en servicio, altas de 2021 a 2025 (FRA)",
+  "year": 2026,
+  "url": "https://en.wikipedia.org/wiki/List_of_active_French_Navy_ships"
+ },
+ "fleet-ITA": {
+  "name": "Wikipedia: buques en servicio, altas de 2021 a 2025 (ITA)",
+  "year": 2026,
+  "url": "https://en.wikipedia.org/wiki/List_of_active_Italian_Navy_ships"
+ },
+ "fleet-DEU": {
+  "name": "Wikipedia: buques en servicio, altas de 2021 a 2025 (DEU)",
+  "year": 2026,
+  "url": "https://en.wikipedia.org/wiki/List_of_active_German_Navy_ships"
+ },
+ "fleet-ESP": {
+  "name": "Wikipedia: buques en servicio, altas de 2021 a 2025 (ESP)",
+  "year": 2026,
+  "url": "https://en.wikipedia.org/wiki/List_of_active_Spanish_Navy_ships"
+ },
+ "fleet-CHN": {
+  "name": "Wikipedia: buques en servicio, altas de 2021 a 2025 (CHN)",
+  "year": 2026,
+  "url": "https://en.wikipedia.org/wiki/List_of_active_People%27s_Liberation_Army_Navy_ships"
  }
 }
