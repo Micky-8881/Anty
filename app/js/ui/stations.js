@@ -4,6 +4,7 @@ import { aiOrders } from '../engine/ai.js';
 import { blockaded, shellWeeks } from '../engine/industry.js';
 import { LEVELS } from '../engine/escalation.js';
 import { garrison } from '../engine/occupation.js';
+import { occupiedNow } from '../engine/peace.js';
 import { R } from '../engine/params.js';
 import { fighting, other } from '../engine/roster.js';
 import { aircraftTypes, alert, arrivals, deployed, drafted, hold, hotline, submarines, warships } from './facts.js';
@@ -40,8 +41,13 @@ function general({ war, orders, side, rival, me, foe, name, kept }) {
   const advice = aiOrders(war, side);
   const same = ['land', 'air', 'sea', 'posture'].every((key) => advice[key] === orders[key]);
   const morale = (who, s) => meter(`Moral de ${who}`, Math.round(war.sides[s].morale), war.sides[s].morale / 100, s);
-  return `<h3>Cómo va la guerra</h3>
-    ${meter(`Territorio de ${name(war.defender)} ocupado`, pct1(war.control), war.control, 'attacker')}
+  const { peace } = war;
+  const held = occupiedNow(war);
+  const land = peace?.signed && peace.land > 0
+    ? meter(`Territorio que cede ${name(war[other(peace.winner)])}`, pct1(peace.land), peace.land, peace.winner)
+    : meter(`Territorio de ${name(war.defender)} ocupado`, pct1(held), held, 'attacker');
+  return `<h3>Cómo ${war.over ? 'terminó' : 'va'} la guerra</h3>
+    ${land}
     ${morale(me, side)}${morale(foe, rival)}
     ${hint(`Pierde quien se queda sin moral. El atacante también gana si ocupa el ${pct(R.objective)} del territorio.`)}
     <fieldset class="orders postures" ${war.over ? 'disabled' : ''}><legend>Postura de tus fuerzas</legend>
@@ -122,10 +128,11 @@ function subs(b) {
 
 // The land occupied, who lives there and the soldiers it takes to watch them.
 function occupation(war, name) {
-  if (!(war.control > 0)) return '';
+  const held = occupiedNow(war);
+  if (!(held > 0)) return '';
   const { people, needed, soldiers } = garrison(war);
   return `<h4>Ocupación</h4>
-    ${meter(`Ocupado de ${name(war.defender)}`, `${pct1(war.control)} · ${big(people)} ${people >= 1e6 ? 'de ' : ''}habitantes`, war.control, 'attacker')}
+    ${meter(`Ocupado de ${name(war.defender)}`, `${pct1(held)} · ${big(people)} ${people >= 1e6 ? 'de ' : ''}habitantes`, held, 'attacker')}
     ${rows([['Vigilan lo ocupado', `${num(soldiers)} de ${num(needed)} necesarios`]])}
     ${hint(`Hacen falta ${R.garrisonPer1000} soldados por cada 1.000 habitantes. ${name(war.attacker)} dedica a eso como mucho el ${pct(R.garrisonMax)
     } de los que tiene allí, y esos no pelean en el frente.`)}`;

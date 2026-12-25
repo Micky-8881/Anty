@@ -12,6 +12,7 @@ import { SIDES, other, sum, clamp, fighting, makeMember, losses } from './roster
 import { commitment, present, fight } from './combat.js';
 import { harm } from './civilians.js';
 import { nuclearRisk, hangUp, closeWeek } from './escalation.js';
+import { convene } from './peace.js';
 
 export { losses };
 
@@ -149,6 +150,7 @@ export function createWar({ attacker, defender, choices = {}, seed = 1 }, data) 
     alarm: 0, // the highest level the nuclear alert has reached
     hotline: { left: 0, ringing: null }, // weeks of calm to go and the side that is calling
     over: null,
+    peace: null, // the talks once it is over (peace.js)
   };
 
   const log = (text) => state.log.push({ week: 0, text });
@@ -484,7 +486,9 @@ export function stepWeek(state, wanted = {}) {
   }
   const why = morale(state, orders, lostBefore, gained, teams);
   judge(state, rng, teams);
-  closeWeek(state, { attacker: !wanted.attacker, defender: !wanted.defender });
+  const machine = { attacker: !wanted.attacker, defender: !wanted.defender };
+  closeWeek(state, machine);
+  if (state.over) convene(state, machine);
   record(state, { why, edge });
   return state;
 }
@@ -539,8 +543,10 @@ export function proposeCeasefire(state, side) {
   next.asked[key] = next.week;
   const rng = makeRng(next.seed ^ Math.imul(next.week + 1, side === 'attacker' ? 0x1b873593 : 0x2545f491));
   const accepted = rng() < probability;
-  if (accepted) finish(next, 'alto_el_fuego', 'negociado', `{${next[enemy]}} acepta el alto el fuego.`);
-  else next.log.push({ week: next.week, text: `{${next[enemy]}} rechaza el alto el fuego.` });
+  if (accepted) {
+    finish(next, 'alto_el_fuego', 'negociado', `{${next[enemy]}} acepta el alto el fuego.`);
+    convene(next, { [side]: false, [enemy]: true });
+  } else next.log.push({ week: next.week, text: `{${next[enemy]}} rechaza el alto el fuego.` });
   return { state: next, probability, accepted };
 }
 

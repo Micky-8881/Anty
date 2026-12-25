@@ -551,6 +551,7 @@ test('▶ goes on with a war that has just opened, also after another one that e
   const { game } = saved('CHN', 'JPN', 104, { short: 1 });
   const { page } = await open(1280, { game });
   await page.click('#advance'); // its last week
+  await page.click('#peace-leave');
   await page.click('#ending [data-end="again"]');
   await page.click('#play'); // while the map still moves
   await reaches(page, 1);
@@ -697,7 +698,10 @@ test('when a war ends the map plays its last week and then says how it ended', a
   const { page, errors } = await open(1280, { game: saved('VEN', 'GUY', 104, { short: 1 }).game });
   assert.equal(await page.isVisible('#ending'), false);
   await page.click('#advance');
-  assert.equal(await page.isVisible('#ending'), false, 'not before the week is seen');
+  assert.equal(await page.isVisible('#peace'), false, 'not before the week is seen');
+  await page.waitForSelector('#peace', { state: 'visible' });
+  assert.equal(await page.isVisible('#ending'), false, 'first the peace is settled');
+  await page.click('#peace-leave');
   await page.waitForSelector('#ending', { state: 'visible' });
   assert.match(await text(page, '#ending'), /Gana Venezuela[\s\S]*Lo que cambió la guerra[\s\S]*Bajas\s+Con \S+ Venezuela\s+Con \S+ Guyana[\s\S]*Militares[\s\S]*de ellos, muertos[\s\S]*Civiles[\s\S]*Desplazados/);
   assert.equal(await page.isDisabled('#play'), true);
@@ -708,6 +712,89 @@ test('when a war ends the map plays its last week and then says how it ended', a
   assert.equal(await weekShown(page), 0);
   assert.deepEqual(errors, []);
   await page.close();
+});
+
+// A war of the attacker that has just been won, with the peace table open.
+const won = (attacker, defender) => saved(attacker, defender, 104).game;
+
+test('at the peace table who wins chooses the land, sees its odds and the border moves', async () => {
+  const { page, errors } = await open(1280, { game: won('RUS', 'UKR') });
+  await page.waitForSelector('#peace', { state: 'visible' });
+  assert.equal(await page.isVisible('#ending'), false);
+  assert.equal(await page.isVisible('#news'), false);
+  assert.match(await text(page, '#peace'), /Mesa de paz\s+Ronda 1 de 3\s+Gana Rusia\. Ocupas el [\d,]+\u00a0% de Ucrania\./);
+  const painted = () => page.evaluate(() => {
+    // The plain red of the land that would change hands.
+    const canvas = document.querySelector('#still');
+    const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
+    let n = 0;
+    for (let i = 0; i < data.length; i += 4) n += data[i + 3] > 178 && data[i + 3] < 190 && data[i] > 200 && data[i + 1] < 90;
+    return n;
+  });
+  const set = async (value) => {
+    await page.evaluate((to) => {
+      const slider = document.querySelector('#peace-land');
+      slider.value = to < 0 ? slider.max : to;
+      slider.dispatchEvent(new Event('input', { bubbles: true }));
+    }, value);
+    await settled(page);
+    return { odds: Number((await text(page, '#peace-terms')).match(/firme\s+(\d+)/)[1]), painted: await painted() };
+  };
+  const most = await set(-1);
+  assert.match(await text(page, '#peace-go'), /^Pedir el [\d,]+\u00a0%$/);
+  const some = await set(10);
+  assert.ok(some.odds > most.odds, JSON.stringify([some, most]));
+  assert.ok(most.painted > 1.5 * some.painted && some.painted > 500, JSON.stringify([some, most]));
+  const none = await set(0);
+  assert.ok(none.painted < 20, JSON.stringify(none)); // the edge of an icon or two
+  assert.match(await text(page, '#peace-go'), /sin pedir tierra/);
+  await set(-1);
+  // Its main button takes the player back to the table; the talks are not lost with it.
+  assert.equal(await text(page, '#advance'), 'Ir a la mesa de paz');
+  await page.click('#advance');
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'peace-land');
+  await page.click('#peace-leave');
+  await page.waitForSelector('#ending', { state: 'visible' });
+  assert.match(await text(page, '#ending'), /Ocupación sin tratado[\s\S]*La ONU no reconoce/);
+  assert.equal(await page.isVisible('#peace'), false);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('at the peace table who loses can sign what it is asked, and the new border stays on the map', async () => {
+  const setup = { ...newSetup(), me: 'UKR', rival: 'RUS', who: 'rival' };
+  let war = createWar(configOf(setup), data);
+  const moves = [];
+  while (!war.over) {
+    moves.push({ do: 'week', orders: ALL });
+    war = play(war, 'defender', moves.at(-1), data).state;
+  }
+  assert.ok(war.peace.ask > 0, JSON.stringify(war.peace));
+  const { page, errors } = await open(390, { game: pack({ setup, moves, orders: ALL, war }), isMobile: true, hasTouch: true });
+  await page.waitForSelector('#peace', { state: 'visible' });
+  assert.match(await text(page, '#peace'), /Rusia ocupa el [\d,]+\u00a0% de Ucrania\. Pide quedarse con el [\d,]+\u00a0%\./);
+  assert.equal(await sideways(page), 0);
+  await page.focus('#peace-land');
+  await page.keyboard.press('ArrowLeft');
+  assert.match(await text(page, '#peace-go'), /^Ofrecer el/);
+  assert.match(await text(page, '#peace-terms'), /Probabilidad de que acepte\s+\d+/);
+  await page.keyboard.press('ArrowRight');
+  await page.click('#peace-go');
+  await page.waitForSelector('#ending', { state: 'visible' });
+  assert.match(await text(page, '#ending'), /Cambia la frontera\s+Ucrania firma la paz y cede a Rusia/);
+  assert.match(await text(page, '#state'), /Cedido [\d,]+\u00a0%/);
+  await page.click('#ending [data-end="map"]');
+  await page.click('#legend-toggle');
+  assert.match(await text(page, '#legend'), /Tierra que cambia de país/);
+  assert.doesNotMatch(await text(page, '#legend'), /Zona ocupada/);
+  // It is still there when the game is opened again.
+  const game = await page.evaluate(() => window.snapshot());
+  await page.close();
+  const again = await open(1280, { game });
+  assert.match(await text(again.page, '#state'), /Cedido [\d,]+\u00a0%/);
+  assert.equal(await again.page.isVisible('#peace'), false);
+  assert.deepEqual([...errors, ...again.errors], []);
+  await again.page.close();
 });
 
 test('the game is there when the page is opened again', async () => {

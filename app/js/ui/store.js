@@ -10,7 +10,8 @@ const POSTURES = ['ofensiva', 'equilibrada', 'defensiva'];
 
 // A few figures that no other war has.
 const stamp = (war) => JSON.stringify([war.week, war.over?.cause ?? '', war.control, war.airShare, war.seaShare,
-  ...['attacker', 'defender'].flatMap((side) => [war.sides[side].morale, losses(war, side).soldiers, losses(war, side).aircraft])]
+  ...['attacker', 'defender'].flatMap((side) => [war.sides[side].morale, losses(war, side).soldiers, losses(war, side).aircraft]),
+  ...(war.peace?.closed || war.peace?.round > 1 ? [war.peace.round, war.peace.signed, war.peace.land] : [])]
   .map((x) => (typeof x === 'number' ? Number(x.toPrecision(9)) : x)));
 
 const share = (x) => typeof x === 'number' && x >= 0 && x <= 1;

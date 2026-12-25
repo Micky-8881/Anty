@@ -92,3 +92,14 @@ test('an ending is described for all its wars, not with the details of one of th
     }
   }
 });
+
+test('a thousand wars tell who keeps land of the other one, with a treaty or without it', () => {
+  const run = simulate({ attacker: 'RUS', defender: 'UKR' }, data, { runs: 200, seed: 1 });
+  const { attacker, defender } = run.factors.peace;
+  assert.ok(attacker.ceded > 0.4 && attacker.held > 0.05, JSON.stringify(attacker));
+  assert.ok(attacker.ceded + attacker.held <= run.outcomes.agresor + run.outcomes.alto_el_fuego + run.outcomes.estancada + 1e-9);
+  assert.ok(attacker.land > 0 && attacker.land < 0.65);
+  assert.equal(defender.held, 0); // who defends itself does not occupy the other country
+  const none = simulate({ attacker: 'ISR', defender: 'IRN' }, data, { runs: 60, seed: 1 }).factors.peace;
+  assert.deepEqual(none.attacker, { ceded: 0, held: 0, land: 0 });
+});

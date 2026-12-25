@@ -11,10 +11,10 @@ const ACROSS = 4; // stations in a row
 
 /**
  * data = { posts, air, … }. The rest is what the panel can ask for: advance(weeks),
- * restart(), ordered() after an order changes, call() for the red telephone, and
- * diplomacy(), which draws the two elements of that station.
+ * restart(), ordered() after an order changes, call() for the red telephone, talk()
+ * to go to the peace table and diplomacy(), which draws the two elements of that station.
  */
-export function createPost(root, { byId, data, advance, restart, ordered, call, diplomacy }) {
+export function createPost(root, { byId, data, advance, restart, ordered, call, talk, diplomacy }) {
   root.innerHTML = `
     <header class="post-head">
       <h2 id="post-title"></h2>
@@ -35,6 +35,7 @@ export function createPost(root, { byId, data, advance, restart, ordered, call, 
   let [open] = STATIONS;
   let sure = false; // asked already whether to leave the war under way
   let sliding = false; // an order is being set: its station is not drawn again meanwhile
+  const settling = () => Boolean(game.war.peace && !game.war.peace.closed);
 
   // The headquarters of the branch of a station or, if there is no data, the first one.
   function seat({ branch }) {
@@ -72,7 +73,7 @@ export function createPost(root, { byId, data, advance, restart, ordered, call, 
     $('#auto').hidden = playing;
     $('#allies').hidden = playing && !talks;
     $('.post-foot').hidden = !playing;
-    $('#advance').textContent = war.over ? 'Otra partida' : 'Dar órdenes y avanzar';
+    $('#advance').textContent = settling() ? 'Ir a la mesa de paz' : war.over ? 'Otra partida' : 'Dar órdenes y avanzar';
     const body = $('#station');
     if (playing) {
       body.setAttribute('role', 'tabpanel');
@@ -116,7 +117,8 @@ export function createPost(root, { byId, data, advance, restart, ordered, call, 
     const { war, side, orders } = game;
     switch (target.closest('button')?.id) {
       case 'advance':
-        if (war.over) restart();
+        if (settling()) talk();
+        else if (war.over) restart();
         else advance(1);
         break;
       case 'advance4':

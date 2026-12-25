@@ -4,6 +4,7 @@ import { aiOrders } from './engine/ai.js';
 import { play } from './engine/replay.js';
 import { createLand } from './anim/land.js';
 import { buildScene } from './anim/scene.js';
+import { frontier } from './anim/frontier.js';
 import { createGlobe } from './ui/globe.js';
 import { createPlayer } from './ui/player.js';
 import { createSound } from './ui/sound.js';
@@ -12,6 +13,7 @@ import { renderSide, renderCompare, renderDiplomacy, renderWarnings } from './ui
 import { renderNews, renderPresent, renderLegend, renderEnding } from './ui/dashboard.js';
 import { createDuel } from './ui/duel.js';
 import { createRing } from './ui/ring.js';
+import { createPeace } from './ui/peace.js';
 import { createTechnology } from './ui/technology.js';
 import { createPost } from './ui/post.js';
 import { createStatecraft } from './ui/statecraft.js';
@@ -81,6 +83,7 @@ async function main() {
   let closed = false; // the player put away the card of the ending
   let told = null; // the war that card is about
   let lineup = ''; // who is on each side in the cards on the screen
+  let proposed = 0; // land on the peace table
   const store = createStore(storage());
 
   const mySide = () => sideOf(setup);
@@ -148,6 +151,7 @@ async function main() {
     restart,
     ordered: save,
     call: () => call(),
+    talk: () => peace.focus(),
     advance(weeks) {
       reveal();
       if (weeks === 1) {
@@ -176,6 +180,20 @@ async function main() {
   }
   const call = () => act({ do: 'telefono', target: hotline(war, mySide()).theirs });
   const statecraft = createStatecraft($('#statecraft'), { byId, data, ordered: save, act });
+  const peace = createPeace($('#peace'), {
+    byId,
+    act(move) {
+      act(move);
+      if (war.peace.closed) $('#ending').focus({ preventScroll: true });
+      else peace.focus();
+    },
+    preview(land) {
+      proposed = land;
+      const deal = border();
+      globe.propose(deal);
+      explain(deal);
+    },
+  });
   const ring = createRing($('#ring'), { byId, answer: call, sound });
   const auto = createAuto($('#auto'), { byId, data });
   const report = createReport($('#toll'), $('#factories'), { byId, data });
@@ -221,11 +239,20 @@ async function main() {
     else player.show(draw);
   }
 
+  // The land that changes hands in the war on the map, or that would with what is on the table.
+  function border() {
+    const seen = shown();
+    if (!seen.peace) return null;
+    const { closed, signed, land } = seen.peace;
+    const found = frontier(seen, data, closed ? land : proposed);
+    return found && { ...found, stage: !closed ? 'talks' : signed ? 'signed' : 'held' };
+  }
+
   // The part of the map that the panels leave free.
   function measure() {
     const map = $('.map').getBoundingClientRect();
     if (!map.width) return false;
-    const [state, bar, news, panel, zoom] = ['#state', '#bar', '#news', '#post', '.zoom'].map((id) => $(id).getBoundingClientRect());
+    const [state, bar, news, panel, zoom] = ['#state', '#bar', $('#peace').hidden ? '#news' : '#peace', '#post', '.zoom'].map((id) => $(id).getBoundingClientRect());
     const over = (box) => box.width > 0 && box.top < map.bottom - 1 && box.bottom > map.top + 1;
     const before = JSON.stringify(globe.free());
     globe.inset({ top: over(state) ? state.bottom - map.top : 0, bottom: map.bottom - bar.top,
@@ -263,6 +290,11 @@ async function main() {
     renderCompare($('#compare'), seen, { byId, sources: data.sources, scope: setup.scope });
   }
 
+  function explain(deal) {
+    renderLegend($('#legend'), scene, { icon: iconUrl, deal, usa: Object.values(shown().sides)
+      .some((side) => side.members.some((m) => m.id === 'USA' && m.role !== 'socio')) });
+  }
+
   function renderMap({ recentre = false } = {}) {
     const seen = shown();
     const mine = commanding();
@@ -275,10 +307,10 @@ async function main() {
       attackers: seen.sides.attacker.members.map(({ id, role }) => ({ id, role })),
       defenders: seen.sides.defender.members.map(({ id, role }) => ({ id, role })),
       scene,
+      deal: border(),
     }, { recentre });
     renderPresent($('#present'), scene, iconUrl);
-    renderLegend($('#legend'), scene, { icon: iconUrl, usa: Object.values(seen.sides)
-      .some((side) => side.members.some((m) => m.id === 'USA' && m.role !== 'socio')) });
+    explain(border());
     player.offer({
       // A war nobody can reach ends before it starts: there is nothing to play.
       playable: !seen.over || (!mine && seen.week > 0),
@@ -287,13 +319,17 @@ async function main() {
     renderEnd();
   }
 
-  // The card of the ending, and a call of the other side, wait until the map is at rest.
+  // The card of the ending, the peace table that goes before it and a call of the
+  // other side wait until the map is at rest.
   function renderEnd() {
     const seen = shown();
     ring.render(commanding() && !player.busy() ? hotline(war, mySide()) : null, war);
     $('#map').classList.toggle('lost', seen.over?.result === 'nuclear' && !player.busy());
+    const talks = commanding() && !player.busy() && Boolean(seen.peace && !seen.peace.closed);
+    peace.render(talks ? seen : null, mySide());
+    $('#news').hidden = talks;
     const card = $('#ending');
-    const visible = Boolean(seen.over) && !closed && !player.busy();
+    const visible = Boolean(seen.over) && !talks && !closed && !player.busy();
     if (visible && told !== seen) {
       told = seen;
       renderEnding(card, seen, byId, { again: commanding() ? 'Otra partida' : 'Ver otra guerra' });
@@ -364,6 +400,7 @@ async function main() {
     if (chosen === 'map') {
       closed = true;
       renderEnd();
+      reveal();
     }
     if (chosen !== 'losses' && commanding()) $('#advance').focus({ preventScroll: true });
   });

@@ -115,7 +115,9 @@ function patrol(member, side, state, geo, gap, data) {
  * who only sees a submarine of the other one once it attacks. A `small` map
  * takes fewer icons, further apart; `free` is the room there is, { width, height }.
  */
-export function buildScene(state, data, orders = {}, { viewer = null, small = false, free = null } = {}) {
+export function buildScene(war, data, orders = {}, { viewer = null, small = false, free = null } = {}) {
+  const settled = war.peace?.closed ? (war.peace.winner === 'attacker' ? war.peace.land : 0) : null;
+  const state = settled === null ? war : { ...war, control: settled };
   const screen = fitted(SCREENS[small ? 'small' : 'large'], free);
   const byId = new Map(data.countries.map((c) => [c.id, c]));
   const geo = theatre(state, data);
@@ -129,7 +131,7 @@ export function buildScene(state, data, orders = {}, { viewer = null, small = fa
   const gap = spacing(shown, screen);
   const { held, stand } = geo.deploy(APART * gap);
   // Where the war was a week before: the troops and the front move from there.
-  const since = state.history?.[state.week - 1]?.control ?? state.control;
+  const since = settled ?? state.history?.[state.week - 1]?.control ?? state.control;
   const past = since === state.control ? null : theatre({ ...state, control: since }, data);
   const stood = past?.deploy(APART * gap).stand;
   const carriers = [];

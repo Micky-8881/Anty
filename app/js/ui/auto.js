@@ -1,5 +1,6 @@
 // Automatic mode: a thousand wars and what they say.
 import { simulateSteps } from '../engine/montecarlo.js';
+import { inWars } from './settlement.js';
 import { LOSSES, RESULT_NAMES, pct, pct1, num, escapeHtml, withNames } from './format.js';
 
 const RUNS = 1000;
@@ -57,13 +58,15 @@ function report(result, byId, war) {
       <tr><th></th><th class="attacker">${escapeHtml(byId[war.attacker].name)} y aliados</th><th class="defender">${escapeHtml(byId[war.defender].name)} y aliados</th></tr>
       ${LOSSES.map(([key, label]) => `<tr><th scope="row">${label}</th><td>${range(result.losses.attacker[key])}</td><td>${range(result.losses.defender[key])}</td></tr>`).join('')}
     </table></div>
+    <h3>Cómo queda la frontera</h3>
+    <ul class="factors">${inWars(result.factors.peace, war).map((line) => `<li>${escapeHtml(withNames(line, byId))}</li>`).join('')}</ul>
     <h3>Qué la decidió</h3>
     <ul class="factors">${factorSentences(result.factors, byId, war)}</ul>`;
 }
 
 export function createAuto(root, { byId, data }) {
   root.innerHTML = `
-    <p>Repite la guerra mil veces con distinta suerte. Los dos bandos se sancionan entre sí y, si hay peligro nuclear, Estados Unidos y Rusia usan el teléfono rojo. No hay más diplomacia.</p>
+    <p>Repite la guerra mil veces con distinta suerte. Los dos bandos se sancionan entre sí y, si hay peligro nuclear, Estados Unidos y Rusia usan el teléfono rojo. Al terminar, las computadoras negocian la paz. No hay más diplomacia.</p>
     <div class="actions"><button type="button" id="run" class="go">Simular 1.000 veces</button>
       <progress id="progress" max="1" value="0" hidden></progress></div>
     <div id="results" aria-live="polite"></div>`;

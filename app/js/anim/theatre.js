@@ -9,34 +9,51 @@ const MOST_UNITS = 40; // per army
 
 export const fighting = (side) => side.members.filter((m) => m.role !== 'socio');
 
-// The patches of the invaded country, nearest first to where the attackers
-// come in: across the border, their own or that of the country they go through,
-// or from the port where they land.
-const grounds = new WeakMap(); // land → key → those patches and the reach of an advance
-function ground(state, data, landing) {
+// Where the attackers set out from and the outline of the invaded country, the nearest first.
+function approach(state, data) {
+  const byId = new Map(data.countries.map((c) => [c.id, c]));
+  const at = (id) => [byId.get(id).lng, byId.get(id).lat];
+  const outline = (id) => (data.points?.[id]?.map(([lat, lng]) => [lng, lat])) ?? [at(id)];
+  const { access } = state.sides.attacker.members[0];
+  const from = access.land ? outline(access.via ?? state.attacker)
+    : [access.route ? access.route.path.at(-1) : at(state.attacker)];
+  const reach = outline(state.defender)
+    .map((point) => ({ point, km: Math.min(...from.map((q) => dist(point, q))) }))
+    .sort((a, b) => a.km - b.km).map(({ point }) => point);
+  return { at, reach, landing: access.route && !access.land && !access.via ? from[0] : reach[0] };
+}
+
+const grounds = new WeakMap(); // land → key → the patches of a country and the reach of an advance
+/** The land of a country from some `entry` points: its patches, the nearest first, and how far a share of it reaches. */
+export function soil(id, entry, { land }, key = `${id}|${entry}`) {
+  if (!grounds.has(land)) grounds.set(land, new Map());
+  const known = grounds.get(land);
+  if (!known.has(key)) {
+    known.set(key, {
+      entry,
+      reach: land.reach(id, entry),
+      patches: land.patches(id).map((patch) => ({ ...patch, km: Math.min(...entry.map((p) => dist(p, patch.at))) }))
+        .sort((a, b) => a.km - b.km),
+    });
+  }
+  return known.get(key);
+}
+
+/**
+ * The land of the invaded country from where the attackers come in: across the
+ * border, their own or that of the country they go through, or from the port
+ * where they land. Null if it is too small for the map.
+ */
+export function invaded(state, data, landing = null) {
   const { land } = data;
-  const patches = land?.patches(state.defender) ?? [];
-  if (patches.length < 10) return null;
+  if ((land?.patches(state.defender).length ?? 0) < 10) return null;
   const { borders } = data.countries.find((c) => c.id === state.defender);
   const { access } = state.sides.attacker.members[0];
   const neighbours = [...new Set([...fighting(state.sides.attacker).map((m) => m.id), access.via])]
     .filter((id) => borders.includes(id));
   const border = access.land || access.via ? land.border(state.defender, neighbours) : [];
-  const key = `${state.defender}|${border.length ? neighbours : landing}`;
-  if (!grounds.has(land)) grounds.set(land, new Map());
-  const known = grounds.get(land);
-  if (!known.has(key)) {
-    const entry = border.length ? border : [landing];
-    known.set(key, {
-      border,
-      neighbours,
-      entry,
-      reach: land.reach(state.defender, entry),
-      patches: patches.map((patch) => ({ ...patch, km: Math.min(...entry.map((p) => dist(p, patch.at))) }))
-        .sort((a, b) => a.km - b.km),
-    });
-  }
-  return known.get(key);
+  const entry = border.length ? border : [landing ?? approach(state, data).landing];
+  return { ...soil(state.defender, entry, data, `${state.defender}|${border.length ? neighbours : entry}`), border, neighbours };
 }
 
 // The first places of a list that are at least `apart` km from each other and from `others`.
@@ -59,20 +76,12 @@ function spread(list, apart, others = []) {
  * land they hold. A country too small for the map has only its outline or its centre.
  */
 export function theatre(state, data) {
-  const byId = new Map(data.countries.map((c) => [c.id, c]));
-  const at = (id) => [byId.get(id).lng, byId.get(id).lat];
-  const outline = (id) => (data.points?.[id]?.map(([lat, lng]) => [lng, lat])) ?? [at(id)];
   const { access } = state.sides.attacker.members[0];
-  const from = access.land ? outline(access.via ?? state.attacker)
-    : [access.route ? access.route.path.at(-1) : at(state.attacker)];
-  const reach = outline(state.defender)
-    .map((point) => ({ point, km: Math.min(...from.map((q) => dist(point, q))) }))
-    .sort((a, b) => a.km - b.km).map(({ point }) => point);
+  const { at, reach, landing } = approach(state, data);
   const base = { at, port: access.port ?? state.defender, landing: access.land ? null : access.route?.to ?? null };
 
-  const landing = access.route && !access.land && !access.via;
-  const soil = ground(state, data, landing ? from[0] : reach[0]);
-  if (!soil) {
+  const ground = invaded(state, data, landing);
+  if (!ground) {
     const centre = at(state.defender);
     const deep = clamp(state.control * 0.9, 0, 0.95);
     const line = (side) => (i) => between(reach[i % Math.min(8, reach.length)], centre,
@@ -82,8 +91,8 @@ export function theatre(state, data) {
       deploy: () => ({ held: Infinity, stand: { attacker: line('attacker'), defender: line('defender') } }) };
   }
 
-  const { patches, border, entry } = soil;
-  const km = soil.reach(state.control);
+  const { patches, border, entry } = ground;
+  const km = ground.reach(state.control);
   const firm = patches.filter((p) => p.weight >= 0.4);
   const ours = firm.filter((p) => p.km <= km).map((p) => p.at).reverse(); // from the front line backwards
   const theirs = firm.filter((p) => p.km > km).map((p) => p.at);
@@ -106,7 +115,7 @@ export function theatre(state, data) {
         const point = border[Math.floor(fract((i + 0.5) * GOLDEN) * border.length)];
         const inside = patches.slice(0, 80).reduce((best, p) => (dist(p.at, point) < dist(best.at, point) ? p : best));
         const spot = between(inside.at, point, far);
-        if (outside.every((other) => dist(other, spot) >= apart) && soil.neighbours.some((id) => data.land.holds(id, spot))) {
+        if (outside.every((other) => dist(other, spot) >= apart) && ground.neighbours.some((id) => data.land.holds(id, spot))) {
           outside.push(spot);
         }
       }
@@ -129,7 +138,7 @@ export function theatre(state, data) {
   const strike = (list, share) => (i) => (list.length
     ? list[Math.floor(fract(i * GOLDEN) * Math.max(1, list.length * share))] : beach);
   const line = theirs.length ? theirs.slice(0, 40) : [beach];
-  const near = patches.filter((p) => p.km <= Math.min(FRAME_KM, soil.reach(FRAME_SHARE))).map((p) => p.at);
+  const near = patches.filter((p) => p.km <= Math.min(FRAME_KM, ground.reach(FRAME_SHARE))).map((p) => p.at);
   return {
     ...base,
     occupied: { km, entry, label: ours[Math.floor(ours.length / 2)] ?? null, spots: ours },

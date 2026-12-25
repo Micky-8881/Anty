@@ -4,6 +4,7 @@ import { SIDES } from '../engine/roster.js';
 import { dead, population } from '../engine/tally.js';
 import { briefing, epilogue } from './briefing.js';
 import { LOSSES, big, escapeHtml, num, withNames } from './format.js';
+import { settlement } from './settlement.js';
 import { TELLING, UNITS } from './units.js';
 
 // The word that opens each line of the report.
@@ -38,8 +39,8 @@ const WORTH = [
   [['cargo', 'tank', 'truck'], 'soldiers', 'Cada icono de tropas', ['soldado', 'soldados']],
 ];
 
-/** What the icons and the colours of the map mean; `usa` when the bases of the United States are on it. */
-export function renderLegend(root, scene, { icon, usa }) {
+/** What the icons and the colours of the map mean; `usa` when the bases of the United States are on it, `deal` the land that changes hands. */
+export function renderLegend(root, scene, { icon, usa, deal = null }) {
   const shapes = present(scene);
   const worth = WORTH.filter(([some]) => some.some((shape) => shapes.includes(shape)))
     .map(([, unit, what, [one, many]]) => `<li>${what} = ${num(scene.unit[unit])} ${scene.unit[unit] === 1 ? one : many}</li>`);
@@ -49,7 +50,8 @@ export function renderLegend(root, scene, { icon, usa }) {
     <ul class="colours">
       <li><i class="attacker"></i>Bando atacante</li><li><i class="defender"></i>Bando defensor</li>
       <li><i class="support"></i>Borde a trazos: solo envía material</li>
-      ${scene.occupied.share[1] >= 0.005 ? '<li><i class="held"></i>Zona ocupada</li>' : ''}
+      ${scene.occupied.share[1] >= 0.005 && deal?.stage !== 'signed' ? `<li><i class="held"></i>Zona ocupada${deal?.stage === 'held' ? ', sin tratado' : ''}</li>` : ''}
+      ${deal && deal.stage !== 'held' ? `<li><i class="ceded ${deal.side}"></i>Tierra que ${deal.stage === 'signed' ? 'cambia' : 'cambiaría'} de país</li>` : ''}
       ${scene.roads.length ? '<li><i class="road"></i>Columna hacia el frente</li>' : ''}
       ${scene.subs.some((sub) => sub.contact === undefined) ? '<li><i class="sonar"></i>Submarino que solo ve su bando</li>' : ''}
       <li><img src="${icon('post-chief')}" width="30" height="24" alt="">Puesto de mando</li>
@@ -62,6 +64,7 @@ export function renderLegend(root, scene, { icon, usa }) {
 /** How a war that is over ended, and what it cost; `again` is what its first button says. */
 export function renderEnding(root, war, byId, { again }) {
   const { headline, why, turning, cost, study } = epilogue(war);
+  const peace = settlement(war, byId);
   const say = (text) => escapeHtml(withNames(text, byId));
   const name = (side) => `<span aria-hidden="true">${byId[war[side]].flag}</span> ${escapeHtml(byId[war[side]].name)}`;
   const bled = SIDES.some((side) => LOSSES.some(([key]) => cost[side][key] >= 0.5));
@@ -78,11 +81,12 @@ export function renderEnding(root, war, byId, { again }) {
       <span class="flags" aria-hidden="true">${winner.map((side) => byId[war[side]].flag).join(' ')}</span>
       <div><small>${war.week ? `Fin de la guerra · semana ${war.week}` : 'No hay guerra'}</small><h2>${say(headline)}</h2></div></header>
     <p>${say(why)}</p>
+    ${peace ? `<div class="settled ${peace.kind}"><h3>${peace.title}</h3><p>${say(peace.text)}</p></div>` : ''}
     ${study ? `<p class="study">${escapeHtml(study.text)} <a href="${study.url}" target="_blank" rel="noopener">Ver el estudio</a></p>` : ''}
     ${turning.length ? `<h3>Lo que cambió la guerra</h3><ol class="turning">${turning.map(({ week, text }) => (
     `<li><span>${week ? `Semana ${week}` : 'Al empezar'}</span>${say(text)}</li>`)).join('')}</ol>` : ''}
     ${bled ? table() : ''}
     <div class="actions"><button type="button" class="go" data-end="again">${again}</button>
       ${bled ? '<button type="button" data-end="losses">Ver las bajas</button>' : ''}
-      <button type="button" data-end="map">Ver el mapa</button></div>`;
+      <button type="button" data-end="map">${peace?.kind === 'signed' ? 'Ver la frontera nueva' : 'Ver el mapa'}</button></div>`;
 }

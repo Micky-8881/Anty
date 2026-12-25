@@ -183,6 +183,22 @@ export const PARAMS = {
   assemblyVictim: { value: 0.25, label: 'Suma a la condena que la pida el país atacado' },
   assemblyAggressor: { value: 0.35, label: 'Resta a la condena que la pida el atacante' },
   assemblyMorale: { value: 2, label: 'Moral que quita una condena de la Asamblea General' },
+  // The peace table
+  peaceRounds: { value: 3, label: 'Veces que se puede negociar la paz antes de quedarse sin tratado' },
+  peaceLeast: { value: 0.005, label: 'Parte del país ocupada a partir de la que se negocia tras un alto el fuego' },
+  peaceBeyond: { value: 0.13, label: 'Máximo del país vencido que puede pedir quien gana sin ocuparlo (lo que perdió Alemania en 1919)' },
+  peaceBase: { value: 0.3, label: 'Probabilidad base de que el vencido firme cediendo territorio' },
+  peaceDespair: { value: 0.3, label: 'Suma a que firme tener la moral a cero' },
+  peaceLand: { value: 1.5, label: 'Resta a que firme perder todo el país (en proporción a lo que pierde)' },
+  peaceReturn: { value: 0.3, label: 'Suma a que firme recuperar todo lo ocupado (en proporción a lo que recupera)' },
+  peaceUnheld: { value: 0.4, label: 'Resta a que firme que le pidan tierra que no está ocupada' },
+  peaceArmed: { value: 0.2, label: 'Resta a que firme que el vencido tenga armas nucleares' },
+  peaceTruce: { value: 0.3, label: 'Resta a que firme que nadie haya ganado la guerra' },
+  peaceCondemned: { value: 0.1, label: 'Resta a que firme que la ONU haya condenado a quien pide' },
+  peaceNothing: { value: 0.95, label: 'Probabilidad de que firme si no pierde territorio, y máximo de cualquier petición' },
+  peaceYield: { value: 0.8, label: 'Parte de lo que pedía que la computadora pide tras un rechazo' },
+  peaceDeFacto: { value: 0.3, label: 'Lo que vale para la computadora la tierra ocupada sin tratado, frente a la cedida' },
+  peaceOffer: { value: 0.9, label: 'Probabilidad máxima de que la computadora acepte menos de lo que pide' },
 };
 
 /** The values alone, for the engine: R.perTank. */

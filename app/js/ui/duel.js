@@ -2,7 +2,8 @@
 // so far, who holds the air and the sea, and the banner of the first strike.
 import { LEVELS } from '../engine/escalation.js';
 import { alert, hold, scores } from './facts.js';
-import { escapeHtml, num, pct, pct1 } from './format.js';
+import { escapeHtml, num, pct } from './format.js';
+import { standing } from './settlement.js';
 
 const SIDES = ['attacker', 'defender'];
 const COUNTERS = [['troops', 'militares'], ['civilians', 'civiles'], ['aircraft', 'aviones'], ['ships', 'buques']];
@@ -53,7 +54,7 @@ export function createDuel(root, banner, { byId }) {
       root.innerHTML = `${side('attacker', mine === 'attacker')}
         <div class="duel-middle"><strong id="week">Semana ${war.week}</strong>
           <div class="holds">${domain('air', 'Aire', mine)}${domain('sea', 'Mar', mine)}</div>
-          <small>Ocupado ${pct1(war.control)} · <span class="alert${level === 'on' ? ` rung${step}` : ''}">Nuclear: ${UNARMED[level] ?? LEVELS[step]}</span></small></div>
+          <small>${standing(war)} · <span class="alert${level === 'on' ? ` rung${step}` : ''}">Nuclear: ${UNARMED[level] ?? LEVELS[step]}</span></small></div>
         ${side('defender', mine === 'defender')}`;
       nodes = [...root.querySelectorAll('[data-kind]')];
       to = scores(war);

@@ -105,6 +105,14 @@ export function* simulateSteps(config, data, { runs = 1000, seed = 1 } = {}) {
     endings.set(cause, entry);
   }
 
+  // Who keeps land of the other country, and how it was settled.
+  const peace = Object.fromEntries(['attacker', 'defender'].map((side) => {
+    const kept = wars.map((w) => w.state.peace).filter((p) => p?.closed && p.winner === side && p.land > 0);
+    const ceded = kept.filter((p) => p.signed).map((p) => p.land);
+    return [side, { ceded: ceded.length / runs, held: (kept.length - ceded.length) / runs,
+      land: ceded.length ? percentile(ceded, 0.5) : 0 }];
+  }));
+
   let withoutAllies = null;
   if (allies.length) {
     yield runs / total;
@@ -128,6 +136,7 @@ export function* simulateSteps(config, data, { runs = 1000, seed = 1 } = {}) {
       seaDefender: share((w) => w.state.seaShare <= 1 - DOMINANT),
       landed: share((w) => w.landed),
       control: spread(wars.map((w) => w.state.control)),
+      peace,
       endings: [...endings.values()].sort((a, b) => b.count - a.count).slice(0, 4)
         .map(({ count, ...entry }) => ({ ...entry, share: count / runs })),
     },

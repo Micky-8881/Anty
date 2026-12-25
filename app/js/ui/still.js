@@ -100,8 +100,9 @@ export function createStill({ byId, land, outlines, bases }) {
   const shows = ({ entry: [first, second] }, km) => km > (second ? 0.6 * dist(first, second) : 0);
 
   // The land within `km` of where the attackers came in, in their colour, with
-  // a bright front line if `edge`; only what is `beyond` so many km.
-  function occupation(c, camera, id, occupied, km, { edge = true, beyond = 0 } = {}) {
+  // a bright front line if `edge`; only what is `beyond` so many km. What is
+  // `ceded` goes in the plain colour of the `side` that keeps it.
+  function occupation(c, camera, id, occupied, km, { edge = true, beyond = 0, side = 'attacker', ceded = false } = {}) {
     if (!shows(occupied, km)) return;
     if (!fronts.has(occupied)) fronts.set(occupied, new Map());
     const known = fronts.get(occupied);
@@ -123,34 +124,35 @@ export function createStill({ byId, land, outlines, bases }) {
       c.clip();
       if (edge) {
         cover(km);
-        c.lineWidth = 5;
-        c.strokeStyle = '#ffd3c9';
+        c.lineWidth = ceded ? 7 : 5;
+        c.strokeStyle = ceded ? '#ffffff' : '#ffd3c9';
         c.stroke();
       }
       clear(km);
-      c.fillStyle = `rgba(${FILL.attacker}, 0.5)`;
+      c.fillStyle = `rgba(${FILL[side]}, ${ceded ? 0.72 : 0.5})`;
       c.fill();
-      hatch ??= c.createPattern(stripes(), 'repeat');
-      c.fillStyle = hatch;
-      c.fill();
+      if (!ceded) {
+        hatch ??= c.createPattern(stripes(), 'repeat');
+        c.fillStyle = hatch;
+        c.fill();
+      }
       if (shows(occupied, beyond)) clear(beyond);
     }
     c.restore();
   }
 
-  // How much is occupied, in the middle of it, where it covers the least.
-  function share(c, camera, { occupied }, free, covered) {
-    const [, now] = occupied.share;
-    if (!(now >= 0.005) || (camera.scale * occupied.km) / EARTH_KM < 16) return null;
+  // How much is occupied, or changes hands, in the middle of it, where it covers the least.
+  function share(c, camera, area, now, word, free, covered) {
+    if (!(now >= 0.005) || (camera.scale * area.km) / EARTH_KM < 16) return null;
     c.font = `600 19px ${DISPLAY}`;
-    const half = c.measureText('Ocupado 00,0 %').width / 2 + 4;
+    const half = c.measureText(`${word} 00,0 %`).width / 2 + 4;
     const box = ([x, y]) => ({ x0: x - half, x1: x + half, y0: y - 9, y1: y + 9 });
-    const middle = camera.project(occupied.label);
-    const best = occupied.spots.filter((spot) => camera.visible(spot)).map((spot) => camera.project(spot))
+    const middle = camera.project(area.label);
+    const best = area.spots.filter((spot) => camera.visible(spot)).map((spot) => camera.project(spot))
       .filter((at) => box(at).x0 >= free.x0 && box(at).x1 <= free.x1 && box(at).y0 >= free.y0 && box(at).y1 <= free.y1)
       .map((at) => ({ at, covers: covered(box(at)), far: Math.hypot(at[0] - middle[0], at[1] - middle[1]) }))
       .reduce((a, b) => (!a || b.covers < a.covers || (b.covers === a.covers && b.far < a.far) ? b : a), null);
-    return best && { x: best.at[0], y: best.at[1] + 6, box: box(best.at) };
+    return best && { word, x: best.at[0], y: best.at[1] + 6, box: box(best.at) };
   }
 
   // The road of a column: a dashed line over a dark one.
@@ -241,8 +243,12 @@ export function createStill({ byId, land, outlines, bases }) {
         for (const member of [...members].reverse()) territory(c, camera, member, side, plain);
       }
       const { km, before } = scene.occupied;
-      if (playing && km !== before) occupation(c, camera, view.defenderId, scene.occupied, Math.min(km, before), { edge: false });
-      else occupation(c, camera, view.defenderId, scene.occupied, km);
+      const { deal } = view;
+      const agreed = deal && deal.stage !== 'held' ? deal : null;
+      const still = !(playing && km !== before);
+      // Once the peace is signed nothing is occupied any more.
+      if (deal?.stage !== 'signed') occupation(c, camera, view.defenderId, scene.occupied, still ? km : Math.min(km, before), { edge: still && !agreed });
+      if (agreed) occupation(c, camera, agreed.id, agreed, agreed.km, { side: agreed.side, ceded: true });
       for (const [side, members] of sides) for (const member of members) islet(c, camera, member, side);
 
       c.save();
@@ -295,10 +301,12 @@ export function createStill({ byId, land, outlines, bases }) {
       const shields = posts.map((p) => around(p.px, p.py, r));
       const icons = place(scene, 1, true).map(at).filter(Boolean).map(({ x, y }) => around(x, y, 10));
       const names = countryNames(c, camera, view, free, [...strips.map((s) => around(s.x, s.y, 6)), ...icons], shields);
-      const held = share(c, camera, scene, free, (box) => {
+      const covers = (box) => {
         const covered = (boxes) => boxes.filter((other) => over(box, other)).length;
         return covered(icons) + 5 * covered(shields) + 9 * covered(names.map((n) => n.box));
-      });
+      };
+      const held = agreed ? share(c, camera, agreed, agreed.share, agreed.stage === 'signed' ? 'Cedido' : 'Se cedería', free, covers)
+        : share(c, camera, scene.occupied, scene.occupied.share[1], deal ? 'Sin tratado' : 'Ocupado', free, covers);
       if (plain) return { spots, names, held };
 
       // The names of the headquarters and, where there is room left, of the bases.
@@ -373,11 +381,11 @@ export function createStill({ byId, land, outlines, bases }) {
     },
 
     /** The names of the countries, under them what each one has lost, and how much is occupied at moment `t`. */
-    paintNames(c, { names, held }, { tolls, occupied }, t) {
+    paintNames(c, { names, held }, { scene: { tolls, occupied }, deal }, t) {
       if (held) {
-        const [from, to] = occupied.share;
+        const [from, to] = deal ? [deal.share, deal.share] : occupied.share;
         const now = from + (to - from) * ease(t);
-        write(c, `Ocupado ${now < 0.1 ? pct1(now) : pct(now)}`, held.x, held.y, `600 19px ${DISPLAY}`, '#ffe9e4');
+        write(c, `${held.word} ${deal || now < 0.1 ? pct1(now) : pct(now)}`, held.x, held.y, `600 19px ${DISPLAY}`, '#ffe9e4');
       }
       for (const { id, side, strong, text, font, x, y } of names) {
         write(c, text, x, y, font, strong ? { attacker: '#ffd6ce', defender: '#d6ecff' }[side] : '#ffffff');

@@ -42,6 +42,23 @@ test('asking a partner to fight is one of the decisions', () => {
   assert.deepEqual(done, asked);
 });
 
+test('what was agreed at the peace table is saved with the game', () => {
+  const over = { ...setup, me: 'VEN', rival: 'GUY', who: 'me', seed: 1, choices: { ambiguous: {}, excluded: [] } };
+  const now = { land: 1, air: 1, sea: 1, posture: 'ofensiva', sanctions: false };
+  let war = createWar(configOf(over), data);
+  const made = [];
+  const make = (move) => { war = play(war, sideOf(over), move, data).state; made.push(move); };
+  while (!war.over) make({ do: 'week', orders: now });
+  const open = pack({ setup: over, moves: [...made], orders: now, war });
+  make({ do: 'levantarse' });
+  assert.equal(war.peace.closed, true);
+  const game = pack({ setup: over, moves: made, orders: now, war });
+  assert.notEqual(game.check, open.check);
+  assert.deepEqual(unpack(JSON.parse(JSON.stringify(game)), data).war, war);
+  // Another agreement is another war.
+  assert.equal(unpack({ ...game, moves: made.slice(0, -1) }, data), null);
+});
+
 test('a saved game comes back as the same war', () => {
   const store = createStore(memory());
   const war = replay(config, 'defender', moves, data);

@@ -1,5 +1,6 @@
 // What each country has left in a war and what it has lost. Pure.
 import { R } from './params.js';
+import { occupiedNow } from './peace.js';
 import { groundAlive } from './roster.js';
 
 const KINDS = ['soldiers', 'sailors', 'airmen', 'civilians', 'tanks', 'aircraft', 'ships'];
@@ -65,7 +66,7 @@ export const dead = ({ soldiers = 0, sailors = 0, airmen = 0, civilians = 0 }) =
 /** The people of the country attacked: { pop, occupied, displaced }. */
 export function population(war) {
   const { pop } = war.sides.defender.members[0];
-  return { pop, occupied: war.control * pop, displaced: Math.min(R.displacedMax, R.displacedScale * war.deepest) * pop };
+  return { pop, occupied: occupiedNow(war) * pop, displaced: Math.min(R.displacedMax, R.displacedScale * war.deepest) * pop };
 }
 
 /** What a country lost in each week, from the running totals of the history. */

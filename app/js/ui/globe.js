@@ -204,7 +204,7 @@ export function createGlobe(elements, { countries, world, bases, land, ground: i
     hits(['ground', 'sea']);
     for (const icon of icons.filter((i) => i.kind === 'air')) paint(icon);
     hits(['air']);
-    still.paintNames(top, written, scene, moment);
+    still.paintNames(top, written, view, moment);
     if (!resting) {
       const taken = [];
       const said = scene.hits.filter((hit) => hit.says).sort((a, b) => a.start - b.start);
@@ -222,6 +222,12 @@ export function createGlobe(elements, { countries, world, bases, land, ground: i
     const at = camera.invert(xy);
     const country = at && byId[land.owner(at)];
     if (!country) return null;
+    const { deal } = view;
+    if (deal && deal.id === country.id && deal.entry.some((spot) => dist(spot, at) <= deal.km)) {
+      const taker = byId[deal.side === 'attacker' ? view.attackerId : view.defenderId].name;
+      return [country.name, `${{ talks: `Pasaría a ${taker}`, signed: `Cedido a ${taker}`, held: `Ocupado por ${taker}, sin tratado` }[deal.stage]}: ${
+        pct1(deal.share)} del país.`];
+    }
     for (const [side, members] of [['atacante', view.attackers], ['defensor', view.defenders]]) {
       const member = members.find((m) => m.id === country.id);
       const { km, entry, share } = view.scene.occupied;
@@ -295,6 +301,12 @@ export function createGlobe(elements, { countries, world, bases, land, ground: i
         resize();
       } else if (recentre) look('front');
       else draw();
+    },
+    /** Another border on the table: what frontier() says of it and its `stage` ('talks', 'signed' or 'held'), or null. */
+    propose(deal) {
+      if (!view) return;
+      view.deal = deal;
+      request();
     },
     zoomBy(factor) {
       if (!view) return;
