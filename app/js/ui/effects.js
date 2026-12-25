@@ -1,69 +1,53 @@
-// What a loss of the week looks like on the map: the shot, the explosion and
-// what keeps burning. The scene says where and when (anim/hits.js).
+// What a loss of the week looks like on the map: the shot, the explosion, what
+// keeps burning and how much was lost. The scene says where and when
+// (anim/hits.js), and the explosions themselves are in blast.js.
+import { num } from './format.js';
+import { write, BODY } from './still.js';
+
 const FULL = 2 * Math.PI;
 const FLIGHT = 0.13; // part of the week a missile takes
-const FLASH = 0.16; // part of the week an explosion glows
-const FADE = 0.7; // part of the week the smoke takes to thin
-const EMBERS = 0.62; // of the smoke, what is left until the week ends
-const RADIUS = { ground: 11, air: 8, sea: 10 };
-const PUFFS = [[-0.5, -0.9, 0.8], [0.3, -1.4, 0.72], [-0.1, -2, 0.58]];
+const FAR = 0.24; // the same in the first strike, that comes from farther away
+const TRAIL = 14; // puffs of smoke behind a missile
+const RADIUS = { ground: 29, air: 23, sea: 28 };
+const FIGURE = { after: 0.03, long: 0.46, rise: 26 }; // of the week, and px
+const LOST = { ground: ['soldado', 'soldados'], air: ['avión', 'aviones'], sea: ['buque', 'buques'] };
 
-function smoke(c, x, y, r, age, thick) {
-  const rise = Math.min(1, age / 0.5);
-  c.fillStyle = `rgba(34, 30, 28, ${(0.5 * thick * (1 - 0.75 * rise)).toFixed(3)})`;
-  for (const [dx, dy, size] of PUFFS) {
+// Where a missile is at a part of its way: it climbs and falls on its target.
+function arc(from, to, part) {
+  const far = Math.hypot(to[0] - from[0], to[1] - from[1]);
+  const lift = Math.min(90, 0.22 * far) * 4 * part * (1 - part);
+  return [from[0] + (to[0] - from[0]) * part, from[1] + (to[1] - from[1]) * part - lift];
+}
+
+// The shot on its way: a point of fire with its smoke; a torpedo leaves only bubbles.
+function shot(c, from, to, part, torpedo, scale) {
+  const spot = torpedo ? (t) => [from[0] + (to[0] - from[0]) * t, from[1] + (to[1] - from[1]) * t] : (t) => arc(from, to, t);
+  c.save();
+  c.fillStyle = torpedo ? '#d2ebff' : '#e8e4dc';
+  for (let i = TRAIL; i > 0; i--) {
+    const t = part - (0.42 * i) / TRAIL;
+    if (t < 0) continue;
+    c.globalAlpha = (torpedo ? 0.5 : 0.62) * (1 - i / (TRAIL + 1));
     c.beginPath();
-    c.arc(x + (dx + 0.9 * rise) * r, y + dy * r * (0.55 + 0.9 * rise), size * r * (0.7 + 0.7 * rise), 0, FULL);
+    c.arc(...spot(t), scale * (torpedo ? 1.2 : 1 + 0.14 * i), 0, FULL);
     c.fill();
   }
-}
-
-function flash(c, x, y, r, age) {
-  const burst = age / FLASH;
-  if (burst >= 1) return;
-  const size = r * (0.55 + 0.75 * Math.sqrt(burst));
-  const glow = c.createRadialGradient(x, y, 0, x, y, size);
-  const light = 1 - burst ** 2;
-  glow.addColorStop(0, `rgba(255, 250, 220, ${light})`);
-  glow.addColorStop(0.28, `rgba(255, 205, 90, ${0.95 * light})`);
-  glow.addColorStop(0.6, `rgba(240, 110, 40, ${0.6 * light})`);
-  glow.addColorStop(1, 'rgba(120, 40, 20, 0)');
-  c.fillStyle = glow;
-  c.beginPath();
-  c.arc(x, y, size, 0, FULL);
-  c.fill();
-}
-
-// The fire that stays where something was hit.
-function embers(c, x, y, r, age) {
-  const strength = Math.min(1, age / FLASH);
-  const glow = c.createRadialGradient(x, y, 0, x, y, 0.8 * r);
-  glow.addColorStop(0, `rgba(255, 236, 170, ${strength})`);
-  glow.addColorStop(0.35, `rgba(255, 176, 64, ${0.95 * strength})`);
-  glow.addColorStop(0.7, `rgba(236, 96, 36, ${0.5 * strength})`);
-  glow.addColorStop(1, 'rgba(150, 40, 20, 0)');
-  c.fillStyle = glow;
-  c.beginPath();
-  c.arc(x, y, 0.8 * r, 0, FULL);
-  c.fill();
-}
-
-// The shot on its way: a point of light with its trail; a torpedo leaves only bubbles.
-function shot(c, from, to, part, torpedo) {
-  const at = [0, 1].map((i) => from[i] + (to[i] - from[i]) * part);
-  const tail = [0, 1].map((i) => from[i] + (to[i] - from[i]) * Math.max(0, part - 0.45));
-  const trail = c.createLinearGradient(...tail, ...at);
-  trail.addColorStop(0, 'rgba(255, 255, 255, 0)');
-  trail.addColorStop(1, torpedo ? 'rgba(210, 235, 255, 0.75)' : 'rgba(255, 244, 214, 0.95)');
-  c.save();
-  if (torpedo) c.setLineDash([2, 4]);
-  c.lineCap = 'round';
-  c.lineWidth = torpedo ? 2 : 1.6;
-  c.strokeStyle = trail;
-  c.beginPath();
-  c.moveTo(...tail);
-  c.lineTo(...at);
-  c.stroke();
+  if (!torpedo) {
+    const [x, y] = spot(part);
+    const [bx, by] = spot(Math.max(0, part - 0.02));
+    const far = Math.hypot(x - bx, y - by) || 1;
+    const [dx, dy] = [(x - bx) / far, (y - by) / far];
+    c.globalAlpha = 1;
+    c.lineCap = 'round';
+    for (const [width, color, back] of [[4.6, 'rgba(255, 150, 50, 0.55)', 8], [2.4, '#fff3cf', 5]]) {
+      c.lineWidth = width * scale;
+      c.strokeStyle = color;
+      c.beginPath();
+      c.moveTo(x - dx * back * scale, y - dy * back * scale);
+      c.lineTo(x, y);
+      c.stroke();
+    }
+  }
   c.restore();
 }
 
@@ -71,16 +55,36 @@ function shot(c, from, to, part, torpedo) {
  * A loss at moment `t` (0 to 1) of the week: `at` and `from` are points of the
  * screen. When the map stands still, `t` is null and what is left of every loss shows.
  */
-export function drawHit(c, { kind, start, sub }, { at, from, t, scale = 1 }) {
+export function drawHit(c, blasts, { kind, start, sub, size, first }, { at, from, t, scale = 1 }) {
   const age = t === null ? 1 : t - start;
   if (age < 0) {
-    if (from && age > -FLIGHT) shot(c, from, at, 1 + age / FLIGHT, Boolean(sub));
+    const flight = Math.min(start, first ? FAR : FLIGHT);
+    if (from && age > -flight) shot(c, from, at, 1 + age / flight, Boolean(sub), scale);
     return;
   }
-  const r = RADIUS[kind] * scale;
-  smoke(c, ...at, r, age, Math.max(EMBERS, 1 - age / FADE));
-  embers(c, ...at, r, age);
-  flash(c, ...at, r, age);
+  const r = RADIUS[kind] * size * scale;
+  blasts.draw(c, kind, ...at, r, age, start * 97 % 1 < 0.5);
+  blasts.glow(c, ...at, r, age);
+}
+
+/**
+ * How much was lost, going up from the explosion that says it. `taken` holds the
+ * boxes of the figures already written; one that falls on them is left out.
+ */
+export function drawFigure(c, { kind, start, lost }, { at: [x, y], t, scale = 1 }, taken) {
+  const part = (t - start - FIGURE.after) / FIGURE.long;
+  const n = Math.round(lost);
+  if (part <= 0 || part >= 1 || n < 1) return;
+  const text = `−${num(n)} ${LOST[kind][n === 1 ? 0 : 1]}`;
+  const top = y - RADIUS[kind] * scale * 1.5 - FIGURE.rise * (1 - (1 - part) ** 3);
+  const half = 4.2 * text.length;
+  const box = { x0: x - half, x1: x + half, y0: top - 15, y1: top + 5 };
+  if (taken.some((b) => b.x0 < box.x1 && b.x1 > box.x0 && b.y0 < box.y1 && b.y1 > box.y0)) return;
+  taken.push(box);
+  c.save();
+  c.globalAlpha = Math.min(1, part / 0.08, (1 - part) / 0.25);
+  write(c, text, x, top, `600 15px ${BODY}`, '#ffe2a8');
+  c.restore();
 }
 
 /** The rings of a sonar around a submarine of the enemy. */

@@ -7,7 +7,8 @@ import { createOutlines } from './outlines.js';
 import { createGround } from './ground.js';
 import { createStill, write, BODY } from './still.js';
 import { createSprites } from './sprites.js';
-import { drawHit, drawContact } from './effects.js';
+import { createBlasts } from './blast.js';
+import { drawHit, drawFigure, drawContact } from './effects.js';
 import { listen } from './gestures.js';
 import { describe } from './tips.js';
 
@@ -34,6 +35,7 @@ export function createGlobe(elements, { countries, world, bases, land, ground: i
   const outlines = createOutlines({ land, world, topojson: globalThis.topojson });
   const still = createStill({ byId, land, outlines, bases });
   const sprites = createSprites();
+  const blasts = createBlasts();
   const picture = createGround(elements.ground, { index, flat: outlines.ground, changed: () => request() });
   const calm = matchMedia('(prefers-reduced-motion: reduce)');
 
@@ -181,7 +183,7 @@ export function createGlobe(elements, { countries, world, bases, land, ground: i
       for (const hit of scene.hits.filter((h) => kinds.includes(h.kind))) {
         const at = project(hit.at);
         if (!at) continue;
-        drawHit(top, hit, { at, from: hit.from && project(hit.from), t: resting ? null : moment, scale });
+        drawHit(top, blasts, hit, { at, from: hit.from && project(hit.from), t: resting ? null : moment, scale });
         touchable.push({ x: at[0], y: at[1], icon: { ...hit, kind: 'hit', what: hit.kind } });
       }
     };
@@ -191,6 +193,14 @@ export function createGlobe(elements, { countries, world, bases, land, ground: i
     for (const icon of icons.filter((i) => i.kind === 'air')) paint(icon);
     hits(['air']);
     still.paintNames(top, names, scene.tolls);
+    if (!resting) {
+      const taken = [];
+      const said = scene.hits.filter((hit) => hit.says).sort((a, b) => a.start - b.start);
+      for (const hit of said) {
+        const at = project(hit.at);
+        if (at) drawFigure(top, hit, { at, t: moment, scale }, taken);
+      }
+    }
     for (const { x, y, icon } of touchable) {
       if (icon.contact) write(top, 'Submarino detectado', x, y + 46 * scale, `600 13px ${BODY}`, '#ffc9bf');
     }

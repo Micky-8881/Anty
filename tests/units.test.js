@@ -226,6 +226,53 @@ test('explosions are where the week gave losses, and nowhere else', () => {
   assert.ok(some > 60, `${some}`);
 });
 
+test('in the week of the first strike the attacker hits first, and from somewhere', () => {
+  let seen = 0;
+  for (const [a, d] of [['CHN', 'JPN'], ['RUS', 'POL'], ['USA', 'IRN'], ['CHN', 'TWN'], ['IND', 'PAK'], ['BOL', 'CHL']]) {
+    let state = war(a, d);
+    for (let week = 1; week <= 12 && !state.over; week++) {
+      state = playWeek(state, invasion);
+      const { hits, bases } = buildScene(state, data);
+      const where = `${a}>${d} s${week}`;
+      if (state.struck !== week) {
+        assert.ok(hits.every((h) => !h.first), `${where}: only one strike is the first`);
+        continue;
+      }
+      seen += 1;
+      const [struck, own] = ['defender', 'attacker'].map((side) => hits.filter((h) => h.side === side));
+      assert.ok(struck.length >= 1 && struck.every((h) => h.first), `${where}: the defender is struck`);
+      assert.ok(own.every((h) => !h.first), where);
+      assert.ok(Math.max(...struck.map((h) => h.start)) < Math.min(...own.map((h) => h.start), 0.5), `${where}: before it can answer`);
+      for (const hit of struck) assert.ok(hit.from?.every(Number.isFinite), `${where}: ${hit.kind} from nowhere`);
+      // The aircraft of a country with air bases on the map are caught there.
+      for (const hit of struck.filter((h) => h.kind === 'air')) {
+        const fields = bases.filter((b) => b.side === 'defender' && b.member === hit.member);
+        if (fields.length) assert.ok(Math.min(...fields.map((b) => km([b.lng, b.lat], hit.at))) < 60, `${where}: away from its bases`);
+      }
+    }
+  }
+  assert.ok(seen >= 5, `${seen}`);
+});
+
+test('the more an explosion stands for the larger it is, and one of each says how many', () => {
+  const sizes = [];
+  for (const [a, d] of [['RUS', 'UKR'], ['CHN', 'JPN'], ['BOL', 'CHL'], ['USA', 'IRN']]) {
+    let state = war(a, d);
+    for (let week = 1; week <= 6 && !state.over; week++) {
+      state = playWeek(state, invasion);
+      const { hits } = buildScene(state, data);
+      for (const hit of hits) {
+        assert.ok(hit.size >= 0.8 && hit.size <= 1.5, `${hit.size}`);
+        const same = hits.filter((h) => h.member === hit.member && h.side === hit.side && h.kind === hit.kind);
+        assert.equal(same.filter((h) => h.says).length, 1, 'one figure for each country and kind of loss');
+        assert.equal(new Set(same.map((h) => h.size)).size, 1);
+        sizes.push(hit.size);
+      }
+    }
+  }
+  assert.ok(Math.max(...sizes) > 1.1 && Math.min(...sizes) < 0.9, `${Math.min(...sizes)} ${Math.max(...sizes)}`);
+});
+
 test('without the new data the map still has its aircraft and ships', () => {
   const { air, posts, ...rest } = data;
   const scene = buildScene(war('CHN', 'JPN', 3), rest);

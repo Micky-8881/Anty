@@ -1,6 +1,6 @@
 // Moves the war on the map: a week when you give your orders, or one after the
 // other with ▶.
-const WEEK_MS = 2400;
+const WEEK_MS = 2800;
 const sign = (d) => `<svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="${d}"/></svg>`;
 const PLAY = sign('M2 1l9 5-9 5z');
 const PAUSE = sign('M2 1h3v10H2zM7 1h3v10H7z');

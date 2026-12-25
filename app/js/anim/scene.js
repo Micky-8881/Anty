@@ -326,7 +326,7 @@ export function buildScene(state, data, orders = {}, { viewer = null, small = fa
 
   for (const ship of [...scene.fleets, ...scene.subs]) ship.at = sail(ship, 0.5).at;
   scene.hits = hitsOf(state, scene, { attacker: fighting(state.sides.attacker), defender: fighting(state.sides.defender) },
-    new Map(members.filter((m) => m.fleet).map((m) => [m.member.id, m.fleet.station])), gap, data.land?.dry);
+    new Map(members.filter((m) => m.fleet).map((m) => [m.member.id, m.fleet.station])), gap, { dry: data.land?.dry, home: geo.at(state.attacker) });
   scene.subs = scene.subs.map((sub) => {
     const hit = scene.hits.find((h) => h.sub === sub);
     const known = !viewer || sub.side === viewer;
@@ -336,8 +336,8 @@ export function buildScene(state, data, orders = {}, { viewer = null, small = fa
 
   const lost = casualties(state);
   for (const side of SIDES) {
-    for (const { id, soldiers, tanks, aircraft, ships } of lost[side]) {
-      if (soldiers + tanks + aircraft + ships) scene.tolls.push({ id, side, soldiers, tanks, aircraft, ships });
+    for (const { id, troops, civilians, aircraft, ships } of lost[side]) {
+      if (troops + civilians + aircraft + ships) scene.tolls.push({ id, side, troops, civilians, aircraft, ships });
     }
   }
   return scene;

@@ -4,6 +4,10 @@ import { fract, dist, between, shifted } from './paths.js';
 
 const GOLDEN = 0.618034;
 const MOST = 5; // of each kind, per side
+const SIZE = { least: 0.8, most: 1.5, grows: 0.3 }; // of an explosion, with what it stands for
+// Parts of the week: the first strike lands within these, and it is answered after.
+const STRIKE = { from: 0.14, to: 0.4 };
+const ANSWER = 0.5;
 
 // What each member has lost in the last week, from the running totals.
 function lastWeek(state, key) {
@@ -14,28 +18,44 @@ function lastWeek(state, key) {
 const nearest = (list, at) => list.reduce((best, x) => (!best || dist(x.at, at) < dist(best.at, at) ? x : best), null);
 
 /**
- * [{ side, member, kind, lost, at, from, start, sub }] for a scene that already
- * has its icons: who lost, 'ground' | 'air' | 'sea', how much in the week, where,
- * where the shot came from (or null) and at what moment. Of the ships lost, the enemy's
- * submarines take the part they are of its vessels; `sub` is the one that
- * closes in to do it.
+ * [{ side, member, kind, lost, at, from, start, size, says, first, sub }] for a
+ * scene that already has its icons: who lost, 'ground' | 'air' | 'sea', how much
+ * in the week, where, where the shot came from (or null), at what moment and how
+ * large it looks. One explosion for each country and kind `says` how much was
+ * lost. Of the ships lost, the enemy's submarines take the part they are of its
+ * vessels; `sub` is the one that closes in to do it. In the week of the `first`
+ * strike the defender is hit before it answers, and its aircraft at their bases.
  */
-export function hitsOf(state, scene, teams, stations, gap, dry = () => false) {
+export function hitsOf(state, scene, teams, stations, gap, { dry = () => false, home = null } = {}) {
   const hits = [];
   const over = (flight) => fract(0.5 - flight.offset + flight.lag); // when it is over its target
+  const opening = state.week > 0 && state.struck === state.week;
+  const fields = (side) => scene.bases.filter((b) => b.side === side);
+  // Where the first strike takes off from: the attacker's bases and ships.
+  const launchers = !opening ? [] : [...fields('attacker').map((b) => [b.lng, b.lat]),
+    ...[...scene.carriers, ...scene.fleets].filter((ship) => ship.side === 'attacker').map((ship) => ship.at)];
   for (const side of ['attacker', 'defender']) {
     const enemy = side === 'attacker' ? 'defender' : 'attacker';
+    const first = opening && side === 'defender';
+    const timed = (start, i) => (first ? STRIKE.from + (STRIKE.to - STRIKE.from) * fract((i + 0.5) * GOLDEN)
+      : opening ? ANSWER + (1 - ANSWER) * 0.8 * start : start);
     const book = (kind, key, unit, spots) => {
       const lost = lastWeek(state, key);
       const hurt = teams[side].filter(({ id }) => lost(id) > 0).sort((a, b) => lost(b.id) - lost(a.id));
       const total = hurt.reduce((sum, { id }) => sum + lost(id), 0);
       if (total < 0.5) return;
       const n = Math.max(1, Math.min(MOST, Math.round((2 * total) / unit)));
+      const size = Math.max(SIZE.least, Math.min(SIZE.most, ((2 * total) / unit / n) ** SIZE.grows));
       for (let i = 0; i < n; i++) {
         // The hardest hit first; each one where it has something.
         const member = hurt[i % Math.min(hurt.length, n)].id;
         const spot = spots(member, i);
-        if (spot) hits.push({ side, member, kind, lost: lost(member), from: null, start: fract(0.15 + i * GOLDEN), ...spot });
+        if (!spot) continue;
+        const hit = { side, member, kind, lost: lost(member), from: null, start: fract(0.15 + i * GOLDEN), ...spot, size,
+          says: !hits.some((h) => h.side === side && h.member === member && h.kind === kind), first };
+        hit.start = timed(hit.start, i);
+        if (first) hit.from ??= launchers.length ? pick(launchers, i) : stations.get(state.attacker) ?? home;
+        hits.push(hit);
       }
     };
     const raids = scene.air.filter((f) => f.side === enemy && !f.lag);
@@ -53,6 +73,8 @@ export function hitsOf(state, scene, teams, stations, gap, dry = () => false) {
       return { at: troop ? shifted(troop.at, 0.3 * gap, 0.25 * gap) : scene.front[i % scene.front.length] };
     });
     book('air', 'aircraft', scene.unit.aircraft, (member, i) => {
+      const field = first ? pick(fields(side).filter((b) => b.member === member), i) : null;
+      if (field) return { at: shifted([field.lng, field.lat], 10 - 5 * i, 8 * (i % 2) - 4) };
       const flight = pick(own(scene.air, member), i);
       if (!flight) return { at: scene.front[i % scene.front.length] };
       return { at: shifted(between(flight.from, flight.to, 0.86), ...flight.off), start: over(flight) };

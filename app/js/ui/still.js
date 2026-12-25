@@ -266,9 +266,11 @@ export function createStill({ byId, land, outlines, bases }) {
       for (const { id, side, strong, text, font, x, y } of names) {
         write(c, text, x, y, font, strong ? { attacker: '#ffd6ce', defender: '#d6ecff' }[side] : '#ffffff');
         const toll = tolls.find((t) => t.id === id);
-        const [lost, what] = toll?.soldiers >= 1 ? [toll.soldiers, 'soldados']
-          : toll?.aircraft >= 1 ? [toll.aircraft, 'aviones'] : toll?.ships >= 1 ? [toll.ships, 'buques'] : [0];
-        if (lost) write(c, `−${num(lost)} ${what}`, x, y + 15, `600 13px ${BODY}`, '#ffe2a8');
+        const lines = !toll ? [] : [[toll.troops, 'militar', 'militares'], [toll.civilians, 'civil', 'civiles'],
+          [toll.aircraft, 'avión', 'aviones'], [toll.ships, 'buque', 'buques']].filter(([n]) => n >= 1).slice(0, strong ? 2 : 1);
+        for (const [i, [n, one, many]] of lines.entries()) {
+          write(c, `−${num(n)} ${n === 1 ? one : many}`, x, y + 15 * (i + 1), `600 13px ${BODY}`, many === 'civiles' ? '#ffffff' : '#ffe2a8');
+        }
       }
     },
     patches,

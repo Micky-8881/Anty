@@ -121,10 +121,10 @@ test('the map tells the losses of each country that has some, the same as the ta
   const { tolls } = buildScene(state, data);
   assert.equal(tolls.find((t) => t.id === 'RUS').side, 'attacker');
   const rows = Object.values(casualties(state)).flat();
-  for (const { id, soldiers, tanks, aircraft, ships } of rows) {
+  for (const { id, troops, civilians, aircraft, ships } of rows) {
     const toll = tolls.find((t) => t.id === id);
-    if (!(soldiers + tanks + aircraft + ships)) assert.equal(toll, undefined, id);
-    else assert.deepEqual([toll.soldiers, toll.tanks, toll.aircraft, toll.ships], [soldiers, tanks, aircraft, ships], id);
+    if (!(troops + civilians + aircraft + ships)) assert.equal(toll, undefined, id);
+    else assert.deepEqual([toll.troops, toll.civilians, toll.aircraft, toll.ships], [troops, civilians, aircraft, ships], id);
   }
 });
 
