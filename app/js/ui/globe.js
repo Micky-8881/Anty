@@ -232,12 +232,29 @@ export function createGlobe(canvas, tip, { countries, world, bases }) {
 
   canvas.addEventListener('pointermove', hover);
   canvas.addEventListener('pointerleave', () => { tip.hidden = true; });
-  d3.select(canvas).call(d3.drag().on('drag', (event) => {
+
+  function turn(dx, dy) {
     const [lng, lat] = projection.rotate();
     const step = 70 / projection.scale();
-    projection.rotate([lng + event.dx * step, Math.max(-75, Math.min(75, lat - event.dy * step))]);
+    projection.rotate([lng + dx * step, Math.max(-75, Math.min(75, lat - dy * step))]);
     draw();
-  }));
+  }
+  // The mouse turns the globe any way. A finger only sideways, so that a
+  // vertical swipe over the map still scrolls the page.
+  d3.select(canvas).call(d3.drag()
+    .filter((event) => event.type === 'mousedown' && !event.ctrlKey && !event.button)
+    .on('drag', (event) => turn(event.dx, event.dy)));
+  canvas.style.touchAction = 'pan-y';
+  let finger = null;
+  canvas.addEventListener('pointerdown', (event) => {
+    if (event.pointerType === 'touch') finger = event.clientX;
+  });
+  canvas.addEventListener('pointermove', (event) => {
+    if (event.pointerType !== 'touch' || finger === null) return;
+    turn(event.clientX - finger, 0);
+    finger = event.clientX;
+  });
+  for (const type of ['pointerup', 'pointercancel']) canvas.addEventListener(type, () => { finger = null; });
 
   new ResizeObserver(resize).observe(canvas.parentElement);
 

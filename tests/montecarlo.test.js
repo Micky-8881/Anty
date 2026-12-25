@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { wilson, percentile, simulate, simulateSteps } from '../app/js/engine/montecarlo.js';
+import * as montecarlo from '../app/js/engine/montecarlo.js';
 
 const load = (name) => JSON.parse(readFileSync(new URL(`../app/data/${name}.json`, import.meta.url), 'utf8'));
 const data = { countries: load('countries'), bases: load('bases'), points: load('points'), treaties: load('treaties') };
@@ -81,4 +82,13 @@ test('it can run in steps that report progress and end in the same result', () =
   assert.ok(progress.length >= 3, `${progress}`);
   assert.ok(progress.every((p, i) => p > 0 && p <= 1 && (i === 0 || p >= progress[i - 1])));
   assert.deepEqual(step.value, simulate(config, data, options));
+});
+
+test('an ending is described for all its wars, not with the details of one of them', () => {
+  for (const [attacker, defender] of [['CHN', 'TWN'], ['USA', 'CUB']]) {
+    const { factors } = simulate({ attacker, defender }, data, { runs: 100, seed: 3 });
+    for (const ending of factors.endings) {
+      assert.equal(ending.reason, montecarlo.ENDINGS?.[ending.cause]);
+    }
+  }
 });

@@ -232,3 +232,11 @@ test('an island that loses the sea is blockaded, a country with friendly borders
   assert.equal(blockaded('CHN', 'TWN'), true);
   assert.equal(blockaded('RUS', 'UKR'), false);
 });
+
+test('a defender can pull its army back, and the attacker then advances week by week', () => {
+  let state = playWeek(war('CHN', 'IND'), { defender: { land: 0 } });
+  assert.equal(member(state, 'defender', 'IND').ground.theater, 0);
+  assert.ok(state.control > 0 && state.control < 0.25, `control ${state.control} after one week`);
+  state = fight(state, 60, { defender: { land: 0 } });
+  assert.equal(state.over.result, 'agresor');
+});

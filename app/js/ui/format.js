@@ -2,10 +2,14 @@
 const whole = new Intl.NumberFormat('es-ES', { maximumFractionDigits: 0, useGrouping: 'always' });
 const oneDecimal = new Intl.NumberFormat('es-ES', { maximumFractionDigits: 1, useGrouping: 'always' });
 
+const precise = new Intl.NumberFormat('es-ES', { maximumFractionDigits: 6, useGrouping: 'always' });
+
 export const NO_DATA = 'sin dato';
 
 export const num = (x) => (x === null || x === undefined ? NO_DATA : whole.format(Math.round(x)));
 export const decimal = (x) => oneDecimal.format(x);
+/** A constant of the model, with every decimal it has. */
+export const exact = (x) => precise.format(x);
 export const pct = (x) => `${whole.format(Math.round(100 * x))} %`;
 export const pct1 = (x) => `${oneDecimal.format(100 * x)} %`;
 

@@ -40,7 +40,7 @@ export function createCommand(root, { byId, apply, restart }) {
       <div class="segmented" role="radiogroup" aria-label="Postura">
         ${POSTURES.map(([value, label]) => `<label><input type="radio" name="posture" id="posture-${value}" value="${value}"> ${label}</label>`).join('')}
       </div>
-      <label class="toggle"><input type="checkbox" id="sanctions"> Sancionar al rival</label>
+      <label class="toggle"><input type="checkbox" id="sanctions"> <span id="sanctions-text"></span></label>
       <p class="hint" id="orders-hint"></p>
     </fieldset>
     <div class="actions">
@@ -115,7 +115,11 @@ export function createCommand(root, { byId, apply, restart }) {
         $(`#out-${key}`).textContent = `${input.value} %`;
       }
       $(`#posture-${orders.posture}`).checked = true;
-      $('#sanctions').checked = orders.sanctions;
+      // Once imposed they stay, so the box is locked.
+      const imposed = war.sides[side].sanctions;
+      $('#sanctions').checked = imposed || orders.sanctions;
+      $('#sanctions').disabled = imposed;
+      $('#sanctions-text').textContent = imposed ? 'Sanciones al rival en vigor' : 'Sancionar al rival';
       const principal = war.sides[side].members[0];
       $('#orders-hint').textContent = side === 'attacker' && !principal.access.land && principal.access.sea
         ? 'Para desembarcar conviene dominar primero el aire y el mar.'

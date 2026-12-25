@@ -1,10 +1,10 @@
 // How the model works, every constant it uses and where the figures come from.
 import { PARAMS } from '../engine/params.js';
-import { decimal, escapeHtml } from './format.js';
+import { exact, escapeHtml } from './format.js';
 
 export function renderAbout(element, { sources, treaties, context }) {
   const constants = Object.values(PARAMS)
-    .map((p) => `<tr><td>${escapeHtml(p.label)}</td><td>${decimal(p.value).replace(/^0$/, String(p.value))}</td></tr>`)
+    .map((p) => `<tr><td>${escapeHtml(p.label)}</td><td>${exact(p.value)}</td></tr>`)
     .join('');
   const link = (url, name) => `<a href="${url}" target="_blank" rel="noopener">${escapeHtml(name)}</a>`;
   const sourceRows = Object.values(sources)

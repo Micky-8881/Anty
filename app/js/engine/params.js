@@ -41,6 +41,7 @@ export const PARAMS = {
   frontMin: { value: 20000, label: 'Tropas mínimas que caben en cualquier frente' },
   engageRatio: { value: 3, label: 'Máximo de soldados que pueden atacar a cada soldado enemigo' },
   advanceRate: { value: 0.06, label: 'Territorio que avanza por semana quien domina claramente' },
+  unopposedPace: { value: 5, label: 'Veces más rápido se avanza cuando nadie se opone' },
   advanceRefArea: { value: 100000, label: 'Superficie (km²) a partir de la cual el avance es más lento' },
   stalemateBand: { value: 0.1, label: 'Ventaja mínima (de 0 a 1) para que el frente se mueva' },
   objective: { value: 0.65, label: 'Territorio ocupado que da la victoria al atacante' },

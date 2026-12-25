@@ -156,6 +156,7 @@ export function renderDiplomacy(element, setup, war, { byId, treaties }) {
 
   element.innerHTML = `
     <h2>Diplomacia</h2>
+    ${allies.length || maybes.length ? '<p class="hint">Cambiar esto vuelve la guerra a la semana 0.</p>' : ''}
     ${allies.length ? `<h3>Entran por tratado</h3><ul class="toggles">${allies.join('')}</ul>` : ''}
     ${maybes.length ? `<h3>Podrían entrar</h3><ul class="toggles">${maybes.join('')}</ul>` : ''}
     ${!allies.length && !maybes.length ? '<p>Ningún tratado obliga a otro país a combatir en esta guerra.</p>' : ''}

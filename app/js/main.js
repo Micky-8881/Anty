@@ -54,20 +54,23 @@ async function main() {
   const auto = createAuto($('#auto'), { byId, data });
   renderAbout($('#about'), data);
 
+  const oneCountry = () => setup.me === setup.rival;
+
+  // With the same country on both sides there is no war: the game is put away.
   function newWar() {
     const error = $('#setup-error');
-    error.hidden = true;
-    if (setup.me === setup.rival) {
-      error.textContent = 'Elige dos países distintos para que haya guerra.';
-      error.hidden = false;
-      return false;
-    }
+    error.textContent = 'Elige dos países distintos para que haya guerra.';
+    error.hidden = !oneCountry();
+    $('#board').hidden = oneCountry();
+    $('#warnings').hidden = oneCountry();
+    if (oneCountry()) return false;
     war = createWar(config(), data);
     orders = startingOrders(war, mySide());
     return true;
   }
 
   function render({ recentre = false } = {}) {
+    if (oneCountry()) return;
     $('#command').hidden = setup.mode !== 'command';
     $('#auto').hidden = setup.mode !== 'auto';
     renderWarnings($('#warnings'), war, { byId, countries: data.countries, context: data.context });
@@ -153,7 +156,7 @@ async function main() {
     }
     syncForm();
     $('#loading').hidden = true;
-    $('#board').hidden = false;
+    $('#board').hidden = oneCountry();
     render({ recentre: true });
     document.documentElement.dataset.ready = '1';
   };

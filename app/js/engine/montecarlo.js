@@ -2,10 +2,26 @@
 // how long it takes, what it costs and what decides it.
 import { createWar, stepWeek, losses } from './campaign.js';
 import { coalitions } from './diplomacy.js';
+import { PARAMS } from './params.js';
 
 const RESULTS = ['agresor', 'defensor', 'estancada', 'nuclear', 'alto_el_fuego', 'sin_alcance'];
 const METRICS = ['soldiers', 'tanks', 'aircraft', 'ships'];
 const DOMINANT = 0.65; // share of the air or sea that counts as controlling it
+
+// Each way a war can end, told without the details of any one run.
+export const ENDINGS = {
+  sin_alcance: 'El atacante no puede llegar al territorio del defensor.',
+  nuclear: 'Un bando usa armas nucleares: pierden todos.',
+  ambos_derrumbe: 'Los dos bandos se derrumban a la vez.',
+  defensor_rendido: 'El defensor se derrumba: gana el atacante.',
+  ofensiva_rota: 'La ofensiva se derrumba: gana el defensor.',
+  territorio: `El atacante ocupa al menos el ${Math.round(100 * PARAMS.objective.value)} % del territorio.`,
+  atacante_sin_fuerzas: 'El atacante se queda sin fuerzas.',
+  defensor_sin_fuerzas: 'El defensor se queda sin fuerzas.',
+  sin_invasion: 'Sin invasión, los dos bandos acuerdan un alto el fuego.',
+  agotamiento: 'Los dos bandos, agotados, acuerdan un alto el fuego.',
+  dos_anos: 'Dos años de guerra sin desenlace.',
+};
 
 /** 95 % Wilson interval for k successes in n trials. */
 export function wilson(k, n) {
@@ -79,11 +95,11 @@ export function* simulateSteps(config, data, { runs = 1000, seed = 1 } = {}) {
     lossSpread[side] = Object.fromEntries(METRICS.map((m) => [m, spread(each.map((l) => l[m]))]));
   }
 
-  // The most common way each result happens, with one example sentence.
+  // How often each way of ending happens.
   const endings = new Map();
   for (const { state } of wars) {
-    const { result, cause, reason } = state.over;
-    const entry = endings.get(cause) ?? { result, cause, reason, count: 0 };
+    const { result, cause } = state.over;
+    const entry = endings.get(cause) ?? { result, cause, reason: ENDINGS[cause], count: 0 };
     entry.count++;
     endings.set(cause, entry);
   }

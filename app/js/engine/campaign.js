@@ -258,7 +258,9 @@ function deploy(state, side, order) {
     const deployable = (g.home + g.theater + moving) * most;
     const wanted = order.land * deployable - g.theater - moving;
     if (wanted < 0) {
-      const back = Math.min(-wanted, g.theater, way.land ? Infinity : member.lift);
+      // Moving within your own country needs no ships.
+      const free = way.land || member.id === state.defender;
+      const back = Math.min(-wanted, g.theater, free ? Infinity : member.lift);
       g.theater -= back;
       g.home += back;
     } else if (member.id === state.defender) {
@@ -392,8 +394,11 @@ function landingPenalty(state, ashore) {
 function advance(state, orders, { groundRate, mass }) {
   const before = state.control;
   const step = v('advanceRate') * state.areaFactor;
+  const pace = (side) => ({ ofensiva: v('offenseAdvance'), equilibrada: 1,
+    defensiva: v('defenseAdvance') }[orders[side].posture]);
   if (mass.attacker > 0) {
-    if (mass.defender <= 0) state.control = 1;
+    // Nobody in the way: much faster than against a front, but not at once.
+    if (mass.defender <= 0) state.control = Math.min(1, state.control + step * v('unopposedPace') * pace('attacker'));
     else {
       // Square-law fighting strength; without a clear edge the front holds.
       const a = Math.sqrt(groundRate.attacker) * mass.attacker;
@@ -401,9 +406,7 @@ function advance(state, orders, { groundRate, mass }) {
       const edge = (a - d) / (a + d || 1);
       const band = v('stalemateBand');
       const balance = Math.sign(edge) * Math.max(0, Math.abs(edge) - band) / (1 - band);
-      const order = orders[balance > 0 ? 'attacker' : 'defender'];
-      const pace = { ofensiva: v('offenseAdvance'), equilibrada: 1, defensiva: v('defenseAdvance') }[order.posture];
-      state.control = clamp(state.control + step * pace * balance, 0, 1);
+      state.control = clamp(state.control + step * pace(balance > 0 ? 'attacker' : 'defender') * balance, 0, 1);
     }
   } else if (mass.defender > 0) {
     state.control = Math.max(0, state.control - step);

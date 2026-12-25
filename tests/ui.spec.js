@@ -39,8 +39,8 @@ test.after(async () => {
   server.close();
 });
 
-async function open(width = 1280) {
-  const page = await browser.newPage({ viewport: { width, height: 900 } });
+async function open(width = 1280, options = {}) {
+  const page = await browser.newPage({ viewport: { width, height: 900 }, ...options });
   const errors = [];
   page.on('console', (message) => message.type() === 'error' && errors.push(message.text()));
   page.on('pageerror', (error) => errors.push(error.message));
@@ -52,6 +52,21 @@ async function open(width = 1280) {
   await page.goto(base);
   await page.waitForSelector('html[data-ready]', { timeout: 15000 });
   return { page, errors };
+}
+
+// A finger drag from (x, y) by (dx, dy), sent as raw touch events.
+async function swipe(page, x, y, dx, dy) {
+  const session = await page.context().newCDPSession(page);
+  const send = (type, step) => session.send('Input.dispatchTouchEvent', {
+    type, touchPoints: type === 'touchEnd' ? [] : [{ x: x + (dx * step) / 10, y: y + (dy * step) / 10 }],
+  });
+  await send('touchStart', 0);
+  for (let step = 1; step <= 10; step++) {
+    await send('touchMove', step);
+    await page.waitForTimeout(16);
+  }
+  await send('touchEnd');
+  await page.waitForTimeout(500);
 }
 
 const sideways = (page) => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
@@ -152,4 +167,62 @@ test('a partner can be asked to join and answers', async () => {
   await page.click('#partners [data-partner="POL"]');
   assert.match(await text(page, '#log'), /Polonia (acepta entrar|no entra)/);
   await page.close();
+});
+
+test('while both sides are the same country the game is put away', async () => {
+  const { page, errors } = await open();
+  await page.selectOption('#rival', 'JPN');
+  assert.equal(await page.isVisible('#board'), false);
+  await page.check('#mode-auto');
+  assert.equal(await page.isVisible('#run'), false);
+  await page.selectOption('#rival', 'CHN');
+  assert.equal(await page.isVisible('#run'), true);
+  await page.click('#run');
+  await page.waitForSelector('#results [data-outcome]', { timeout: 60000 });
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('sanctions in force cannot be unticked, since they stay', async () => {
+  const { page } = await open();
+  await page.click('#advance');
+  assert.equal(await page.isDisabled('#sanctions'), true);
+  assert.equal(await page.isChecked('#sanctions'), true);
+  await page.close();
+});
+
+test('the diplomacy panel warns that changing it restarts the war', async () => {
+  const { page } = await open();
+  assert.match(await text(page, '#allies'), /semana 0/);
+  await page.close();
+});
+
+test('on a phone, swiping up over the map scrolls the page', async () => {
+  const { page } = await open(390, { hasTouch: true, isMobile: true });
+  const box = await page.locator('#globe').boundingBox();
+  await swipe(page, box.x + box.width / 2, box.y + box.height / 2, 0, -250);
+  const scrolled = await page.evaluate(() => window.scrollY);
+  assert.ok(scrolled > 100, `scrolled ${scrolled} px`);
+  await page.close();
+});
+
+test('the globe turns when dragged with the mouse, or sideways with a finger', async () => {
+  const picture = (page) => page.evaluate(() => document.querySelector('#globe').toDataURL());
+  for (const touch of [false, true]) {
+    const { page } = await open(touch ? 390 : 1280, touch ? { hasTouch: true, isMobile: true } : {});
+    const box = await page.locator('#globe').boundingBox();
+    const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+    const before = await picture(page);
+    if (touch) {
+      await swipe(page, x, y, 120, 0);
+    } else {
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x + 90, y + 40, { steps: 6 });
+      await page.mouse.up();
+    }
+    await page.waitForTimeout(200);
+    assert.notEqual(await picture(page), before, touch ? 'finger' : 'mouse');
+    await page.close();
+  }
 });
