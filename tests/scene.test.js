@@ -109,7 +109,7 @@ test('every icon has a place on the globe at any moment, with or without map dat
         for (const icon of place(scene, t)) {
           assert.ok(Number.isFinite(icon.lng) && Number.isFinite(icon.lat), `${a}>${d} ${icon.kind} ${icon.lng},${icon.lat}`);
           assert.ok(Math.abs(icon.lat) <= 90 && Math.abs(icon.lng) <= 180, `${a}>${d} ${icon.kind}`);
-          assert.ok(['air', 'carrier', 'ship', 'convoy', 'troop'].includes(icon.kind));
+          assert.ok(['air', 'carrier', 'ship', 'sub', 'convoy', 'troop'].includes(icon.kind));
         }
       }
     }
@@ -157,7 +157,7 @@ test('no icon of a convoy is left behind at its port', () => {
   const scene = buildScene(war('CHN', 'TWN', 1, invasion), data);
   const half = scene.convoys.filter((c) => c.p1 >= 0.5);
   assert.ok(half.length >= 4, `${half.length}`);
-  const icons = place({ ...scene, air: [], fleets: [], carriers: [], troops: [], convoys: half }, 1);
+  const icons = place({ ...scene, convoys: half }, 1).filter((s) => s.kind === 'convoy');
   for (const [k, icon] of icons.entries()) {
     assert.ok(icon.progress >= half[k].p1 - 0.25, `icono ${k}: ${icon.progress} de ${half[k].p1}`);
   }

@@ -1,19 +1,24 @@
 // What the animated map shows: groups of aircraft, ships, convoys and troops
 // worked out from the war state, and where each icon is at a given moment.
 // Pure: no DOM, no randomness.
-import { PARAMS } from '../engine/params.js';
+import { R } from '../engine/params.js';
 import { seaRoute } from '../engine/sea.js';
 import { casualties } from '../engine/tally.js';
 import { clamp, fract, dist, between, shifted, extent, track, along, beside } from './paths.js';
 import { seaward, offing, berths, columns } from './afloat.js';
 import { theatre, fighting, FRAME_KM } from './theatre.js';
+import { aircraftOf, shipsOf, deal, flights, patrolsOf } from './squadrons.js';
+import { postsOf } from './posts.js';
+import { hitsOf } from './hits.js';
 
 const MAX_ICONS = { aircraft: 24, ships: 20, soldiers: 20 }; // per side
+const EXTRA = { aircraft: 10, ships: 6 }; // so that types with few units show too
+const MOST_HELICOPTERS = 3; // icons per country
 const SIDES = ['attacker', 'defender'];
 const GOLDEN = 0.618034;
 const OFFSHORE = { attacker: 4, defender: 1.5 }; // from the port to the station, in gaps between ships
 const LANES = { warships: 3, transports: 4 }; // columns of a fleet under way
-const value = (name) => PARAMS[name].value;
+const CONTACT = 0.45; // part of the week that a submarine of the enemy stays in sight after it attacks
 
 // Kilometres between ships so that they do not cover each other on a map that
 // shows these places: the room of an icon on one of some 630 × 440 pixels. In
@@ -68,7 +73,7 @@ const nearest = (bases, n, front) => bases.map((base) => ({ base, km: away(base,
 function airfields(member, side, state, geo, data) {
   const near = (bases, n) => nearest(bases, n, geo.front);
   const own = fields(data, member.id);
-  const inRange = own.filter((base) => away(base, geo.front) <= value('airRangeKm'));
+  const inRange = own.filter((base) => away(base, geo.front) <= R.airRangeKm);
   if (inRange.length) return near(inRange, 5);
   if (member.id === state.defender || member.access.airHome) return near(own, 3);
   if (side === 'defender') return near(fields(data, state.defender), 3); // the host lends its bases
@@ -102,9 +107,11 @@ function patrol(member, side, state, geo, gap, data) {
 
 /**
  * Everything the map draws for this week of the war. `orders` are the ones the
- * player has set for the coming week, if any.
+ * player has set for the coming week, if any. `viewer` is the player's side,
+ * who only sees a submarine of the other one while it attacks.
  */
-export function buildScene(state, data, orders = {}) {
+export function buildScene(state, data, orders = {}, { viewer = null } = {}) {
+  const byId = new Map(data.countries.map((c) => [c.id, c]));
   const geo = theatre(state, data);
   const groups = { aircraft: {}, ships: {}, soldiers: {} };
   const convoyGroups = {};
@@ -126,17 +133,18 @@ export function buildScene(state, data, orders = {}) {
       entry.fleet = fleet;
       if (force.aircraft >= 0.5) groups.aircraft[side].push({ member: member.id, count: force.aircraft, bases, fleet,
         carriers: member.counts.carriers });
-      if (fleet && force.present >= 0.5) groups.ships[side].push({ member: member.id, count: force.present, fleet,
-        sailing: null });
+      const part = (ships) => ships / (member.counts.ships + member.built.ships || 1);
+      if (fleet && force.present >= 0.5) groups.ships[side].push({ member: member.id, count: force.present,
+        part: part(force.present), fleet, sailing: null });
       // The rest of the fleet on its way to the theater.
       if (fleet && !fleet.there && member.access.sea) {
-        const most = Math.min(side === 'attacker' ? value('attackCommit') : 1,
-          member.expeditionary ? value('expeditionNavy') : 1) * (orders[side]?.sea ?? 1);
+        const most = Math.min(side === 'attacker' ? R.attackCommit : 1,
+          member.expeditionary ? R.expeditionNavy : 1) * (orders[side]?.sea ?? 1);
         const coming = force.ships * most - force.present;
         const share = (week) => clamp((week - member.joinWeek) / Math.max(1, member.access.weeks));
         if (coming >= 0.5) {
           const sailing = { from: share(state.week) * fleet.stationKm, to: share(state.week + 1) * fleet.stationKm };
-          groups.ships[side].push({ member: member.id, count: coming, fleet, sailing });
+          groups.ships[side].push({ member: member.id, count: coming, part: part(coming), fleet, sailing });
           if (member.counts.carriers > 0) {
             carriers.push({ side, member: member.id, count: member.counts.carriers, way: fleet.way, ...sailing });
           }
@@ -164,13 +172,16 @@ export function buildScene(state, data, orders = {}) {
     unit[kind] = nice(Math.max(total('attacker'), total('defender')) / MAX_ICONS[kind]);
   }
 
-  const scene = { week: state.week, unit, occupied: geo.occupied, routes: [], bases: [], carriers: [], air: [],
-    fleets: [], convoys: [], troops: [], tolls: [] };
+  const scene = { week: state.week, unit, occupied: geo.occupied, front: geo.front, routes: [], bases: [], carriers: [],
+    air: [], patrols: [], fleets: [], subs: [], convoys: [], troops: [], tolls: [], posts: postsOf(state, data, geo.front) };
   const seen = new Set();
   const taken = []; // places at sea
+  const submerged = [];
   let contested = 0;
   for (const side of SIDES) {
     let n = 0;
+    let spare = EXTRA.aircraft;
+    const helped = new Set(); // which aircraft that help are there already
     for (const group of allot(groups.aircraft[side], unit.aircraft, MAX_ICONS.aircraft)) {
       const station = group.carriers > 0 && group.fleet?.there ? group.fleet.station : null;
       if (station) {
@@ -179,43 +190,55 @@ export function buildScene(state, data, orders = {}) {
       }
       // Carrier aircraft take their share; without bases, all of them.
       const afloat = !station ? 0 : group.bases.length
-        ? Math.min(Math.floor(group.icons * 0.4), Math.ceil((group.carriers * value('carrierWing')) / unit.aircraft))
+        ? Math.min(Math.floor(group.icons * 0.4), Math.ceil((group.carriers * R.carrierWing) / unit.aircraft))
         : group.icons;
       if (!group.bases.length && !station) continue;
-      for (let i = 0; i < group.icons; i++, n++) {
-        const base = i < afloat ? null : group.bases[i % group.bases.length];
-        if (base) {
-          const key = `${base.country}:${base.name}`;
-          if (!seen.has(key)) {
-            seen.add(key);
-            scene.bases.push({ side, member: group.member, ...base });
-          }
-        }
-        const origin = base ? [base.lng, base.lat] : station;
+      const { combat, support } = aircraftOf(group.member, data);
+      const shapes = deal(combat, group.icons, spare);
+      spare -= Math.max(0, shapes.length - group.icons);
+      for (const { base, ...flight } of flights({ shapes, bases: group.bases, deck: station, afloat, gap,
+        turn: () => fract(n++ * GOLDEN + (side === 'defender' ? 0.37 : 0)),
         // Of a few targets, the one closest to its base.
-        const to = [0, 1, 2, 3].map((k) => geo.target[side](4 * n + k + 1))
-          .reduce((best, spot) => (dist(spot, origin) < dist(best, origin) ? spot : best));
-        scene.air.push({
-          side, member: group.member, count: group.count, base: base?.name ?? null, from: origin, to,
-          offset: fract(n * GOLDEN + (side === 'defender' ? 0.37 : 0)),
-        });
+        target: (origin) => [0, 1, 2, 3].map((k) => geo.target[side](4 * n + k + 1))
+          .reduce((best, spot) => (dist(spot, origin) < dist(best, origin) ? spot : best)) })) {
+        const key = base && `${base.country}:${base.name}`;
+        if (base && !seen.has(key)) {
+          seen.add(key);
+          scene.bases.push({ side, member: group.member, ...base });
+        }
+        scene.air.push({ side, member: group.member, count: group.count, base: base?.name ?? null, ...flight });
+      }
+      // The two main countries send the aircraft that help; allies, those still missing.
+      const principal = group.member === state[side];
+      const wanted = Object.fromEntries(Object.entries(support).filter(([shape]) => principal || !helped.has(shape)));
+      const origin = group.bases.length ? [group.bases[0].lng, group.bases[0].lat] : station;
+      for (const patrol of patrolsOf(wanted, origin, geo.front, gap)) {
+        helped.add(patrol.shape);
+        scene.patrols.push({ side, member: group.member, count: support[patrol.shape], ...patrol, offset: fract(n++ * GOLDEN) });
       }
     }
     n = 0;
-    for (const group of allot(groups.ships[side], unit.ships, MAX_ICONS.ships)) {
+    spare = EXTRA.ships;
+    for (const { icons, ...group } of allot(groups.ships[side], unit.ships, MAX_ICONS.ships)) {
       const { way, stationKm, station } = group.fleet;
+      const classes = shipsOf(byId.get(group.member));
+      const every = deal(classes, icons, spare);
+      spare -= Math.max(0, every.length - icons);
+      const shapes = every.filter((shape) => shape !== 'sub');
+      const here = group.sailing && data.land ? seaward(way, group.sailing.from, data.land) : station;
+      submerged.push({ side, member: group.member, shape: 'sub', icons: every.length - shapes.length,
+        count: classes.sub * group.part, spot: here, facing: way.points.at(-1) });
       const ship = { side, member: group.member, count: group.count, way, sailing: Boolean(group.sailing) };
-      if (group.icons && group.sailing) scene.routes.push({ side, points: way.points });
-      const rows = Math.ceil(group.icons / LANES.warships);
+      if (icons && group.sailing) scene.routes.push({ side, points: way.points });
+      const rows = Math.ceil(shapes.length / LANES.warships);
       const tight = Math.min(gap, Math.max(stationKm, way.total * 0.4) / rows);
       // Under way it sails in columns, if they fit on the route; there, it spreads around its station.
-      const places = data.land && group.icons && (!group.sailing || tight < 0.75 * gap)
-        ? berths(group.sailing ? seaward(way, group.sailing.from, data.land) : station, group.icons, gap, taken, data.land)
-        : null;
+      const places = data.land && shapes.length && (!group.sailing || tight < 0.75 * gap)
+        ? berths(here, shapes.length, gap, taken, data.land) : null;
       if (places) {
         taken.push(...places.map(({ spot }) => spot));
-        for (const { spot, loop } of places) {
-          scene.fleets.push({ ...ship, spot, loop, facing: way.points.at(-1), offset: fract(n++ * GOLDEN) });
+        for (const [i, { spot, loop }] of places.entries()) {
+          scene.fleets.push({ ...ship, shape: shapes[i], spot, loop, facing: way.points.at(-1), offset: fract(n++ * GOLDEN) });
         }
         continue;
       }
@@ -224,13 +247,13 @@ export function buildScene(state, data, orders = {}) {
       const [from, to] = [group.sailing?.from ?? stationKm, group.sailing?.to ?? stationKm]
         .map((km) => Math.max(km, Math.min(length, way.total)));
       const formation = { from, to, gap: tight, step: tight / LANES.warships, lanes: LANES.warships, side: 1 };
-      for (const place of columns(way, group.icons, formation, data.land)) {
-        scene.fleets.push({ ...ship, ...place, from, to, offset: fract(n++ * GOLDEN) });
+      for (const [i, place] of columns(way, shapes.length, formation, data.land).entries()) {
+        scene.fleets.push({ ...ship, shape: shapes[i], ...place, from, to, offset: fract(n++ * GOLDEN) });
       }
     }
     n = 0;
     for (const group of allot(convoyGroups[side], unit.soldiers, MAX_ICONS.soldiers)) {
-      const convoy = { side, member: group.member, count: group.count, land: group.land };
+      const convoy = { side, member: group.member, count: group.count, land: group.land, shape: group.land ? 'truck' : 'cargo' };
       if (!group.path) {
         // Each unit by its own road, one after the other.
         for (let i = 0; i < group.icons; i++, n++) {
@@ -251,16 +274,57 @@ export function buildScene(state, data, orders = {}) {
       }
     }
     n = 0;
+    // Each army looks at the other one; the attackers are placed first.
+    const foes = scene.troops.length ? scene.troops.map((troop) => troop.at) : [geo.at(state.attacker)];
     for (const group of allot(groups.soldiers[side], unit.soldiers, MAX_ICONS.soldiers)) {
+      const country = byId.get(group.member);
+      const first = scene.troops.length;
       for (let i = 0; i < group.icons; i++, n++) {
-        scene.troops.push({ side, member: group.member, count: group.count, at: stand[side](n, contested) });
+        const at = stand[side](n, contested);
+        scene.troops.push({ side, member: group.member, count: group.count, shape: country.tanks > 0 ? 'tank' : 'truck', at,
+          facing: nearestOf(side === 'attacker' ? geo.front : foes, at) });
+      }
+      if (group.member !== state[side] || !(country.attackHelis > 0)) continue;
+      const guarded = scene.troops.slice(first).filter((_, i) => i % 4 === 1).slice(0, MOST_HELICOPTERS);
+      for (const [i, troop] of guarded.entries()) {
+        scene.patrols.push({ side, member: group.member, count: country.attackHelis, shape: 'heli', wide: 0.7 * gap,
+          at: shifted(troop.at, 0.8 * gap, 0.5 * gap), offset: fract(i * GOLDEN) });
       }
     }
-    contested = Math.max(0, n - held); // the attackers are placed first
+    contested = Math.max(0, n - held);
+  }
+  // Under the sea, once the ships have their places. Those with nuclear
+  // missiles do not fight: one icon per country, far from the war.
+  for (const { side, member, fleet } of members) {
+    const { subsBallistic: count } = byId.get(member.id);
+    const port = data.sea?.ports[member.id]?.[0];
+    if (!(count > 0) || !port) continue;
+    const spot = fleet?.station ?? offing([port[1], port[2]], data.sea.nodes, data.land);
+    submerged.push({ side, member: member.id, shape: 'missileSub', icons: 1, count, spot, facing: spot });
+  }
+  for (const { icons, spot, ...sub } of submerged.filter((s) => s.icons)) {
+    const hidden = sub.shape === 'missileSub';
+    const places = (data.land && berths(spot, hidden ? 6 : icons, gap, taken, data.land))
+      ?? Array.from({ length: icons }, (_, i) => ({ spot: shifted(spot, (i + 1) * gap, -gap), loop: 0 }));
+    if (hidden) places.sort((a, b) => dist(b.spot, geo.front[0]) - dist(a.spot, geo.front[0]));
+    for (const place of places.slice(0, icons)) {
+      taken.push(place.spot);
+      scene.subs.push({ ...sub, ...place, offset: fract(scene.subs.length * GOLDEN) });
+    }
   }
   scene.carriers = carriers.map((c) => ({ ...c, at: c.at ?? along(c.way, c.from) }));
   scene.focus = [...geo.near, ...[...scene.bases.map((b) => [b.lng, b.lat]),
     ...members.filter((m) => m.fleet).map((m) => m.fleet.station)].filter(close)];
+
+  for (const ship of [...scene.fleets, ...scene.subs]) ship.at = sail(ship, 0.5).at;
+  scene.hits = hitsOf(state, scene, { attacker: fighting(state.sides.attacker), defender: fighting(state.sides.defender) },
+    new Map(members.filter((m) => m.fleet).map((m) => [m.member.id, m.fleet.station])), gap, data.land?.dry);
+  scene.subs = scene.subs.map((sub) => {
+    const hit = scene.hits.find((h) => h.sub === sub);
+    const known = !viewer || sub.side === viewer;
+    if (!hit) return known ? sub : null;
+    return { ...sub, spot: hit.from, at: hit.from, facing: hit.at, loop: 0, ...(known ? {} : { contact: hit.start }) };
+  }).filter(Boolean);
 
   const lost = casualties(state);
   for (const side of SIDES) {
@@ -271,9 +335,26 @@ export function buildScene(state, data, orders = {}) {
   return scene;
 }
 
+const nearestOf = (spots, at) => spots.reduce((best, spot) => (dist(spot, at) < dist(best, at) ? spot : best));
+
 const sprite = (kind, icon, [lng, lat], next, extra = {}) => ({
-  kind, side: icon.side, member: icon.member, count: icon.count, lng, lat, next, ...extra,
+  kind, shape: icon.shape, side: icon.side, member: icon.member, count: icon.count, lng, lat, next, ...extra,
 });
+
+// Where a ship is at moment `t`, and the way it points. On station it makes a
+// small loop a week, so that the weeks join smoothly.
+function sail(ship, t) {
+  const { way, loop } = ship;
+  const turn = 2 * Math.PI * fract(t + ship.offset);
+  if (ship.spot) {
+    const at = shifted(ship.spot, loop * Math.cos(turn), loop * Math.sin(turn));
+    return { at, next: between(at, ship.facing, 0.1) };
+  }
+  const week = clamp(t);
+  const km = clamp(ship.from + (ship.to - ship.from) * week - ship.behind + loop * Math.cos(turn), 0, way.total);
+  const aside = ship.aside + ship.turn * week + 0.5 * loop * Math.sin(turn);
+  return { at: beside(way, km, aside, ship.wide), next: beside(way, km + 40, aside, ship.wide) };
+}
 
 /**
  * Where every icon is at moment `t`: 0 to 1 covers the week (ships and convoys
@@ -283,32 +364,42 @@ export function place(scene, t = 0) {
   const week = clamp(t);
   const out = [];
   for (const flight of scene.air) {
-    const phase = fract(t + flight.offset);
-    const outward = phase < 0.5;
-    const s = outward ? phase * 2 : (1 - phase) * 2; // 0 at base, 1 over the target
-    const position = between(flight.from, flight.to, s);
-    const next = between(flight.from, flight.to, outward ? s + 0.02 : s - 0.02);
-    out.push(sprite('air', flight, position, next, { base: flight.base }));
+    // Out along one side and back along the other: 0 at the base, half way over the target.
+    const spot = (moment) => {
+      const turn = 2 * Math.PI * moment;
+      const [east, north] = [flight.to[0] - flight.from[0], flight.to[1] - flight.from[1]];
+      const size = Math.hypot(east, north) || 1;
+      const bend = Math.min(60, 0.1 * dist(flight.from, flight.to)) * Math.sin(turn);
+      return shifted(between(flight.from, flight.to, (1 - Math.cos(turn)) / 2),
+        flight.off[0] + (north / size) * bend, flight.off[1] - (east / size) * bend);
+    };
+    const moment = fract(t + flight.offset - flight.lag);
+    out.push(sprite('air', flight, spot(moment), spot(moment + 0.01), { base: flight.base }));
+  }
+  for (const patrol of scene.patrols) {
+    const spot = (moment) => {
+      const turn = 2 * Math.PI * moment;
+      return shifted(patrol.at, patrol.wide * Math.cos(turn), 0.5 * patrol.wide * Math.sin(turn));
+    };
+    const moment = fract(t + patrol.offset);
+    out.push(sprite('air', patrol, spot(moment), spot(moment + 0.01), { waiting: true }));
   }
   for (const carrier of scene.carriers) {
     const { way, from, to } = carrier;
     const km = way ? from + (to - from) * week : 0;
-    out.push(way ? sprite('carrier', carrier, along(way, km), along(way, km + 40), { sailing: true })
-      : sprite('carrier', carrier, carrier.at, between(carrier.at, carrier.facing, 0.1)));
+    const icon = { ...carrier, shape: 'carrier' };
+    out.push(way ? sprite('carrier', icon, along(way, km), along(way, km + 40), { sailing: true })
+      : sprite('carrier', icon, carrier.at, between(carrier.at, carrier.facing, 0.1)));
   }
   for (const ship of scene.fleets) {
-    const { way, loop } = ship;
-    const turn = 2 * Math.PI * fract(t + ship.offset); // a small loop a week, so weeks join smoothly
-    if (ship.spot) {
-      const at = shifted(ship.spot, loop * Math.cos(turn), loop * Math.sin(turn));
-      out.push(sprite('ship', ship, at, between(at, ship.facing, 0.1), { sailing: ship.sailing }));
-      continue;
-    }
-    const first = ship.from + (ship.to - ship.from) * week;
-    const km = clamp(first - ship.behind + loop * Math.cos(turn), 0, way.total);
-    const aside = ship.aside + ship.turn * week + 0.5 * loop * Math.sin(turn);
-    out.push(sprite('ship', ship, beside(way, km, aside, ship.wide), beside(way, km + 40, aside, ship.wide),
-      { sailing: ship.sailing }));
+    const { at, next } = sail(ship, t);
+    out.push(sprite('ship', ship, at, next, { sailing: ship.sailing }));
+  }
+  for (const sub of scene.subs) {
+    // One of the enemy is only seen around the moment it attacks.
+    if (sub.contact !== undefined && fract(t - sub.contact + 0.1) > CONTACT) continue;
+    const { at, next } = sail(sub, t);
+    out.push(sprite('sub', sub, at, next, { contact: sub.contact !== undefined }));
   }
   for (const convoy of scene.convoys) {
     const { way, wide } = convoy;
@@ -318,6 +409,6 @@ export function place(scene, t = 0) {
     out.push(sprite('convoy', convoy, beside(way, km, aside, wide), beside(way, km + 40, aside, wide),
       { progress, land: convoy.land }));
   }
-  for (const troop of scene.troops) out.push(sprite('troop', troop, troop.at, troop.at));
+  for (const troop of scene.troops) out.push(sprite('troop', troop, troop.at, troop.facing));
   return out;
 }

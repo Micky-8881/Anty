@@ -100,14 +100,36 @@ function pace(line, step) {
   return out;
 }
 
-// Whether a point of the plane is inside: an odd number of edges on its right.
-function within(rings, [x, y]) {
-  let inside = false;
+// The edges of an outline in strips of its height, a few in each, so that a
+// point is only compared with those of its own strip.
+const strips = new WeakMap();
+function stripsOf(rings) {
+  if (strips.has(rings)) return strips.get(rings);
+  let [low, high, edges] = [Infinity, -Infinity, 0];
+  for (const ring of rings) {
+    for (const [, y] of ring) [low, high, edges] = [Math.min(low, y), Math.max(high, y), edges + 1];
+  }
+  const lists = Array.from({ length: Math.ceil(edges / 8) }, () => []);
+  const tall = (high - low) / lists.length || 1;
+  const strip = (y) => Math.min(lists.length - 1, Math.floor((y - low) / tall));
   for (const ring of rings) {
     for (let i = 1; i < ring.length; i++) {
       const [[x0, y0], [x1, y1]] = [ring[i - 1], ring[i]];
-      if ((y0 > y) !== (y1 > y) && x < x0 + ((x1 - x0) * (y - y0)) / (y1 - y0)) inside = !inside;
+      for (let k = strip(Math.min(y0, y1)); k <= strip(Math.max(y0, y1)); k++) lists[k].push(x0, y0, x1, y1);
     }
+  }
+  const made = { at: (y) => (y >= low && y <= high ? lists[strip(y)] : []) };
+  strips.set(rings, made);
+  return made;
+}
+
+// Whether a point of the plane is inside: an odd number of edges on its right.
+function within(rings, [x, y]) {
+  const edges = stripsOf(rings).at(y);
+  let inside = false;
+  for (let i = 0; i < edges.length; i += 4) {
+    const [y0, y1] = [edges[i + 1], edges[i + 3]];
+    if ((y0 > y) !== (y1 > y) && x < edges[i] + ((edges[i + 2] - edges[i]) * (y - y0)) / (y1 - y0)) inside = !inside;
   }
   return inside;
 }
