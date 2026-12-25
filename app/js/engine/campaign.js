@@ -298,8 +298,17 @@ function present(state, orders) {
 }
 
 // Soldiers a coalition already has in the theater or on the way.
-const inTheaterOrComing = (side) => sum(fighting(side),
-  (m) => m.ground.theater + sum(m.ground.transit, (t) => t.pts));
+// Plain loops: this runs for every member every week of every simulated war.
+function inTheaterOrComing(side) {
+  let total = 0;
+  for (const m of side.members) {
+    if (m.role === 'socio') continue;
+    let moving = 0;
+    for (const t of m.ground.transit) moving += t.pts;
+    total += m.ground.theater + moving;
+  }
+  return total;
+}
 
 function deploy(state, side, order) {
   const control = side === 'attacker' ? state.seaShare : 1 - state.seaShare;
@@ -316,8 +325,10 @@ function deploy(state, side, order) {
       member.recruits += recruits / v('conscriptValue');
     }
 
-    for (const convoy of g.transit.filter((t) => t.arrives <= state.week)) g.theater += convoy.pts;
-    g.transit = g.transit.filter((t) => t.arrives > state.week);
+    if (g.transit.some((t) => t.arrives <= state.week)) {
+      for (const convoy of g.transit.filter((t) => t.arrives <= state.week)) g.theater += convoy.pts;
+      g.transit = g.transit.filter((t) => t.arrives > state.week);
+    }
 
     const moving = sum(g.transit, (t) => t.pts);
     const way = member.access;
@@ -335,11 +346,15 @@ function deploy(state, side, order) {
       g.home -= extra;
       g.theater += extra;
     } else if (way.land || way.sea) {
-      const room = v('theaterCapacity') * state.frontCap - inTheaterOrComing(state.sides[side]);
       const open = v('seaLiftFloor') + (1 - v('seaLiftFloor')) * control;
       const transport = way.land ? g.initial * v('landShipPerWeek') : member.lift * open;
-      ship(member, Math.min(wanted, g.home, transport, Math.max(0, room)),
-        state.week + Math.max(1, way.weeks), state.week);
+      let load = Math.min(wanted, g.home, transport);
+      // The room left in the theater is only worth counting if something is about to leave.
+      if (load > 0) {
+        const room = v('theaterCapacity') * state.frontCap - inTheaterOrComing(state.sides[side]);
+        load = Math.min(load, Math.max(0, room));
+      }
+      ship(member, load, state.week + Math.max(1, way.weeks), state.week);
     }
 
     if (!member.arrived && g.theater > 0) {
