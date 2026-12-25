@@ -54,7 +54,7 @@ export function makeMember(entry, country, median, way, row) {
       tanks: c.tanks ?? 0,
       aircraft: c.aircraft ?? 0,
       ships: ['carriers', 'amphib', 'cruisers', 'destroyers', 'frigates', 'corvettes', 'subsNuclear',
-        'subsConv'].reduce((total, key) => total + (c[key] ?? 0), 0),
+        'subsConv'].reduce((total, key) => total + (c[key] ?? 0), -(c.subsBallistic ?? 0)), // those do not fight
       carriers: c.carriers ?? 0,
     },
   };

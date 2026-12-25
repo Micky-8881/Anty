@@ -324,20 +324,6 @@ def main(raw):
     bases, sea = build(raw)
     write("airbases.json", bases)
     write("sea.json", sea)
-    path = os.path.join(OUT, "sources.json")
-    with open(path, encoding="utf-8") as handle:
-        sources = json.load(handle)
-    sources.update({
-        "airbases": {"name": "Wikipedia: listas de bases aéreas (China, EE. UU., India, Pakistán, Rusia —incluye las "
-                             "de Crimea ocupada— y Corea del Norte); en unos 80 países, bases elegidas a mano con las "
-                             "coordenadas de airportsdata y Wikipedia; en el resto, aeródromos militares de "
-                             "airportsdata (alguno puede estar cerrado) y aeropuertos civiles", "year": 2026,
-                     "url": "https://en.wikipedia.org/wiki/Lists_of_military_installations", "license": "CC BY-SA 4.0 / MIT"},
-        "searoute": {"name": "searoute: red de rutas marítimas y puertos (para dibujar, no para navegar)",
-                     "year": 2025, "url": "https://pypi.org/project/searoute/", "license": "Apache-2.0"},
-    })
-    with open(path, "w", encoding="utf-8") as handle:
-        json.dump(sources, handle, ensure_ascii=False, indent=1)
     print("air bases:", sum(len(v) for v in bases.values()), "in", len(bases), "countries")
     print("sea nodes:", len(sea["nodes"]), "edges:", len(sea["edges"]) // 3, "countries with ports:", len(sea["ports"]))
 

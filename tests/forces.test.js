@@ -47,6 +47,13 @@ test('adding tanks never lowers ground strength', () => {
   }
 });
 
+test('submarines with ballistic missiles do not fight: they add nothing to the strength at sea', () => {
+  const navy = (country) => forcePool({ ...nothing, ...country }, 30000).navy;
+  assert.ok(navy({ subsNuclear: 4 }) > 0);
+  assert.equal(navy({ subsNuclear: 10, subsBallistic: 6, subsCruise: 1 }), navy({ subsNuclear: 4 }));
+  assert.equal(navy({ subsNuclear: 3, subsBallistic: 3 }), 0);
+});
+
 test('every real country gives finite, non-negative strengths', () => {
   const median = medianSpendPerSoldier(countries);
   assert.ok(median > 5000 && median < 200000, `median=${median}`);

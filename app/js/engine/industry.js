@@ -7,7 +7,8 @@ const WEEKS_PER_YEAR = 52;
 
 export const KINDS = ['tanks', 'aircraft', 'ships', 'shells'];
 
-// Which weight turns each type of ship into points of sea power.
+// Which weight turns each type of ship into points of sea power. The submarines
+// with ballistic missiles (subsBallistic) have none: they do not fight.
 const SHIP_WEIGHT = {
   carriers: 'perCarrier', amphib: 'perAmphib', cruisers: 'perCruiser', destroyers: 'perDestroyer',
   frigates: 'perFrigate', corvettes: 'perCorvette', subsNuclear: 'perSubNuclear', subsConv: 'perSubConv',
@@ -48,7 +49,7 @@ function shells(country, row, ground) {
  * whole army, which set how much ammunition it uses.
  */
 export function productionRate(country, row, ground) {
-  const fleet = Object.entries(row?.ships ?? {});
+  const fleet = Object.entries(row?.ships ?? {}).filter(([type]) => SHIP_WEIGHT[type]);
   return {
     tanks: equipment(row, 'tanks', country.tanks),
     aircraft: equipment(row, 'aircraft', country.aircraft),

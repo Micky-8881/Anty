@@ -31,7 +31,8 @@ export function forcePool(country, median) {
   const air = R.perAircraft * n(c.aircraft);
   const navy = R.perCarrier * n(c.carriers) + R.perCruiser * n(c.cruisers)
     + R.perDestroyer * n(c.destroyers) + R.perFrigate * n(c.frigates)
-    + R.perCorvette * n(c.corvettes) + R.perSubNuclear * n(c.subsNuclear)
+    // Those with ballistic missiles stay hidden and do not fight.
+    + R.perCorvette * n(c.corvettes) + R.perSubNuclear * (n(c.subsNuclear) - n(c.subsBallistic))
     + R.perSubConv * n(c.subsConv) + R.perAmphib * n(c.amphib);
   return {
     ground: ground * quality,

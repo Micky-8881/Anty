@@ -29,8 +29,6 @@ KEPT = {6: (-58.0, 80.0), 7: (-56.5, 76.0)}  # latitudes worth a close look: no 
 BLANK_SEA = (-76.0, 95.0, -59.9)
 FLAT = (2, 5, 20)
 COARSE = 16
-SOURCE = {"name": "NASA Blue Marble: imagen del mundo con relieve y fondo del mar", "year": 2004,
-          "url": "https://visibleearth.nasa.gov/collection/1484/blue-marble", "license": "dominio público"}
 
 
 def mercator_row(lat, size):
@@ -246,12 +244,6 @@ def main(raw):
                                       for level in sorted(levels)}}
     with open(os.path.join(OUT, "index.json"), "w", encoding="utf-8") as handle:
         json.dump(index, handle, separators=(",", ":"))
-    path = os.path.join(HERE, "..", "app", "data", "sources.json")
-    with open(path, encoding="utf-8") as handle:
-        sources = json.load(handle)
-    sources["blue-marble"] = SOURCE
-    with open(path, "w", encoding="utf-8") as handle:
-        json.dump(sources, handle, ensure_ascii=False, indent=1)
 
 
 if __name__ == "__main__":

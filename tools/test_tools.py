@@ -375,7 +375,7 @@ class FleetTests(unittest.TestCase):
         html = """<table class="wikitable"><tr><td colspan="3">Nuclear ballistic missile submarine (1)</td></tr>
           <tr><th>Class</th><th>Boat</th><th>Comm.</th></tr>
           <tr><td>Arihant</td><td>Arighaat</td><td>2024</td></tr></table>"""
-        self.assertEqual(count_table(BeautifulSoup(html, "lxml"), "IND"), {"subsNuclear": 1})
+        self.assertEqual(count_table(BeautifulSoup(html, "lxml"), "IND"), {"subsBallistic": 1})
 
     def test_ships_built_abroad_do_not_count(self):
         from bs4 import BeautifulSoup
@@ -446,6 +446,11 @@ class IndustryTests(unittest.TestCase):
                     self.assertIn(row[kind]["src"], self.sources, f"{cid}.{kind}")
                     self.assertTrue(self.sources[row[kind]["src"]]["url"].startswith("https://"))
 
+    def test_what_the_map_is_drawn_from_is_credited(self):
+        for key in ("airbases", "searoute", "blue-marble", "posts", "ne-places"):
+            self.assertIn(key, sorted(self.sources))
+            self.assertTrue(self.sources[key]["url"].startswith("https://"), key)
+
     def test_ship_commissionings_are_yearly_averages_of_2021_2025(self):
         self.assertGreater(self.rows["CHN"]["ships"]["destroyers"], 2)
         self.assertGreater(self.rows["USA"]["ships"]["subsNuclear"], 0.5)
@@ -458,10 +463,11 @@ class IndustryTests(unittest.TestCase):
             return {kind: round(5 * n) for kind, n in self.rows[cid]["ships"].items()}
         self.assertEqual(total("CHN"), {"carriers": 1, "amphib": 4, "destroyers": 17, "frigates": 10, "corvettes": 9})
         self.assertEqual(total("USA"), {"amphib": 2, "destroyers": 6, "corvettes": 13, "subsNuclear": 5})
-        self.assertEqual(total("RUS"), {"frigates": 1, "corvettes": 8, "subsNuclear": 8, "subsConv": 6})
+        # Four of the Yasen class and four of the Borei class, which carry ballistic missiles.
+        self.assertEqual(total("RUS"), {"frigates": 1, "corvettes": 8, "subsNuclear": 4, "subsBallistic": 4, "subsConv": 6})
         self.assertEqual(total("KOR"), {"amphib": 1, "destroyers": 1, "frigates": 8, "subsConv": 3})
         self.assertEqual(total("IND"), {"carriers": 1, "amphib": 1, "destroyers": 4, "frigates": 3, "corvettes": 3,
-                                        "subsNuclear": 1, "subsConv": 4})
+                                        "subsBallistic": 1, "subsConv": 4})
 
     def test_a_count_that_leaves_ships_out_says_so(self):
         # Destroyers 10, frigates 4 and nuclear submarines 6 are active in the source without a date.

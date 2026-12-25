@@ -14,7 +14,7 @@ import { commitment, present, fight } from './combat.js';
 export { losses };
 
 /** Shape of the war state; a game saved with another one cannot go on. */
-export const STATE_VERSION = 2;
+export const STATE_VERSION = 3;
 
 const P5 = ['USA', 'GBR', 'FRA', 'RUS', 'CHN'];
 const POSTURES = ['ofensiva', 'equilibrada', 'defensiva'];

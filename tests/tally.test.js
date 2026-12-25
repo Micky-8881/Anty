@@ -31,6 +31,18 @@ test('the losses of each country are whole numbers that add up to those of its s
   }
 });
 
+test('submarines with ballistic missiles are never among the ships at risk', () => {
+  const classes = ['carriers', 'amphib', 'cruisers', 'destroyers', 'frigates', 'corvettes', 'subsNuclear', 'subsConv'];
+  for (const [attacker, defender] of [['GBR', 'RUS'], ['FRA', 'IND'], ['CHN', 'USA']]) {
+    const { sides } = war(attacker, defender, 0);
+    for (const [member] of [sides.attacker.members, sides.defender.members]) {
+      const c = data.countries.find(({ id }) => id === member.id);
+      assert.ok(c.subsBallistic > 0);
+      assert.equal(member.counts.ships, classes.reduce((sum, key) => sum + c[key], 0) - c.subsBallistic, member.id);
+    }
+  }
+});
+
 test('the country at war comes first and its allies by what they have lost', () => {
   const [first, ...allies] = casualties(war('RUS', 'POL', 6)).defender;
   assert.equal(first.id, 'POL');

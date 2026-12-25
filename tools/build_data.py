@@ -47,6 +47,16 @@ SOURCES = {
            "url": "https://data.worldbank.org", "license": "CC BY 4.0"},
     "wc": {"name": "world-countries (nombres, fronteras, coordenadas)", "year": 2026,
            "url": "https://github.com/mledoze/countries", "license": "ODbL"},
+    # What the map is drawn from (maps.py and ground.py).
+    "airbases": {"name": "Wikipedia: listas de bases aéreas (China, EE. UU., India, Pakistán, Rusia —incluye las "
+                         "de Crimea ocupada— y Corea del Norte); en unos 80 países, bases elegidas a mano con las "
+                         "coordenadas de airportsdata y Wikipedia; en el resto, aeródromos militares de "
+                         "airportsdata (alguno puede estar cerrado) y aeropuertos civiles", "year": 2026,
+                 "url": "https://en.wikipedia.org/wiki/Lists_of_military_installations", "license": "CC BY-SA 4.0 / MIT"},
+    "searoute": {"name": "searoute: red de rutas marítimas y puertos (para dibujar, no para navegar)",
+                 "year": 2025, "url": "https://pypi.org/project/searoute/", "license": "Apache-2.0"},
+    "blue-marble": {"name": "NASA Blue Marble: imagen del mundo con relieve y fondo del mar", "year": 2004,
+                    "url": "https://visibleearth.nasa.gov/collection/1484/blue-marble", "license": "dominio público"},
 }
 
 REGIONS = {"Asia": "Asia", "Europe": "Europa", "Africa": "África", "Americas": "América",

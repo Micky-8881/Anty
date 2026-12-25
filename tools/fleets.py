@@ -47,10 +47,11 @@ def kind_of(text, cid=None):
                                   "fast attack", "rescue")):
         return None
     if "submarine" in t:
+        if cid in NUCLEAR and ("ballistic" in t or "ssbn" in t):
+            return "subsBallistic"
         if cid in ALL_NUCLEAR:
             return "subsNuclear"
-        nuclear = any(word in t for word in ("nuclear", "ballistic missile", "cruise missile", "ssbn",
-                                             "ssn", "ssgn"))
+        nuclear = any(word in t for word in ("nuclear", "cruise missile", "ssn", "ssgn"))
         if cid not in NUCLEAR or "conventional" in t or "diesel" in t:
             return "subsConv"
         return "subsNuclear" if nuclear else "subsConv"

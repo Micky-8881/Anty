@@ -15,7 +15,7 @@ export const PARAMS = {
   perDestroyer: { value: 3, label: 'Puntos de mar por destructor' },
   perFrigate: { value: 2, label: 'Puntos de mar por fragata' },
   perCorvette: { value: 1, label: 'Puntos de mar por corbeta' },
-  perSubNuclear: { value: 4, label: 'Puntos de mar por submarino nuclear' },
+  perSubNuclear: { value: 4, label: 'Puntos de mar por submarino nuclear (los de misiles balísticos no combaten: cero)' },
   perSubConv: { value: 2, label: 'Puntos de mar por submarino convencional' },
   perAmphib: { value: 0.5, label: 'Puntos de mar por buque anfibio' },
   // Transport across the sea, in soldiers per week

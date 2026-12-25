@@ -32,6 +32,16 @@ test('without a published figure, a producer renews its inventory every 30 years
   assert.equal(rate.tanks.basis, 'renewal');
 });
 
+test('the submarines with ballistic missiles that a country builds do not join the fight', () => {
+  const { ships } = industry.RUS;
+  assert.ok(ships.subsBallistic > 0 && ships.subsNuclear > 0);
+  const { perYear, points } = productionRate(byId.RUS, industry.RUS, 1e6).ships;
+  const { subsBallistic, ...others } = ships;
+  const without = productionRate(byId.RUS, { ...industry.RUS, ships: others }, 1e6).ships;
+  assert.deepEqual([perYear, points], [without.perYear, without.points]);
+  assert.ok(near(perYear, Object.values(others).reduce((sum, n) => sum + n, 0)));
+});
+
 test('a country that builds no tanks gets none', () => {
   const rate = productionRate(byId.FRA, industry.FRA, 1e5);
   assert.equal(rate.tanks.perYear, 0);
