@@ -325,6 +325,40 @@ progress { accent-color: var(--defender); }
 .fleet .lost > * { font-weight: 600; }
 .play-note { font-size: 13px; }
 
+/* the government of a campaign */
+.calm .state { display: flex; align-items: center; gap: 12px 30px; background: linear-gradient(90deg, rgba(255, 195, 77, 0.2), transparent 45%), var(--glass); }
+.calm .state::before { background: var(--amber); }
+.calm .state::after { display: none; }
+.realm-name small { white-space: nowrap; }
+.realm-name { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; align-items: center; min-width: 0; }
+.calm .counters { flex: 1 1 auto; flex-wrap: wrap; justify-content: space-between; gap: 8px 18px; }
+.calm .counters dd { white-space: nowrap; }
+.calm .counters dd small { font: 600 15px/1 var(--display); color: inherit; }
+.rows .total { font-size: 17px; }
+.rows .total dt { font-weight: 600; }
+.rows dt small { display: block; }
+#realm-body section > * + * { margin-top: 10px; }
+#realm-body section + section { margin-top: 20px; }
+#realm-body h3 { margin-top: 0; }
+#realm-body h4 { margin-top: 16px; }
+.lever { padding: 8px 0; border-top: 1px solid var(--rule); }
+#realm-body .lever + .lever { margin-top: 0; }
+.lever .order { align-items: baseline; }
+.lever-do { display: flex; align-items: center; gap: 14px; }
+.lever-do input { flex: 1 1 0; min-width: 0; }
+.lever-do button { flex: none; min-width: 92px; padding: 9px 10px; }
+.lever > small:empty { display: none; }
+.lever > small { display: block; margin-top: 2px; }
+#government .post-foot { display: flex; gap: 8px; }
+#government .post-foot button { flex: 1 1 auto; width: auto; padding: 9px 8px; }
+#attack { width: 100%; background: linear-gradient(180deg, #ff8272, #e0503f); border-color: var(--attacker); box-shadow: 0 0 18px rgba(240, 96, 79, 0.28); color: #1d0703; }
+#attack:hover:not(:disabled) { background: linear-gradient(180deg, #ff9a8c, #ea6353); border-color: #ff9a8c; }
+.aims { list-style: none; margin: 0; padding: 0; }
+.aims button { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; padding: 7px 2px; border: 0; border-top: 1px solid var(--rule); border-radius: 0; text-align: left; }
+.aims button:hover { background: rgba(170, 200, 230, 0.08); }
+.aims small { display: block; }
+.aims strong { flex: none; font-weight: 600; font-variant-numeric: tabular-nums; }
+
 /* diplomacy */
 .standing { margin: 0; padding-left: 18px; }
 .answer { font-weight: 600; }
@@ -507,6 +541,10 @@ thead th.defender { box-shadow: inset 0 -3px 0 var(--defender); }
   .news h2 { font-size: 20px; color: var(--ink); }
   .post { width: auto; }
   .stations { grid-template-columns: repeat(8, minmax(0, 1fr)); }
+  #realm-tabs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .calm .counters { display: grid; grid-template-columns: repeat(3, auto); }
+  #realm-body section + section { margin-top: 0; }
+  #realm-body section { margin-bottom: 20px; }
   .post-body { flex: none; overflow: visible; scrollbar-gutter: auto; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 28px; align-items: start; }
   #sheet { grid-column: 1 / -1; columns: 2; column-gap: 28px; }
   #sheet > * { break-inside: avoid; }
@@ -526,8 +564,9 @@ thead th.defender { box-shadow: inset 0 -3px 0 var(--defender); }
   h1 { grid-area: 1 / 1 / 2 / 3; align-self: center; padding-right: 112px; font-size: 27px; }
   .title p { grid-area: 2 / 1 / 3 / 3; margin: -4px 0 0; }
   #options { display: block; grid-area: 1 / 2; justify-self: end; }
-  .more { display: none; grid-column: 1 / 3; flex-direction: column; align-items: stretch; }
-  .more.open { display: flex; }
+  .more { grid-column: 1 / 3; flex-direction: column; align-items: stretch; }
+  .more:not(.open) > :not(#modes) { display: none; }
+  #modes .segmented label { padding: 7px 6px; }
   .setup .error { grid-column: 1 / 3; }
 
   .map { height: 430px; margin: 0 -14px; border-radius: 0; }
@@ -542,6 +581,10 @@ thead th.defender { box-shadow: inset 0 -3px 0 var(--defender); }
   .duel-name strong { font-size: 20px; }
   .duel-name .long { font-size: 17px; }
   .counters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .calm .theater > .state { flex-direction: column; align-items: stretch; }
+  .calm .counters { gap: 8px 12px; }
+  .calm .counters dd { font-size: 20px; }
+  .calm .counters dt { font-size: 13px; }
   .counters dd { font-size: 21px; }
   .strike { left: 0; right: 74px; top: 8px; padding: 7px 18px 9px; }
   .ring { left: 8px; right: 78px; top: 100px; padding: 10px 12px; }

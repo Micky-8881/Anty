@@ -66,7 +66,9 @@ export function invaded(state, data, landing = null) {
   const entry = front?.from ?? (border.length ? border : [landing ?? approach(state, data).landing]);
   const ground = soil(state.defender, entry, data, `${state.defender}|${front ? 'front' : border.length ? neighbours : entry}`);
   const outside = front?.apart ?? 0;
-  return { ...ground, reach: (share) => ground.reach(Math.max(0, (share - outside) / (1 - outside))), border, neighbours };
+  // In a campaign a part of the country can be held already: the war is for the rest.
+  const had = data.held?.[state.defender] ?? 0;
+  return { ...ground, reach: (share) => ground.reach(Math.max(0, (had + (1 - had) * share - outside) / (1 - outside))), border, neighbours };
 }
 
 // The first places of a list that are at least `apart` km from each other and from `others`.

@@ -40,8 +40,8 @@ const WORTH = [
   [['cargo', 'tank', 'truck'], 'soldiers', 'Cada icono de tropas', ['soldado', 'soldados']],
 ];
 
-/** What the icons and the colours of the map mean; `usa` when the bases of the United States are on it, `deal` the land that changes hands. */
-export function renderLegend(root, scene, { icon, usa, deal = null }) {
+/** What the icons and the colours of the map mean; `usa` when the bases of the United States are on it, `deal` the land that changes hands, `lands` when a campaign holds some. */
+export function renderLegend(root, scene, { icon, usa, deal = null, lands = false }) {
   const shapes = present(scene);
   const worth = WORTH.filter(([some]) => some.some((shape) => shapes.includes(shape)))
     .map(([, unit, what, [one, many]]) => `<li>${what} = ${num(scene.unit[unit])} ${scene.unit[unit] === 1 ? one : many}</li>`);
@@ -52,6 +52,7 @@ export function renderLegend(root, scene, { icon, usa, deal = null }) {
       <li><i class="attacker"></i>Bando atacante</li><li><i class="defender"></i>Bando defensor</li>
       <li><i class="support"></i>Borde a trazos: solo envía material</li>
       ${scene.occupied.share[1] >= 0.005 && deal?.stage !== 'signed' ? `<li><i class="held"></i>Zona ocupada${deal?.stage === 'held' ? ', sin tratado' : ''}</li>` : ''}
+      ${lands ? '<li><i class="ceded"></i>Tierra conquistada</li>' : ''}
       ${deal && deal.stage !== 'held' ? `<li><i class="ceded ${deal.side}"></i>Tierra que ${deal.stage === 'signed' ? 'cambia' : 'cambiaría'} de país</li>` : ''}
       ${scene.roads.length ? '<li><i class="road"></i>Columna hacia el frente</li>' : ''}
       ${scene.subs.some((sub) => sub.contact === undefined) ? '<li><i class="sonar"></i>Submarino que solo ve su bando</li>' : ''}

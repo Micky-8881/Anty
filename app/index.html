@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Simulador de guerra</title>
-<meta name="claude:search" content="Juego de simulación de una guerra entre dos países con cifras militares reales y su fuente. Eliges tu país y el rival, ves en un globo satelital quién entra por tratado y cómo se mueven aviones, buques y submarinos, con sus explosiones, las columnas de tanques, el territorio ocupado, el primer golpe del atacante y las bajas de militares y civiles. Hay una alerta nuclear por niveles y el teléfono rojo entre Estados Unidos y Rusia para bajarla. Mandas cada semana desde un puesto de mando con ocho estaciones, comparas la tecnología y la industria de cada país, o simulas mil guerras para ver las probabilidades. Es un modelo de juego, no una predicción.">
+<meta name="claude:search" content="Juego de simulación de una guerra entre dos países con cifras militares reales y su fuente. Eliges tu país y el rival, ves en un globo satelital quién entra por tratado y cómo se mueven aviones, buques y submarinos, con sus explosiones, las columnas de tanques, el territorio ocupado, el primer golpe del atacante y las bajas de militares y civiles. Hay una alerta nuclear por niveles y el teléfono rojo entre Estados Unidos y Rusia para bajarla. Mandas cada semana desde un puesto de mando con ocho estaciones, comparas la tecnología y la industria de cada país, simulas mil guerras para ver las probabilidades, o juegas una campaña: conquistas países e inviertes en industria civil y militar para crecer. Es un modelo de juego, no una predicción.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
@@ -24,23 +24,24 @@
       </div>
       <span class="versus" aria-hidden="true">VS</span>
       <div class="pick" id="pick-rival">
-        <label for="rival">Rival</label>
+        <label for="rival" id="rival-label">Rival</label>
         <select id="rival"></select>
       </div>
       <button type="button" id="options" aria-expanded="false" aria-controls="more">Opciones</button>
       <div class="more" id="more">
-        <fieldset>
-          <legend>¿Quién ataca?</legend>
-          <div class="segmented">
-            <label><input type="radio" name="who" id="who-me" value="me"> Tú</label>
-            <label><input type="radio" name="who" id="who-rival" value="rival" checked> El rival</label>
-          </div>
-        </fieldset>
-        <fieldset>
+        <fieldset id="modes">
           <legend>Modo</legend>
           <div class="segmented">
             <label><input type="radio" name="mode" id="mode-command" value="command" checked> Comandante</label>
             <label><input type="radio" name="mode" id="mode-auto" value="auto"> Automático</label>
+            <label><input type="radio" name="mode" id="mode-conquest" value="conquest"> Conquista</label>
+          </div>
+        </fieldset>
+        <fieldset id="who">
+          <legend>¿Quién ataca?</legend>
+          <div class="segmented">
+            <label><input type="radio" name="who" id="who-me" value="me"> Tú</label>
+            <label><input type="radio" name="who" id="who-rival" value="rival" checked> El rival</label>
           </div>
         </fieldset>
         <label class="toggle"><input type="checkbox" id="nuclear" checked> Armas nucleares</label>
@@ -83,6 +84,7 @@
       <section class="ending glass" id="ending" aria-label="Cómo terminó la guerra" tabindex="-1" hidden></section>
       <section class="news glass" id="news" aria-label="Parte de la semana" aria-live="polite" tabindex="0"></section>
       <section class="post glass" id="post" aria-labelledby="post-title"></section>
+      <section class="post glass" id="government" aria-labelledby="realm-title" hidden></section>
     </section>
 
     <div class="below">

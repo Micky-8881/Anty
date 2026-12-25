@@ -7,6 +7,7 @@ export function renderAbout(element, { sources, treaties, context, industry, air
     .map((p) => `<tr><td>${escapeHtml(p.label)}</td><td>${exact(p.value)}</td></tr>`)
     .join('');
   const link = (url, name) => `<a href="${url}" target="_blank" rel="noopener">${escapeHtml(name)}</a>`;
+  const cite = (id, name) => link(sources[id].url, name);
   // Figures read only in what the press says, not in the page of whoever measured them.
   const press = new Set(Object.values(industry).flatMap(({ tanks, aircraft, shells }) => [tanks, aircraft, shells])
     .filter((figure) => figure?.press).map((figure) => figure.src));
@@ -58,6 +59,15 @@ export function renderAbout(element, { sources, treaties, context, industry, air
       <p>Los tratados de defensa actúan solos, y solo a favor del país atacado: el artículo 5 de la ${link('https://www.nato.int/cps/en/natohq/110496.htm', 'OTAN')}, que se ha invocado una vez (en 2001), o el artículo 42.7 de la ${link('https://www.europarl.europa.eu/thinktank/en/document/EPRS_BRI(2015)572799', 'Unión Europea')}, que Francia invocó en 2015. Ningún tratado obliga a atacar.</p>
       <p>Por eso los demás los eliges tú. Antes de la guerra puedes sumar una alianza o un país a cualquier bando para que combata desde el principio o para que solo envíe material, y quitar a quien quieras. Durante la guerra puedes llamarlos y cada país decide por su cuenta: la probabilidad es una regla del juego. Quien ataca convence a pocos, y una resolución del Consejo de Seguridad ayuda mucho. En la vida real ha pasado así: en 1991, con una resolución, ${link('https://en.wikipedia.org/wiki/Coalition_of_the_Gulf_War', 'unos 42 países')} formaron la coalición contra Irak; en 2003, sin ella, ${link('https://en.wikipedia.org/wiki/Coalition_of_the_willing_(Iraq_War)', '4 de los 48')} que apoyaban la invasión enviaron tropas a invadir. La OTAN también ha atacado sin ser atacada: bombardeó Yugoslavia en ${link('https://www.nato.int/cps/en/natohq/topics_49602.htm', '1999')} sin permiso del Consejo.</p>
       <p>Un país que sumas por su nombre deja sus otros compromisos. Uno que entra con su alianza no pelea contra quien está obligado a defender, y si está en dos alianzas de bandos opuestos no entra. La computadora no llama a otros países.</p>
+    </details>
+    <details>
+      <summary>Conquista: dinero, industria y países tomados</summary>
+      <p>Empiezas con las cifras reales de tu país y un año de ingresos: el ${pct(PARAMS.chestShare.value)} de tu PIB. Es lo que Rusia sumó a su gasto militar en la guerra: del 3,6\u00a0% del PIB en 2021 al 7,5\u00a0% en 2025, según el ${cite('wb-milex', 'Banco Mundial')}. Tu presupuesto militar normal no pasa por la caja: mantiene lo que ya tienes.</p>
+      <p>Producir 1 dólar más al año cuesta invertir ${PARAMS.icor.value}, como en la India y Vietnam de 2010 a 2019 (${cite('wb-investment', 'inversión')} entre ${cite('wb-growth', 'crecimiento')}). Una fábrica de armas cuesta lo mismo por cada dólar que produce y como mucho dobla su capacidad cada año. Estados Unidos fue más rápido: pasó de ${cite('usa-aircraft-ww2', '18.466 aviones en 1941 a 96.270 en 1944')}.</p>
+      <p>Los precios son reales, cada uno de su año y sin sumar la inflación: ${cite('price-tank', 'un tanque K2')}, ${cite('price-aircraft', 'un caza F-35A')}, ${cite('price-frigate', 'una fragata FREMM')} y ${cite('price-amphib', 'un buque de la clase San Antonio')}. Importar cuesta ${exact(PARAMS.importFactor.value)} veces más, que es lo que pagó Polonia por sus K2 con formación y munición. Lo que haces en tus fábricas cuesta según los precios de tu país, como en el resto del juego.</p>
+      <p>De la tierra conquistada entra al año el ${pct(PARAMS.tributeShare.value)} de su PIB. Al principio rinde al ${pct(PARAMS.landYield.value)} y llega a todo en ${PARAMS.integrationYears.value} años si está bien vigilada; si no, puede sublevarse. Un gobierno normal recauda de media el ${cite('wb-revenue', '29\u00a0% del PIB')}. De un país anexionado recibes además su gente, sus fábricas y el ${pct(PARAMS.capturedShare.value)} de los tanques y aviones que le queden.</p>
+      <p>El rechazo mundial es una regla del juego. Sube con cada guerra y mucho más si te quedas con un país sin tratado, quita hasta el ${pct(PARAMS.alarmIncome.value)} de tus ingresos y hace que los vecinos, y desde ${PARAMS.fearPowers.value} también las grandes potencias, defiendan a tu próximo objetivo.</p>
+      <p>Para simplificar, siempre atacas tú, nadie te declara la guerra y los demás países no crecen con los años.</p>
     </details>
     <details>
       <summary>Mesa de paz y territorio</summary>

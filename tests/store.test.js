@@ -4,6 +4,8 @@ import { readFileSync } from 'node:fs';
 import { createWar, playWeek, proposeCeasefire, askPartner } from '../app/js/engine/campaign.js';
 import { act } from '../app/js/engine/statecraft.js';
 import { play, replay } from '../app/js/engine/replay.js';
+import { act as act_, createRealm, wait, warConfig } from '../app/js/engine/realm.js';
+import { worldOf } from '../app/js/engine/world.js';
 import { createStore, pack, unpack } from '../app/js/ui/store.js';
 import { newSetup, configOf, sideOf, checkedSetup } from '../app/js/ui/setup.js';
 
@@ -121,4 +123,45 @@ test('without storage, or with one that fails, the game goes on without saving',
     assert.equal(store.save({ a: 1 }), false);
   }
   assert.equal(createStore(memory({ 'simulador-de-guerra': '{roto' })).load(), null);
+});
+
+// ----------------------------------------------------------- campaigns
+
+const conquest = { ...newSetup(), me: 'PER', rival: 'BOL', who: 'me', mode: 'conquest' };
+const attack = { land: 1, air: 1, sea: 1, posture: 'ofensiva' };
+const empire = () => wait(act_({ ...createRealm({ you: 'PER' }, data), lands: { ECU: { share: 1, loose: 1, grown: 0 } } },
+  { do: 'civil', money: 5000 }, data), 26, data);
+
+test('a campaign is saved with its war, played on the world it has made', () => {
+  const realm = empire();
+  const world = worldOf(data, realm);
+  let war = createWar(warConfig(realm, 'BOL', data), world);
+  const made = [];
+  for (let i = 0; i < 4; i++) {
+    war = play(war, 'attacker', { do: 'week', orders: attack }, world).state;
+    made.push({ do: 'week', orders: attack });
+  }
+  const game = pack({ setup: conquest, moves: made, orders: attack, war, realm, fighting: true });
+  const back = unpack(JSON.parse(JSON.stringify(game)), data);
+  assert.deepEqual(back.war, war);
+  assert.deepEqual([back.realm, back.fighting, back.setup.mode], [realm, true, 'conquest']);
+  // At peace there is only the realm and who it looks at.
+  const calm = pack({ setup: conquest, moves: [], orders: attack, war: createWar(warConfig(realm, 'BOL', data), world), realm, fighting: false });
+  assert.deepEqual(unpack(JSON.parse(JSON.stringify(calm)), data).realm, realm);
+  // While another mode is played it is kept aside.
+  const plain = createWar(config, data);
+  const aside = unpack(JSON.parse(JSON.stringify(pack({ setup, moves: [], orders: attack, war: plain, realm, fighting: false }))), data);
+  assert.deepEqual([aside.realm, aside.war], [realm, plain]);
+});
+
+test('a campaign that is broken or of other rules is not used', () => {
+  const realm = empire();
+  const war = createWar(warConfig(realm, 'BOL', data), worldOf(data, realm));
+  const game = JSON.parse(JSON.stringify(pack({ setup: conquest, moves: [], orders: attack, war, realm, fighting: false })));
+  assert.ok(unpack(game, data));
+  for (const wrong of [{ version: 0 }, { you: 'XXX' }, { chest: 'mucho' }, { chest: null }, { lands: { ECU: { share: 7, loose: 0, grown: 0 } } }, { works: 3 }, { left: null }]) {
+    assert.equal(unpack({ ...game, realm: { ...game.realm, ...wrong } }, data), null, JSON.stringify(wrong));
+  }
+  assert.equal(unpack({ ...game, realm: undefined }, data), null);
+  assert.equal(unpack({ ...game, setup: { ...game.setup, me: 'CHL' } }, data), null); // another country's campaign
 });

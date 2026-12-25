@@ -78,7 +78,7 @@ export function createPost(root, { byId, data, advance, restart, ordered, call, 
     $(first).classList.remove('later');
     $(last).classList.add('later');
     $('.post-foot').hidden = !playing;
-    $('#advance').textContent = settling() ? 'Ir a la mesa de paz' : war.over ? 'Otra partida' : 'Dar órdenes y avanzar';
+    $('#advance').textContent = settling() ? 'Ir a la mesa de paz' : war.over ? (game.campaign ? 'Volver a tu país' : 'Otra partida') : 'Dar órdenes y avanzar';
     const body = $('#station');
     if (playing) {
       body.setAttribute('role', 'tabpanel');
@@ -154,7 +154,7 @@ export function createPost(root, { byId, data, advance, restart, ordered, call, 
   });
 
   return {
-    /** next = { war, orders, side, mode, kept (whether the game can be saved) }. */
+    /** next = { war, orders, side, mode, kept (whether the game can be saved), campaign (whether the war is of one) }. */
     render(next) {
       game = next;
       draw();

@@ -39,7 +39,7 @@ const slider = (key, label, { orders, war }) => `<fieldset class="orders" ${war.
 const inWords = (orders) => `postura ${orders.posture}, ejército al ${pct(orders.land)}, aviación al ${pct(orders.air)} y flota al ${pct(orders.sea)}`;
 
 // Who fights with each side and who helps it before the first week, and the way to change it.
-function alliances(war, name) {
+function alliances(war, name, campaign) {
   const some = (members) => {
     const names = members.sort((x, y) => y.milex - x.milex).map((m) => name(m.id));
     return names.length ? list(names.length > 3 ? [...names.slice(0, 2), `${names.length - 2} países más`] : names) : 'nadie';
@@ -50,10 +50,10 @@ function alliances(war, name) {
       helpers.length ? ` <br>Envían material: <b>${some(helpers)}</b>` : ''}</li>`;
   });
   return `<div class="alliances"><h3>Alianzas</h3><ul>${said.join('')}</ul>
-    <button type="button" id="alliances">Elegir quién apoya a cada bando</button></div>`;
+    ${campaign ? '' : '<button type="button" id="alliances">Elegir quién apoya a cada bando</button>'}</div>`;
 }
 
-function general({ war, orders, side, rival, me, foe, name, kept }) {
+function general({ war, orders, side, rival, me, foe, name, kept, campaign }) {
   const advice = aiOrders(war, side);
   const same = ['land', 'air', 'sea', 'posture'].every((key) => advice[key] === orders[key]);
   const morale = (who, s) => meter(`Moral de ${who}`, Math.round(war.sides[s].morale), war.sides[s].morale / 100, s);
@@ -62,7 +62,7 @@ function general({ war, orders, side, rival, me, foe, name, kept }) {
   const land = peace?.signed && peace.land > 0
     ? meter(`Territorio que cede ${name(war[other(peace.winner)])}`, pct1(peace.land), peace.land, peace.winner)
     : meter(`Territorio de ${name(war.defender)} ocupado`, pct1(held), held, 'attacker');
-  return `${war.week || war.over ? '' : alliances(war, name)}<h3>Cómo ${war.over ? 'terminó' : 'va'} la guerra</h3>
+  return `${war.week || war.over ? '' : alliances(war, name, campaign)}<h3>Cómo ${war.over ? 'terminó' : 'va'} la guerra</h3>
     ${land}
     ${morale(me, side)}${morale(foe, rival)}
     ${hint(`Pierde quien se queda sin moral. El atacante también gana si ocupa el ${pct(R.objective)} del territorio.`)}
@@ -74,7 +74,7 @@ function general({ war, orders, side, rival, me, foe, name, kept }) {
     ${war.over ? '' : `<p class="advice">${same ? 'Tus órdenes son las que propone el Estado Mayor.'
     : `El Estado Mayor propone ${inWords(advice)}. <button type="button" id="advice">Seguir el consejo</button>`}</p>`}
     ${war.over ? '' : `<div class="actions"><button type="button" id="advance4">Avanzar 4 semanas</button>
-      <button type="button" id="restart">Otra partida</button></div>`}
+      <button type="button" id="restart">${!campaign ? 'Otra partida' : war.week ? 'Retirarte de la guerra' : 'No atacar todavía'}</button></div>`}
     ${hint(kept ? 'La partida se guarda sola en este navegador.' : 'Este navegador no permite guardar la partida: se pierde al cerrar la página.')}`;
 }
 
@@ -267,10 +267,10 @@ export const STATIONS = [
  * What a station needs to know of a game { war, orders, side, kept (whether it
  * can be saved) }; icon(shape, side) gives the address of a picture.
  */
-export function survey({ war, orders, side, kept }, { byId, data, icon }) {
+export function survey({ war, orders, side, kept, campaign }, { byId, data, icon }) {
   const rival = other(side);
   const name = (id) => escapeHtml(byId[id].name);
-  return { war, orders, side, rival, kept, byId, data, icon, name, me: name(war[side]), foe: name(war[rival]),
+  return { war, orders, side, rival, kept, campaign, byId, data, icon, name, me: name(war[side]), foe: name(war[rival]),
     flag: (id) => `<b><span aria-hidden="true">${byId[id].flag}</span> ${name(id)}</b>`,
     mine: deployed(war, side), theirs: deployed(war, rival) };
 }

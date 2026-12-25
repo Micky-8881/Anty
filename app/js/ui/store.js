@@ -3,6 +3,8 @@
 // out the same. It stays in this browser.
 import { STATE_VERSION, losses } from '../engine/campaign.js';
 import { replay } from '../engine/replay.js';
+import { checkedRealm, warConfig } from '../engine/realm.js';
+import { worldOf } from '../engine/world.js';
 import { checkedSetup, configOf, sideOf } from './setup.js';
 
 const KEY = 'simulador-de-guerra';
@@ -18,12 +20,17 @@ const share = (x) => typeof x === 'number' && x >= 0 && x <= 1;
 const valid = (orders) => Boolean(orders) && ['land', 'air', 'sea'].every((key) => share(orders[key]))
   && POSTURES.includes(orders.posture);
 
-/** game = { setup, moves, orders, war } → what is saved. */
-export const pack = ({ setup, moves, orders, war }) => ({ version: STATE_VERSION, setup, moves, orders, check: stamp(war) });
+/**
+ * game = { setup, moves, orders, war, realm, fighting } → what is saved. `realm`
+ * is the campaign, if there is one, and `fighting` whether one of its wars is
+ * under way; if not, `war` is only the one that is being thought about.
+ */
+export const pack = ({ setup, moves, orders, war, realm, fighting }) => (
+  { version: STATE_VERSION, setup, moves, orders, check: stamp(war), ...(realm && { realm, fighting }) });
 
 /**
- * The saved game played again, { setup, war, moves, orders }, or null when it
- * is broken, of another version, or the rules or the figures changed since.
+ * The saved game played again, { setup, war, moves, orders, realm, fighting }, or
+ * null when it is broken, of another version, or the rules or the figures changed since.
  */
 export function unpack(saved, data) {
   try {
@@ -31,8 +38,13 @@ export function unpack(saved, data) {
     const setup = checkedSetup(saved.setup, data.countries);
     if (version !== STATE_VERSION || !setup || setup.me === setup.rival || !valid(orders)) return null;
     if (moves.some((move) => move.do === 'week' && !valid(move.orders))) return null;
-    const war = replay(configOf(setup), sideOf(setup), moves, data);
-    return stamp(war) === check ? { setup, war, moves, orders } : null;
+    const realm = saved.realm ? checkedRealm(saved.realm, data) : null;
+    if (saved.realm && !realm) return null;
+    const conquest = setup.mode === 'conquest';
+    if (conquest && realm?.you !== setup.me) return null;
+    const war = conquest ? replay(warConfig(realm, setup.rival, data), 'attacker', moves, worldOf(data, realm))
+      : replay(configOf(setup), sideOf(setup), moves, data);
+    return stamp(war) === check ? { setup, war, moves, orders, ...(realm && { realm, fighting: conquest && saved.fighting === true }) } : null;
   } catch {
     return null;
   }

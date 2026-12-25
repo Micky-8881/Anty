@@ -244,6 +244,7 @@ export function createStill({ byId, land, outlines, bases }) {
       for (const [side, members] of sides) {
         for (const member of [...members].reverse()) territory(c, camera, member, side, plain);
       }
+      for (const { id } of (view.lands ?? []).filter(({ whole }) => whole)) territory(c, camera, { id, role: 'principal' }, 'attacker', plain);
       const { km, before } = scene.occupied;
       const { deal } = view;
       const agreed = deal && deal.stage !== 'held' ? deal : null;
@@ -251,6 +252,8 @@ export function createStill({ byId, land, outlines, bases }) {
       // Once the peace is signed nothing is occupied any more.
       if (deal?.stage !== 'signed') occupation(c, camera, view.defenderId, scene.occupied, still ? km : Math.min(km, before), { edge: still && !agreed });
       if (agreed) occupation(c, camera, agreed.id, agreed, agreed.km, { side: agreed.side, ceded: true });
+      // What a campaign holds of other countries since before this war.
+      for (const strip of (view.lands ?? []).filter(({ whole }) => !whole)) occupation(c, camera, strip.id, strip, strip.km, { ceded: true });
       for (const [side, members] of sides) for (const member of members) islet(c, camera, member, side);
 
       c.save();
@@ -307,8 +310,9 @@ export function createStill({ byId, land, outlines, bases }) {
         const covered = (boxes) => boxes.filter((other) => over(box, other)).length;
         return covered(icons) + 5 * covered(shields) + 9 * covered(names.map((n) => n.box));
       };
+      const whole = deal?.stage === 'held' && deal.share >= 1;
       const held = agreed ? share(c, camera, agreed, agreed.share, agreed.stage === 'signed' ? 'Cedido' : 'Se cedería', free, covers)
-        : share(c, camera, scene.occupied, scene.occupied.share[1], deal ? 'Sin tratado' : 'Ocupado', free, covers);
+        : share(c, camera, scene.occupied, scene.occupied.share[1], whole ? 'Anexionado' : deal ? 'Sin tratado' : 'Ocupado', free, covers);
       if (plain) return { spots, names, held };
 
       // The names of the headquarters and, where there is room left, of the bases.

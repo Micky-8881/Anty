@@ -34,6 +34,10 @@ export function settlement(war, byId) {
       text: `${giver} firma la paz y cede a ${taker} el ${pct1(land).replace('\u00a0', ' ')} de su territorio: ${where}.${
         war.peace.held > land ? ` ${taker} devuelve el resto de lo que ocupaba.` : ''}` };
   }
+  if (land >= 1) {
+    return { kind: 'held', title: 'Anexión',
+      text: `${taker} se anexiona todo ${giver}: ${where}. La ONU no reconoce las anexiones por la fuerza, y vigilarlo pide ${num(watch)} soldados.` };
+  }
   if (land > 0) {
     return { kind: 'held', title: 'Ocupación sin tratado',
       text: `${taker} se queda con el ${pct1(land).replace('\u00a0', ' ')} de ${giver}: ${where}. La ONU no reconoce como propia la tierra tomada por la fuerza, y vigilarla pide ${num(watch)} soldados.` };
@@ -46,6 +50,7 @@ export function settlement(war, byId) {
 /** The line of the scoreboard on the land. */
 export function standing(war) {
   const { peace } = war;
+  if (peace?.closed && !peace.signed && peace.land >= 1) return 'Anexionado';
   if (!peace?.closed || !peace.signed) return `Ocupado ${pct1(occupiedNow(war))}`;
   return peace.land > 0 ? `Cedido ${pct1(peace.land)}` : 'Paz firmada';
 }
@@ -70,12 +75,15 @@ const CASES = {
     url: 'https://encyclopedia.ushmm.org/content/en/article/treaty-of-versailles', source: 'Tratado de Versalles' },
   truce: { text: 'Pasó en Corea en 1953: hubo armisticio, nunca un tratado de paz, y la línea del frente hace de frontera.',
     url: 'https://en.wikipedia.org/wiki/Korean_Armistice_Agreement', source: 'Armisticio de Corea' },
+  annexed: { text: 'Pasó en 1990: Irak se anexionó Kuwait y el Consejo de Seguridad declaró ilegal la anexión, por unanimidad. Una coalición lo echó en 1991.',
+    url: 'https://en.wikipedia.org/wiki/United_Nations_Security_Council_Resolution_662', source: 'Resolución 662' },
   held: { text: 'Pasa con el Golán, que Israel anexó en 1981, y con las regiones de Ucrania que Rusia anexó en 2014 y 2022: la ONU no lo reconoce.',
     url: 'https://news.un.org/story/2022/10/1129492', source: 'Votación de la ONU' },
 };
 
 /** The real case that `land` looks like: { text, url, source }. */
 export function precedent({ peace }, land) {
+  if (peace.closed && !peace.signed && peace.land >= 1) return CASES.annexed;
   if (peace.closed && !peace.signed) return peace.land > 0 ? CASES.held : CASES.truce;
   if (!(land > 0)) return CASES.back;
   if (!peace.victory) return CASES.truce;

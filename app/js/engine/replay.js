@@ -1,7 +1,7 @@
 // Plays a war again from what the player decided. A move is one decision:
 // { do: 'week', orders }, { do: 'alto' }, { do: 'combatir', target }, one of the
 // diplomatic actions of statecraft.js, { do: kind, target }, or one at the peace
-// table, { do: 'paz' | 'ofrecer', land }, { do: 'firmar' } or { do: 'levantarse' }.
+// table, { do: 'paz' | 'ofrecer', land }, { do: 'firmar' }, { do: 'anexar' } or { do: 'levantarse' }.
 import { createWar, playWeek, proposeCeasefire, askPartner } from './campaign.js';
 import { negotiate } from './peace.js';
 import { act } from './statecraft.js';
@@ -13,6 +13,7 @@ export function play(war, side, move, data) {
     case 'alto': return proposeCeasefire(war, side);
     case 'combatir': return askPartner(war, side, move.target);
     case 'paz':
+    case 'anexar':
     case 'ofrecer':
     case 'firmar':
     case 'levantarse': return negotiate(war, side, move);

@@ -1236,6 +1236,7 @@ test('the last panel says what is assumed, what the map shows and which figures 
   assert.doesNotMatch(about, /Banco Mundial[^\n]*según prensa/);
   assert.match(about, /Blue Marble, de la NASA[\s\S]*Los cuarteles de 31 países son reales[\s\S]*De 27 países[\s\S]*posiciones[\s\S]*Crimea/);
   assert.match(about, /renueva su inventario/);
+  assert.match(about, /Conquista: dinero[\s\S]*el 4\s% de tu PIB[\s\S]*Producir 1 dólar más al año cuesta invertir 5[\s\S]*un tanque K2[\s\S]*siempre atacas tú/);
   assert.match(about, /13 tipos de armamento[\s\S]*20 soldados por cada 1\.000 habitantes[\s\S]*al borde[\s\S]*nunca fue un teléfono/);
   await page.close();
 });
@@ -1291,3 +1292,140 @@ test('with reduced motion the nuclear attack is not animated and the card comes 
   assert.deepEqual(errors, []);
   await page.close();
 });
+
+// --------------------------------------------------------- the campaign
+
+// Moves a slider of the government to a part of its way and presses its button.
+async function lever(page, id, part) {
+  await page.$eval(`#lever-${id}`, (slider, to) => {
+    slider.value = Math.round(to * slider.max);
+    slider.dispatchEvent(new Event('input', { bubbles: true }));
+  }, part);
+  await page.click(`#lever-${id}-go`);
+}
+async function campaign(width, you, target) {
+  const opened = await open(width, { reducedMotion: 'reduce' });
+  await opened.page.selectOption('#me', you);
+  await opened.page.selectOption('#rival', target);
+  await opened.page.check('#mode-conquest');
+  await opened.page.waitForSelector('#government:not([hidden])');
+  return opened;
+}
+
+test('in a campaign what is invested and bought leaves the chest and comes with time', async () => {
+  const { page, errors } = await campaign(1280, 'BRA', 'URY');
+  const before = [await text(page, '#chest'), await text(page, '#income')];
+  assert.match(before[0], /millones de US\$/);
+  assert.equal(await page.isVisible('#who'), false); // one always attacks
+  assert.equal(await page.isVisible('#post'), false);
+  assert.equal(await page.isDisabled('#lever-civil-go'), true);
+  await lever(page, 'civil', 0.4);
+  assert.notEqual(await text(page, '#chest'), before[0]);
+  assert.equal(await text(page, '#income'), before[1]); // not yet
+  assert.match(await text(page, '#realm-body'), /En camino\s+Industria civil: \+/);
+  assert.equal(await page.isDisabled('#me'), true); // the campaign has begun
+  await page.click('#realm-army');
+  await lever(page, 'buy-tanks', 0.2);
+  await lever(page, 'recruit', 0.3);
+  assert.match(await text(page, '#realm-body'), /soldados en formación[\s\S]*Tanques pedidos/);
+  await page.click('#pass-year');
+  assert.match(await text(page, '#realm-date'), /Año 2, mes 1/);
+  assert.match(await text(page, '#news'), /industria civil produce [\d.]+ millones/);
+  await page.click('#realm-money');
+  assert.notEqual(await text(page, '#income'), before[1]);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('in a campaign a country can be conquered whole, and the campaign goes on when the page is opened again', async () => {
+  const { page, errors } = await campaign(1280, 'BRA', 'URY');
+  await page.click('#realm-army');
+  await lever(page, 'recruit', 0.3);
+  await page.click('#pass-year');
+  await page.click('#realm-targets');
+  await page.waitForFunction(() => /\d/.test(document.querySelector('#chance strong')?.textContent));
+  await page.click('#attack');
+  assert.equal(await page.isVisible('#government'), false);
+  for (const id of ['#me', '#rival', '#nuclear', '#modes']) assert.equal(await page.locator(id).evaluate((e) => e.disabled), true, id);
+  await page.click('#restart'); // second thoughts before the first week
+  assert.equal(await page.isVisible('#government'), true);
+  await page.click('#realm-targets');
+  await page.click('#attack');
+  await page.click('#advance');
+  await page.click('#restart'); // and out of it halfway, with a second touch
+  assert.equal(await page.isVisible('#government'), false);
+  assert.match(await text(page, '#restart'), /otra vez/);
+  await page.click('#restart');
+  assert.match(await text(page, '#news'), /Te retiras de la guerra contra Uruguay/);
+  assert.equal(await page.inputValue('#rival'), 'URY');
+  await page.click('#realm-targets');
+  await page.click('#attack');
+  for (let i = 0; i < 80 && !(await page.isVisible('#peace')); i++) await page.click('#advance');
+  await page.click('#peace-annex');
+  assert.match(await text(page, '#ending'), /se anexiona todo Uruguay/);
+  await page.click('[data-end="again"]');
+  const seen = async () => {
+    assert.equal(await text(page, '#bar-lands'), '1');
+    assert.match(await text(page, '#news'), /Te anexionas Uruguay/);
+    assert.equal(await page.locator('#rival option[value="URY"]').evaluate((option) => option.disabled), true);
+    assert.notEqual(await page.inputValue('#rival'), 'URY'); // it looks at the next one
+    assert.match(await page.locator('#legend').textContent(), /Tierra conquistada/);
+  };
+  await seen();
+  assert.match(await text(page, '#realm-body'), /Uruguay[\s\S]*rinde al 30\s%/);
+  await page.reload();
+  await page.waitForSelector('html[data-ready]');
+  await seen();
+  assert.equal(await page.inputValue('#me'), 'BRA');
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('a campaign waits while another mode is played, and to leave it one touches twice', async () => {
+  const { page, errors } = await campaign(1280, 'PER', 'BOL');
+  await page.click('#pass-year');
+  await page.check('#mode-auto');
+  assert.equal(await page.isVisible('#government'), false);
+  assert.equal(await page.isDisabled('#me'), false);
+  await page.selectOption('#me', 'FRA');
+  await page.check('#mode-conquest');
+  assert.equal(await page.inputValue('#me'), 'PER');
+  assert.match(await text(page, '#realm-date'), /Año 2/);
+  await page.click('#realm-empire');
+  await page.click('#afresh');
+  assert.match(await text(page, '#realm-date'), /Año 2/);
+  await page.click('#afresh');
+  assert.match(await text(page, '#realm-date'), /Año 1, mes 1/);
+  await page.selectOption('#me', 'CHL');
+  assert.match(await text(page, '#state'), /CHILE/i);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('in a campaign the targets say the chance of each one and which have no way to them', async () => {
+  const { page, errors } = await campaign(1280, 'PER', 'PRY');
+  await page.click('#realm-targets');
+  await page.waitForFunction(() => /no tiene camino/.test(document.querySelector('#chance').textContent));
+  await page.waitForFunction(() => [...document.querySelectorAll('[data-odds]')].every((cell) => /%|sin camino/.test(cell.textContent)));
+  await page.click('[data-aim="ECU"]');
+  assert.equal(await page.inputValue('#rival'), 'ECU');
+  await page.waitForFunction(() => /%/.test(document.querySelector('#chance').textContent));
+  assert.match(await text(page, '#realm-body'), /Ecuador[\s\S]*Soldados para vigilarlo[\s\S]*Atacar a Ecuador/);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+for (const width of [390, 820, 1180]) {
+  test(`a campaign fits in ${width} px`, async () => {
+    const { page, errors } = await campaign(width, 'USA', 'MEX');
+    for (const tab of ['money', 'army', 'targets', 'empire']) {
+      await page.click(`#realm-${tab}`);
+      assert.ok((await sideways(page)) <= 0, tab);
+      const wide = await page.evaluate(() => [...document.querySelectorAll('#state dd, #government *')]
+        .filter((e) => e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).display !== 'inline' && !e.closest('.stations')).map((e) => e.outerHTML.slice(0, 90)));
+      assert.deepEqual(wide, [], tab);
+    }
+    assert.deepEqual(errors, []);
+    await page.close();
+  });
+}

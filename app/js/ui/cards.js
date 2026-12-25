@@ -58,8 +58,8 @@ export function renderSide(element, war, side, { byId, you }) {
     <ul class="joined">${allies}</ul>`;
 }
 
-/** Figure-by-figure comparison. scope: 'principal' | 'coalition'. */
-export function renderCompare(element, war, { byId, sources, scope }) {
+/** Figure-by-figure comparison. scope: 'principal' | 'coalition'; `real`, the countries as the data has them, if a campaign has changed `byId`. */
+export function renderCompare(element, war, { byId, real = byId, sources, scope }) {
   const lists = ['attacker', 'defender'].map((side) => (scope === 'coalition'
     ? fighting(war.sides[side]) : war.sides[side].members.slice(0, 1)).map((m) => byId[m.id]));
   const [left, right] = lists;
@@ -100,6 +100,7 @@ export function renderCompare(element, war, { byId, sources, scope }) {
     const countries = button.dataset.side === 'attacker' ? left : right;
     const { key } = button.dataset;
     const label = METRICS.find((m) => m.key === key).label;
+    const changed = countries.filter((c) => c[key] !== real[c.id][key]);
     const bySource = new Map(); // countries whose figure has the same source and year
     for (const country of countries) {
       const source = sources[country.src[key]];
@@ -113,7 +114,8 @@ export function renderCompare(element, war, { byId, sources, scope }) {
       if (!source) return `${who}: sin dato`;
       return `${who}: <a href="${source.url}" target="_blank" rel="noopener">${escapeHtml(source.name)}</a> (${year})`;
     });
-    element.querySelector('#source-line').innerHTML = `${escapeHtml(label)}. ${parts.join('; ')}.`;
+    const now = changed.length ? ` Tu campaña ha cambiado esta cifra; la real es: ${changed.map((c) => `${escapeHtml(c.name)}, ${figure(key, real[c.id][key])}`).join('; ')}.` : '';
+    element.querySelector('#source-line').innerHTML = `${escapeHtml(label)}.${now} ${parts.join('; ')}.`;
   }));
 }
 
@@ -121,9 +123,10 @@ export function renderCompare(element, war, { byId, sources, scope }) {
  * Who is with whom and by which treaty, with the player's say: keep a country out,
  * decide an ambiguous one, or bring alliances and countries to either side, to
  * fight or to send material alone.
- * setup = { attacker, defender, choices }.
+ * setup = { attacker, defender, choices }. In a campaign the lines are `fixed`:
+ * each country decides, and the player can only ask once the war is on.
  */
-export function renderDiplomacy(element, setup, war, { byId, treaties }) {
+export function renderDiplomacy(element, setup, war, { byId, treaties, fixed = false }) {
   const { attacker, defender, choices } = setup;
   const { joined } = choices;
   const helping = choices.helping ?? { attacker: [], defender: [] };
@@ -143,8 +146,8 @@ export function renderDiplomacy(element, setup, war, { byId, treaties }) {
     if (!treaty) return escapeHtml(via);
     return `<a href="${treaty.url}" target="_blank" rel="noopener">${escapeHtml(treaty.name)}</a> (${treaty.year})`;
   };
-  const toggle = ({ id }) => `<label class="chip"><input type="checkbox" id="ally-${id}" data-ally="${id}" ${
-    out.has(id) ? '' : 'checked'}> <span aria-hidden="true">${byId[id].flag}</span> ${escapeHtml(byId[id].name)}</label>`;
+  const toggle = ({ id }) => (fixed ? nameChip(byId[id]) : `<label class="chip"><input type="checkbox" id="ally-${id}" data-ally="${id}" ${
+    out.has(id) ? '' : 'checked'}> <span aria-hidden="true">${byId[id].flag}</span> ${escapeHtml(byId[id].name)}</label>`);
 
   // What can still be brought to a side: whole alliances and countries, also those
   // that are there by treaty, to change how they take part.
@@ -176,7 +179,8 @@ export function renderDiplomacy(element, setup, war, { byId, treaties }) {
     };
     for (const entry of bound[side]) {
       const helps = entry.role === 'socio';
-      if (entry.via === CALLED) {
+      if (entry.via === CALLED && fixed) add('Entran por miedo al atacante', entry, nameChip(byId[entry.id]));
+      else if (entry.via === CALLED) {
         add(helps ? HELP : 'Los sumaste tú', entry, `<span class="chip called"><span aria-hidden="true">${byId[entry.id].flag}</span> ${
           escapeHtml(byId[entry.id].name)} ${drop(entry.id, byId[entry.id].name)}</span>`);
       } else add(helps ? HELP : 'Entran en la guerra', entry, toggle(entry));
@@ -202,17 +206,17 @@ export function renderDiplomacy(element, setup, war, { byId, treaties }) {
     return `<section class="bloc ${side}"><h4>Con ${escapeHtml(principal.name)}</h4>
       ${fighters || '<p class="muted">Pelea sin aliados.</p>'}
       ${side === 'attacker' && joined.attacker.length ? `<p class="hint">Ningún tratado obliga a atacar: cada país decide. De los 48 que apoyaron la invasión de Irak en 2003, <a href="https://en.wikipedia.org/wiki/Coalition_of_the_willing_(Iraq_War)" target="_blank" rel="noopener">4 enviaron tropas a invadir</a>.</p>` : ''}
-      ${adding(side)}${helpers}</section>`;
+      ${fixed ? '' : adding(side)}${helpers}</section>`;
   };
 
   const inWar = new Set([...war.sides.attacker.members, ...war.sides.defender.members].map((m) => m.id));
   const maybes = open.map((entry) => {
     const value = choices.ambiguous[entry.id] ?? 'azar';
     const option = (v, label) => `<option value="${v}" ${v === value ? 'selected' : ''}>${label}</option>`;
-    return `<li><label for="amb-${entry.id}">${nameChip(byId[entry.id])}</label>
+    return `<li>${fixed ? nameChip(byId[entry.id]) : `<label for="amb-${entry.id}">${nameChip(byId[entry.id])}</label>
       <select id="amb-${entry.id}" data-ambiguous="${entry.id}">
         ${option('azar', 'Al azar')}${option('si', 'Entra')}${option('no', 'No entra')}
-      </select>
+      </select>`}
       <small>En esta guerra ${inWar.has(entry.id) ? 'entra' : 'no entra'}. ${because(entry.via)}${
       entry.note ? `. ${escapeHtml(entry.note)}` : ''}</small></li>`;
   });
@@ -225,7 +229,7 @@ export function renderDiplomacy(element, setup, war, { byId, treaties }) {
 
   element.innerHTML = `
     <h3>Quién está con quién</h3>
-    <p class="hint">${war.week ? 'Quitar o sumar un país aquí vuelve la guerra a la semana 0.' : 'Elige qué países apoyan a cada bando: unos combaten y otros solo envían material. Los que ya tienen un tratado están puestos; puedes quitarlos.'}</p>
+    <p class="hint">${fixed ? 'En una campaña cada país decide por su cuenta. Con la guerra en marcha puedes pedir ayuda a otros.' : war.week ? 'Quitar o sumar un país aquí vuelve la guerra a la semana 0.' : 'Elige qué países apoyan a cada bando: unos combaten y otros solo envían material. Los que ya tienen un tratado están puestos; puedes quitarlos.'}</p>
     ${bloc('attacker')}${bloc('defender')}
     ${maybes.length ? `<h4>Podrían entrar</h4><ul class="toggles">${maybes.join('')}</ul>` : ''}
     ${why.length ? `<h4>Por qué no entran otros</h4><ul class="notes">${why.join('')}</ul>` : ''}

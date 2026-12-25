@@ -527,5 +527,54 @@
   "name": "Wikipedia: población urbana por país (CIA)",
   "year": 2023,
   "url": "https://en.wikipedia.org/wiki/Urbanization_by_sovereign_state"
+ },
+ "price-tank": {
+  "name": "Wikipedia: K2 Black Panther (8,5 M US$ de 2009; Polonia pagó 3.370 M US$ por 180, entregados de 2022 a 2025)",
+  "year": 2025,
+  "url": "https://en.wikipedia.org/wiki/K2_Black_Panther"
+ },
+ "price-aircraft": {
+  "name": "Wikipedia: F-35A Lightning II (92 M US$ cada uno, lotes 18 y 19)",
+  "year": 2026,
+  "url": "https://en.wikipedia.org/wiki/Lockheed_Martin_F-35_Lightning_II"
+ },
+ "price-frigate": {
+  "name": "Wikipedia: fragata FREMM italiana (598 M € cada una)",
+  "year": 2016,
+  "url": "https://en.wikipedia.org/wiki/FREMM_multipurpose_frigate"
+ },
+ "price-amphib": {
+  "name": "Wikipedia: buques de desembarco de la clase San Antonio (1.602 M US$ cada uno)",
+  "year": 2012,
+  "url": "https://en.wikipedia.org/wiki/San_Antonio-class_amphibious_transport_dock"
+ },
+ "wb-investment": {
+  "name": "Banco Mundial: inversión de cada país (% del PIB)",
+  "year": 2019,
+  "url": "https://data.worldbank.org/indicator/NE.GDI.TOTL.ZS",
+  "license": "CC BY 4.0"
+ },
+ "wb-growth": {
+  "name": "Banco Mundial: crecimiento anual del PIB (%)",
+  "year": 2019,
+  "url": "https://data.worldbank.org/indicator/NY.GDP.MKTP.KD.ZG",
+  "license": "CC BY 4.0"
+ },
+ "wb-milex": {
+  "name": "Banco Mundial: gasto militar (% del PIB)",
+  "year": 2025,
+  "url": "https://data.worldbank.org/indicator/MS.MIL.XPND.GD.ZS",
+  "license": "CC BY 4.0"
+ },
+ "wb-revenue": {
+  "name": "Banco Mundial: ingresos del gobierno (% del PIB)",
+  "year": 2024,
+  "url": "https://data.worldbank.org/indicator/GC.REV.XGRT.GD.ZS",
+  "license": "CC BY 4.0"
+ },
+ "usa-aircraft-ww2": {
+  "name": "Wikipedia: aviones fabricados por Estados Unidos en la Segunda Guerra Mundial",
+  "year": 1944,
+  "url": "https://en.wikipedia.org/wiki/United_States_aircraft_production_during_World_War_II"
  }
 }

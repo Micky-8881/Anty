@@ -227,7 +227,14 @@ export function createReport(toll, factories, { byId, data }) {
     const what = { tanks: 'tanques', aircraft: 'aviones de combate', ships: 'buques', shells: 'obuses' }[key];
     const parts = [`<strong>${escapeHtml(byId[id].name)}, ${what}.</strong>`];
     const v = (constant) => PARAMS[constant].value;
-    if (rate.basis === 'published') {
+    const grown = key === 'ships' ? row.shipsGrown : row[key]?.grown;
+    if (grown > 0) parts.push(`${amount(rate.perYear)} al año, y ${amount(grown)} de ellos por lo que has construido o conquistado en esta campaña.`);
+    if (rate.basis === 'published' && grown > 0) {
+      const found = row[key];
+      if (found.src) parts.push(`La cifra de partida: ${link(data.sources[found.src])} (${found.year}).`);
+    } else if (rate.basis === 'fleet' && grown > 0) {
+      if (row.shipsSrc) parts.push(`La cifra de partida: ${link(data.sources[row.shipsSrc])}.`);
+    } else if (rate.basis === 'published') {
       const found = row[key];
       parts.push(`${num(found.perYear)} al año (${found.year}${found.press ? ', según prensa' : ''}): ${link(data.sources[found.src])}.`);
       if (found.note) parts.push(`${escapeHtml(found.note)}.`);

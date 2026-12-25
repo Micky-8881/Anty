@@ -218,3 +218,35 @@ test('a ceasefire that the player gets opens the table too', () => {
   assert.equal(found.peace.winner, 'attacker');
   assert.ok(found.peace.ask > 0); // the computer holds the land and says how much it wants
 });
+
+// ------------------------------------------------------------ conquest
+
+const conquered = ({ control = 0.3, cause = 'defensor_rendido', conquest = true } = {}) => {
+  const state = cloneState(createWar({ attacker: 'PER', defender: 'ECU', seed: 1, conquest }, data));
+  Object.assign(state, { week: 30, control, over: { result: 'agresor', cause, reason: 'Fin.' } });
+  convene(state, { attacker: false, defender: true });
+  return state;
+};
+
+test('in a campaign, a country that surrenders can be taken whole, without a treaty', () => {
+  const state = conquered();
+  assert.equal(state.peace.annex, true);
+  const { state: after, accepted, probability } = negotiate(state, 'attacker', { do: 'anexar' });
+  assert.deepEqual([accepted, probability], [true, 1]);
+  assert.deepEqual([after.peace.closed, after.peace.signed, after.peace.land], [true, false, 1]);
+  const { land, signed, people, watch } = outcome(after);
+  assert.deepEqual([land, signed], [1, false]);
+  const { pop } = data.countries.find((c) => c.id === 'ECU');
+  near(people, pop);
+  near(watch, (pop * R.garrisonPer1000) / 1000);
+  assert.match(after.log.at(-1).text, /\{PER\} se anexiona \{ECU\}/);
+  assert.equal(play(state, 'attacker', { do: 'anexar' }, data).state.peace.land, 1);
+});
+
+test('it cannot be taken whole in a war of its own, by who loses, from afar or without enough of it', () => {
+  for (const state of [conquered({ conquest: false }), conquered({ control: 0.05 }), conquered({ cause: 'paz_impuesta', control: 0.2 })]) {
+    assert.ok(!state.peace?.annex);
+    assert.equal(negotiate(state, 'attacker', { do: 'anexar' }).state, state);
+  }
+  assert.equal(negotiate(conquered(), 'defender', { do: 'anexar' }).accepted, false);
+});

@@ -8,6 +8,7 @@ import { SIDES, clamp, other } from './roster.js';
 const WINNERS = { agresor: 'attacker', defensor: 'defender' };
 const DISTANT = ['paz_impuesta', 'renuncia']; // won in the air and at sea, without setting foot in the other country
 const TRUCES = ['alto_el_fuego', 'estancada'];
+const FALLEN = ['territorio', 'defensor_rendido', 'defensor_sin_fuerzas']; // its government gives up
 const STEP = 0.005; // between the demands that the computer compares
 const SHARE = new Intl.NumberFormat('es-ES', { maximumFractionDigits: 1 });
 
@@ -17,14 +18,16 @@ const name = (state, side) => `{${state[side]}}`;
 const say = (state, text) => state.log.push({ week: state.week, text });
 
 // What is agreed about or, after a truce, only the land that the attacker holds.
-function seats({ over, control }) {
+function seats({ over, control, conquest }) {
   const held = control >= R.peaceLeast ? round(control) : 0;
   const winner = WINNERS[over.result];
   if (winner) {
     // Nobody advances into the country of the attacker: who defends itself holds nothing there.
     const own = winner === 'attacker' ? held : 0;
     const most = DISTANT.includes(over.cause) ? own : Math.max(own, R.peaceBeyond);
-    return most ? { winner, victory: true, held: own, most } : null;
+    // In a campaign (realm.js) a country that has fallen can be taken whole.
+    const annex = Boolean(conquest) && FALLEN.includes(over.cause) && own >= R.annexLeast;
+    return most ? { winner, victory: true, held: own, most, annex } : null;
   }
   return TRUCES.includes(over.result) && held ? { winner: 'attacker', victory: false, held, most: held } : null;
 }
@@ -111,7 +114,7 @@ function answer(state, land) {
  * Opens the table of a war that has just ended, in `state` itself: `state.peace`
  * is null if there is nothing to talk about or { winner (who asks for land; after
  * a truce, who holds it), victory, held and most (what it occupies and the most it
- * may ask for, parts of the other country), round, limit (what was refused), ask
+ * may ask for, parts of the other country), annex (whether it can take it whole), round, limit (what was refused), ask
  * (what a computer wants, null if a person asks), closed, signed, land }. The
  * sides of `machine` are played by the computer: both of them settle it at once.
  */
@@ -131,6 +134,7 @@ export function convene(state, machine) {
  * A move of `side` at the table: { state, accepted, probability }. Who won may
  * ask for land ({ do: 'paz', land }); who lost, sign what is asked ({ do: 'firmar' })
  * or offer less ({ do: 'ofrecer', land }); and both, leave ({ do: 'levantarse' }).
+ * In a campaign who won may also take it all without a treaty ({ do: 'anexar' }).
  * `state` is not changed; a move that cannot be made returns it as it is.
  */
 export function negotiate(state, side, move) {
@@ -141,6 +145,11 @@ export function negotiate(state, side, move) {
   const asks = side === peace.winner;
   if (move.do === 'levantarse') {
     close(next, false);
+    return { state: next, accepted: true, probability: 1 };
+  }
+  if (move.do === 'anexar' && asks && peace.annex) {
+    next.peace = { ...peace, closed: true, signed: false, land: 1 };
+    say(next, `${name(next, side)} se anexiona ${name(next, other(side))} entero, sin tratado ni reconocimiento.`);
     return { state: next, accepted: true, probability: 1 };
   }
   if (move.do === 'firmar' && !asks) {

@@ -28,13 +28,13 @@ const clamp = (x, low, high) => Math.min(high, Math.max(low, x));
 /**
  * elements = { ground, still, icons, tip }: three canvases that fill the same
  * box, and the element for what is pointed at. data = { countries, world,
- * bases, land, ground (index of the picture), air }.
+ * bases, land, ground (index of the picture), air, byId (its countries by code, if they change) }.
  */
-export function createGlobe(elements, { countries, world, bases, land, ground: index, air }) {
+export function createGlobe(elements, { countries, world, bases, land, ground: index, air,
+  byId = Object.fromEntries(countries.map((c) => [c.id, c])) }) {
   const { tip } = elements;
   const canvas = elements.icons;
   const [under, top] = [elements.still.getContext('2d'), canvas.getContext('2d')];
-  const byId = Object.fromEntries(countries.map((c) => [c.id, c]));
   const outlines = createOutlines({ land, world, topojson: globalThis.topojson });
   const still = createStill({ byId, land, outlines, bases });
   const sprites = createSprites();
@@ -244,6 +244,11 @@ export function createGlobe(elements, { countries, world, bases, land, ground: i
       const taker = byId[deal.side === 'attacker' ? view.attackerId : view.defenderId].name;
       return [country.name, `${{ talks: `Pasaría a ${taker}`, signed: `Cedido a ${taker}`, held: `Ocupado por ${taker}, sin tratado` }[deal.stage]}: ${
         pct1(deal.share)} del país.`];
+    }
+    const mine = view.lands?.find((held) => held.id === country.id);
+    if (mine?.whole || mine?.entry.some((spot) => dist(spot, at) <= mine.km)) {
+      const taker = byId[view.attackerId].name;
+      return [country.name, mine.whole ? `Es de ${taker} desde que lo conquistó.` : `${taker} se quedó con el ${pct1(mine.share)} del país.`];
     }
     for (const [side, members] of [['atacante', view.attackers], ['defensor', view.defenders]]) {
       const member = members.find((m) => m.id === country.id);

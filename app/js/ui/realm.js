@@ -1,0 +1,393 @@
+// The government of a campaign: what comes in and goes out, the factories, the
+// army, the next target and what has been conquered. It takes the place of the
+// command post while there is peace.
+import { act, ARMS, begun, budget, capacity, fears, limits, plantPrice, price, prize, warConfig, watch } from '../engine/realm.js';
+import { R } from '../engine/params.js';
+import { scout } from '../engine/scout.js';
+import { indexed, isWhole, rank, soldiers, soldierCost, yieldOf } from '../engine/world.js';
+import { createTabs } from './tabs.js';
+import { iconUrl } from './sprites.js';
+import { big, decimal, escapeHtml, list, num, pct, pct1, span, withNames } from './format.js';
+
+const TABS = [
+  { id: 'money', name: 'Economía', icon: 'cargo' },
+  { id: 'army', name: 'Ejército', icon: 'tank' },
+  { id: 'targets', name: 'Conquistar', icon: 'post-chief' },
+  { id: 'empire', name: 'Imperio', icon: 'carrier' },
+];
+const YEAR = 52;
+const RUNS = 40; // quick wars for each target
+const NEAR = 10; // targets on the list
+const MADE = { tanks: ['Tanques', 'tanque'], aircraft: ['Cazas', 'caza'], ships: ['Buques', 'buque'] };
+const BUYS = { tanks: 'Tanques', aircraft: 'Cazas', frigates: 'Fragatas', amphib: 'Buques de desembarco' };
+const FULL_BAR = 100;
+const EARTH = 6371; // km from its centre to the ground
+
+/** Money of the campaign, that goes in millions of dollars. */
+export function dollars(millions) {
+  if (Math.abs(millions) < 0.01) return '0 US$';
+  // From a thousand millions on, without decimals.
+  const text = big((Math.abs(millions) >= 1000 && Math.abs(millions) < 1e6 ? Math.round(millions) : millions) * 1e6);
+  return `${text} ${/mill/.test(text) ? 'de ' : ''}US$`;
+}
+/** The date of a campaign: «Año 3, mes 5». */
+export const date = (week) => `Año ${1 + Math.floor(week / YEAR)}, mes ${1 + Math.floor(((week % YEAR) * 12) / YEAR)}`;
+
+const row = (name, value, small = '') => `<div><dt>${name}${small ? `<small>${small}</small>` : ''}</dt><dd>${value}</dd></div>`;
+const hint = (text) => `<p class="hint">${text}</p>`;
+const flagged = ({ flag, name }) => `<span aria-hidden="true">${flag}</span> ${escapeHtml(name)}`;
+const meter = (label, value, part, tone = 'defender') => `<div class="meter"><div class="meter-label"><span>${label}</span><strong>${value}</strong></div>
+  <div class="track" role="img" aria-label="${label}: ${value}"><span class="${tone}" style="width:${FULL_BAR * Math.min(1, Math.max(0, part))}%"></span></div></div>`;
+
+/** The countries that can be the next target, the nearest first: neighbours of the empire and then by distance. */
+export function candidates(realm, world) {
+  const { byId } = indexed(world);
+  const own = [realm.you, ...Object.keys(realm.lands).filter((id) => isWhole(realm.lands[id]))];
+  const free = ({ id, annexed }) => id !== realm.you && !annexed;
+  const near = new Set(own.flatMap((id) => byId[id].borders).filter((id) => byId[id] && free(byId[id])));
+  const home = byId[realm.you];
+  const far = (c) => {
+    const [a, b] = [home, c].map(({ lat, lng }) => [(lat * Math.PI) / 180, (lng * Math.PI) / 180]);
+    return Math.acos(Math.min(1, Math.sin(a[0]) * Math.sin(b[0]) + Math.cos(a[0]) * Math.cos(b[0]) * Math.cos(a[1] - b[1])));
+  };
+  return world.countries.filter(free).map((c) => ({ id: c.id, near: near.has(c.id), far: far(c) }))
+    .sort((a, b) => b.near - a.near || a.far - b.far);
+}
+
+/**
+ * act(move) makes a decision of engine/realm.js, pass(weeks) lets time go by,
+ * aim(id) picks the target, attack() starts the war, afresh() begins another campaign.
+ */
+export function createRealmPanel(root, { data, act: decide, pass, aim, attack, afresh }) {
+  root.innerHTML = `
+    <header class="post-head">
+      <h2 id="realm-title">Gobierno</h2>
+      <p class="who" id="realm-who"></p>
+      <div class="stations" id="realm-tabs" role="tablist" aria-label="Áreas del gobierno">${TABS.map(({ id, name }, i) => `
+        <button type="button" role="tab" id="realm-${id}" data-tab="${id}" aria-controls="realm-body" aria-selected="${!i}" ${i ? 'tabindex="-1"' : ''}>
+          <img width="30" height="24" alt=""><span>${name}</span></button>`).join('')}</div>
+    </header>
+    <div class="post-body" id="realm-body" role="tabpanel" tabindex="0"></div>
+    <footer class="post-foot"><button type="button" class="go" id="pass-quarter">Avanzar 3 meses</button><button type="button" id="pass-year">Avanzar 1 año</button></footer>`;
+  const $ = (selector) => root.querySelector(selector);
+  let game = null; // { realm, world, target, kept }
+  let open = 'money';
+  let sure = false; // asked already whether to leave the campaign
+  let said = ''; // what the last decision did
+  let known = new Map(); // target → what its quick wars say
+  let about = ''; // the state of the realm those wars are about
+  let ticket = 0;
+
+  // ---------------------------------------------------------------- pieces
+
+  // A slider to choose how much and a button to do it. `most` is what can be asked for.
+  const lever = ({ id, label, most, button, none }) => (most > 0 ? `<div class="lever" data-lever="${id}">
+      <label class="order" for="lever-${id}"><span>${label}</span><output id="lever-${id}-out" for="lever-${id}"></output></label>
+      <div class="lever-do"><input type="range" id="lever-${id}" min="0" max="${Math.min(FULL_BAR, Math.ceil(most))}" value="0" step="1">
+        <button type="button" id="lever-${id}-go" data-go="${id}" disabled>${button}</button></div>
+      <small id="lever-${id}-note" role="status"></small></div>`
+    : `<div class="lever"><p class="order"><span>${label}</span></p><small>${none}</small></div>`);
+
+  // What each lever asks for with its slider at `part` (0 to 1): { move, says, note }.
+  const levers = {
+    civil({ realm }, part) {
+      const money = part * realm.chest;
+      const gain = money / R.icor;
+      return { move: { do: 'civil', money }, says: dollars(money),
+        note: `En 1 año produce ${dollars(gain)} más al año y ${dollars(R.civilTake * gain)} van a tu caja.` };
+    },
+    recruit({ realm }, part) {
+      const n = Math.round(part * limits(realm, data).recruit);
+      const year = n * soldierCost(indexed(data).byId[realm.you], data);
+      return { move: { do: 'recruit', n }, says: num(n),
+        note: `Cuesta ${dollars((year * R.recruitWeeks) / YEAR)} formarlos y luego ${dollars(year)} al año. Listos en ${R.recruitWeeks} semanas.` };
+    },
+    dismiss({ realm }, part) {
+      const n = Math.round(part * limits(realm, data).dismiss);
+      return { move: { do: 'dismiss', n }, says: num(n), note: `Ahorras ${dollars(n * soldierCost(indexed(data).byId[realm.you], data))} al año.` };
+    },
+  };
+  for (const kind of Object.keys(MADE)) {
+    levers[`plant-${kind}`] = ({ realm }, part) => {
+      const n = Math.round(part * limits(realm, data).plant[kind]);
+      return { move: { do: 'plant', kind, n }, says: `+${num(n)} al año`, note: `Cuesta ${dollars(n * plantPrice(realm, kind, data))}. Lista en 1 año.` };
+    };
+  }
+  for (const kind of Object.keys(BUYS)) {
+    levers[`buy-${kind}`] = ({ realm }, part) => {
+      const n = Math.round(part * limits(realm, data).buy[kind]);
+      const { own, abroad } = capacity(realm, data)[ARMS[kind].plant];
+      const queue = Object.keys(BUYS).reduce((sum, other) => sum + (ARMS[other].plant === ARMS[kind].plant ? realm.orders[other] : 0), 0);
+      const time = own + abroad > 0 ? span((queue + n) / (own + abroad)) : null;
+      return { move: { do: 'buy', kind, n }, says: num(n),
+        note: `Cuesta ${dollars(n * price(realm, kind, data))}. ${time ? `Llegan en ${time}.` : 'Con las sanciones nadie te los vende.'}` };
+    };
+  }
+  const asked = (id) => {
+    const slider = $(`#lever-${id}`);
+    return levers[id](game, Number(slider.value) / Number(slider.max));
+  };
+  function show(id) {
+    const { move, says, note } = asked(id);
+    const some = (move.n ?? move.money) > 0;
+    $(`#lever-${id}-out`).textContent = says;
+    $(`#lever-${id}`).setAttribute('aria-valuetext', says);
+    $(`#lever-${id}-note`).textContent = some ? note : '';
+    $(`#lever-${id}-go`).disabled = !some;
+  }
+
+  // What is being built or is on its way.
+  function pending(kinds, orders) {
+    const { realm } = game;
+    const NAMES = { civil: (n) => `Industria civil: +${dollars(n)} de producción al año`, soldiers: (n) => `${num(n)} soldados en formación`,
+      tanks: (n) => `Fábrica: +${num(n)} tanques al año`, aircraft: (n) => `Fábrica: +${num(n)} cazas al año`, ships: (n) => `Astillero: +${num(n)} buques al año` };
+    const works = realm.works.filter(({ kind }) => kinds.includes(kind)).sort((a, b) => a.ready - b.ready)
+      .map(({ kind, gain, ready }) => row(NAMES[kind](gain), span((ready - realm.week) / YEAR)));
+    const coming = orders ? Object.keys(BUYS).filter((kind) => realm.orders[kind] > 0)
+      .map((kind) => row(`${BUYS[kind]} pedidos`, num(Math.ceil(realm.orders[kind])))) : [];
+    return works.length + coming.length ? `<h4>En camino</h4><dl class="rows">${[...works, ...coming].join('')}</dl>` : '';
+  }
+
+  // ------------------------------------------------------------------ tabs
+
+  const pages = {
+    money({ realm }) {
+      const { own, lands, civil, upkeep, sanctions, total } = budget(realm, data);
+      const most = limits(realm, data);
+      const made = capacity(realm, data);
+      const minus = (x) => (x > 0 ? `−${dollars(x)}` : '0 US$');
+      return `<h3>Tu dinero</h3>
+        <dl class="rows"><div class="total"><dt>En caja</dt><dd id="chest">${dollars(realm.chest)}</dd></div>
+          ${row('Tu país', dollars(own))}${lands > 0 ? row('Tierra conquistada', dollars(lands)) : ''}${civil > 0 ? row('Industria civil', dollars(civil)) : ''}
+          ${upkeep > 0 ? row('Soldados nuevos', minus(upkeep)) : ''}${sanctions > 0 ? row('Sanciones', minus(sanctions)) : ''}
+          <div class="total"><dt>Cada año</dt><dd id="income">${total < 0 ? minus(-total) : dollars(total)}</dd></div></dl>
+        ${total < 0 ? '<p class="error">Gastas más de lo que entra: si la caja se vacía, se irán soldados.</p>' : ''}
+        <h3>Industria civil</h3>
+        ${lever({ id: 'civil', label: 'Invertir', most: realm.chest >= 1 ? FULL_BAR : 0, button: 'Invertir', none: 'No hay dinero en la caja.' })}
+        ${hint(`Lo que inviertes vuelve en unos ${decimal(R.icor / R.civilTake)} años y después sigue dando dinero.`)}
+        <h3>Industria militar</h3>
+        ${Object.entries(MADE).map(([kind, [name]]) => lever({ id: `plant-${kind}`, most: most.plant[kind], button: 'Ampliar',
+    label: `${name}: haces ${made[kind].own >= 1 || !made[kind].own ? num(made[kind].own) : decimal(made[kind].own)} al año`,
+    none: realm.chest < plantPrice(realm, kind, data) ? `Hacer uno más al año cuesta ${dollars(plantPrice(realm, kind, data))}.` : 'Este año ya no puede crecer más.' })).join('')}
+        ${hint('Con fábrica propia las armas salen más baratas y llegan antes, y en la guerra repones lo que pierdes.')}
+        ${pending(['civil', 'tanks', 'aircraft', 'ships'])}`;
+    },
+
+    army({ realm, world }) {
+      const me = indexed(world).byId[realm.you];
+      const most = limits(realm, data);
+      const { posted } = watch(realm, data);
+      const ships = ['carriers', 'amphib', 'cruisers', 'destroyers', 'frigates', 'corvettes', 'subsNuclear', 'subsConv'].reduce((sum, type) => sum + (me[type] ?? 0), 0);
+      return `<h3>Tus fuerzas</h3>
+        <dl class="rows">${row('Soldados para la guerra', num(me.active))}${posted >= 1 ? row('Vigilan lo conquistado', num(posted)) : ''}
+          ${row('Reservistas', num(me.reserve))}${row('Tanques', num(me.tanks))}${row('Aviones de combate', num(me.aircraft))}${row('Buques y submarinos', num(ships))}</dl>
+        <h3>Soldados</h3>
+        ${lever({ id: 'recruit', label: 'Reclutar', most: most.recruit, button: 'Reclutar', none: realm.chest < 1 ? 'No hay dinero en la caja.' : 'Ya hay tanta gente en formación o en filas como el país puede dar.' })}
+        ${most.dismiss > 0 ? lever({ id: 'dismiss', label: 'Licenciar a los nuevos', most: most.dismiss, button: 'Licenciar', none: '' }) : ''}
+        <h3>Comprar armas</h3>
+        ${Object.entries(BUYS).map(([kind, name]) => lever({ id: `buy-${kind}`, label: name, most: most.buy[kind], button: 'Comprar',
+    none: `Uno cuesta ${dollars(price(realm, kind, data))}: no alcanza.` })).join('')}
+        ${hint(`Importar cuesta ${decimal(R.importFactor)} veces más que fabricar. Precios reales de un K2, un F-35A, una FREMM y un buque de la clase San Antonio.`)}
+        ${pending(['soldiers'], true)}`;
+    },
+
+    targets({ realm, world, target }) {
+      const { byId } = indexed(world);
+      const country = byId[target];
+      const { now, later, people, km2, soldiers: need } = prize(realm, target, data);
+      const joined = fears(realm, target, data).map((id) => byId[id].name);
+      const found = known.get(target);
+      const treaty = game.war.sides.defender.members.slice(1);
+      const allies = treaty.filter(({ role, id }) => role !== 'socio' && !fears(realm, target, data).includes(id)).map(({ id }) => byId[id].name);
+      const some = (names) => (names.length > 6 ? `${list([...names.slice(0, 5), `${names.length - 5} más`])}` : list(names));
+      const after = R.alarmWar + R.alarmAnnex * (1 - (realm.lands[target]?.share ?? 0));
+      const near = candidates(realm, world);
+      const shown = near.filter(({ id }) => id !== target).slice(0, NEAR);
+      return `<h3>${flagged(country)}</h3>
+        <div id="chance">${chance(found)}</div>
+        <dl class="rows">
+          ${row('Dinero al año', dollars(now), 'recién anexionado')}${row('Dinero al año', dollars(later), `tras ${R.integrationYears} años bien vigilado`)}
+          ${row('Territorio', `${num(km2)} km²`)}${row('Gente', big(Math.round(people)))}
+          ${row('Soldados para vigilarlo', num(need), `tienes ${num(soldiers(realm, data))}`)}
+          ${row('Rechazo mundial', `+${num(after)}`, 'si te lo quedas entero')}</dl>
+        ${allies.length ? `<p>Lo defienden por tratado: ${escapeHtml(some(allies))}.</p>` : ''}
+        ${joined.length ? `<p>Entran por miedo a ti: ${escapeHtml(some(joined))}.</p>` : ''}
+        <button type="button" class="go" id="attack" ${game.war.over ? 'disabled' : ''}>Atacar a ${escapeHtml(country.name)}</button>
+        ${game.war.over ? '<p class="error">Tu ejército no puede llegar hasta allí.</p>' : ''}
+        <h3>Otros objetivos cerca</h3>
+        <ul class="aims">${shown.map(({ id, near: border, far }) => `<li><button type="button" data-aim="${id}">
+          <span>${flagged(byId[id])}<small>${border ? 'vecino' : `a ${num(Math.round((far * EARTH) / 100) * 100)} km`} · ${dollars(prize(realm, id, data).later)} al año</small></span>
+          <strong data-odds="${id}">${short(known.get(id))}</strong></button></li>`).join('')}</ul>
+        ${hint('Puedes elegir cualquier país del mundo en el menú de arriba.')}`;
+    },
+
+    empire({ realm, world, first, kept }) {
+      const { byId } = indexed(world);
+      const { need, posted, cover } = watch(realm, data);
+      const places = rank(world, realm.you);
+      const lands = Object.entries(realm.lands).sort(([a, x], [b, y]) => y.share * byIdReal(b).gdp - x.share * byIdReal(a).gdp);
+      const war = ({ against, week, result, land, signed }) => row(flagged(byId[against]), result === 'nuclear' ? 'guerra nuclear' : land >= 1 ? 'anexionado'
+        : land > 0 ? `${pct1(land)} ${signed ? 'por tratado' : 'sin tratado'}` : land < 0 ? `pierdes el ${pct1(-land)}` : 'sin cambios', date(week));
+      return `<h3>Tu lugar en el mundo</h3>
+        <dl class="rows">${row('Economía', `n.º ${places.gdp}`, `empezaste n.º ${first.gdp}`)}${row('Fuerza militar', `n.º ${places.force}`, `empezaste n.º ${first.force}`)}</dl>
+        ${meter('Rechazo mundial', `${num(realm.alarm)} de 100`, realm.alarm / 100, 'attacker')}
+        ${hint(`Sube con cada guerra y más si te quedas con un país sin tratado; baja ${num(R.alarmFade)} al año. Te quita ingresos, frena las armas importadas y hace que otros defiendan a tu próximo objetivo.`)}
+        <h3>Lo conquistado</h3>
+        ${lands.length ? `${need >= 1 ? meter('Vigilancia', `${num(posted)} de ${num(need)} soldados`, cover) : ''}
+          ${cover < 0.995 ? '<p class="error">Faltan soldados: la tierra tarda en integrarse y puede sublevarse.</p>' : ''}
+          <dl class="rows">${lands.map(([id, land]) => row(`${flagged(byId[id])}${isWhole(land) ? '' : ` · ${pct(land.share)}`}`, `rinde al ${pct(yieldOf(land))}`,
+    land.loose > 0.005 ? 'sin tratado' : 'por tratado')).join('')}</dl>` : '<p class="muted">Todavía nada. Elige un objetivo en «Conquistar».</p>'}
+        ${realm.lost > 0 ? `<p>Has perdido el ${pct1(realm.lost)} de tu propio país.</p>` : ''}
+        ${realm.wars.length ? `<h3>Tus guerras</h3><dl class="rows">${[...realm.wars].reverse().map(war).join('')}</dl>` : ''}
+        <div class="actions"><button type="button" id="afresh">Empezar otra campaña</button></div>
+        ${hint(kept ? 'La campaña se guarda sola en este navegador. Si empiezas otra, puedes elegir otro país.' : 'Este navegador no permite guardar la campaña: se pierde al cerrar la página.')}`;
+    },
+  };
+  const byIdReal = (id) => indexed(data).byId[id];
+
+  // ---------------------------------------------------------------- chances
+
+  const short = (found) => (!found ? '…' : !found.way ? 'sin camino' : pct(found.win));
+  function chance(found) {
+    if (!found) return meter('Probabilidad de ganar', 'calculando…', 0);
+    if (!found.reachable) return '';
+    if (!found.way) return '<p class="error">Tu ejército no tiene camino por tierra ni por mar: solo podrías bombardear. Conquista antes un país que tenga frontera con él.</p>';
+    return `${meter('Probabilidad de ganar', pct(found.win), found.win)}
+      ${found.stuck > 0.5 ? `<p class="error">En ${pct(found.stuck)} de las guerras no llegas a desembarcar: está lejos de tu aviación o te faltan buques de desembarco.</p>` : ''}
+      ${hint(`En ${found.runs} guerras rápidas: unas ${num(found.weeks)} semanas y ${num(found.soldiers)} bajas de tu bando. Se rinde del todo en ${pct(found.annex)}${
+    found.nuclear > 0 ? ` y acaba en guerra nuclear en ${pct(found.nuclear)}` : ''}.`)}`;
+  }
+
+  // Quick wars against the target and then the others on the list, a few at a time.
+  async function look() {
+    const mine = ++ticket;
+    const { realm, world, target } = game;
+    const { byId } = indexed(world);
+    const order = [target, ...candidates(realm, world).map(({ id }) => id).filter((id) => id !== target).slice(0, NEAR)];
+    for (const id of order.filter((other) => !known.has(other) && byId[other])) {
+      const steps = scout(warConfig(realm, id, data), world, { runs: RUNS });
+      let step = steps.next();
+      let clock = performance.now();
+      while (!step.done) {
+        if (performance.now() - clock > 12) {
+          await new Promise((done) => setTimeout(done));
+          if (mine !== ticket) return;
+          clock = performance.now();
+        }
+        step = steps.next();
+      }
+      known.set(id, step.value);
+      if (open !== 'targets') continue;
+      if (id === target) $('#chance').innerHTML = chance(step.value);
+      const cell = $(`[data-odds="${id}"]`);
+      if (cell) cell.textContent = short(step.value);
+    }
+  }
+
+  // ------------------------------------------------------------------ draw
+
+  function draw() {
+    const { realm } = game;
+    const body = $('#realm-body');
+    const focus = body.contains(document.activeElement) ? document.activeElement.id : null;
+    const { scrollTop } = body;
+    sure = false;
+    const now = JSON.stringify([realm.week, realm.wars.length, realm.extra, realm.alarm]);
+    if (now !== about) {
+      about = now;
+      known = new Map();
+      ticket++;
+    }
+    $('#realm-who').textContent = said || `${indexed(data).byId[realm.you].name} · ${date(realm.week)}`;
+    for (const { id, icon } of TABS) $(`#realm-${id} img`).src = iconUrl(icon, id === open ? 'dark' : 'plain');
+    body.setAttribute('aria-labelledby', `realm-${open}`);
+    body.innerHTML = (realm.over ? over() : pages[open](game)).split(/(?=<h3>)/).map((part) => `<section>${part}</section>`).join('');
+    for (const lever of body.querySelectorAll('[data-lever]')) show(lever.dataset.lever);
+    for (const id of ['pass-quarter', 'pass-year']) $(`#${id}`).disabled = Boolean(realm.over);
+    body.scrollTop = scrollTop;
+    if (focus) (document.getElementById(focus) ?? body).focus({ preventScroll: true });
+    if (open === 'targets' && !realm.over) look();
+  }
+  const over = () => `<h3>La campaña ha terminado</h3><p>Tu última guerra acabó en un ataque nuclear. Duró ${span(game.realm.week / YEAR)} y conquistaste ${
+    num(Object.keys(game.realm.lands).length)} ${Object.keys(game.realm.lands).length === 1 ? 'país' : 'países'}, enteros o en parte.</p>
+    <div class="actions"><button type="button" class="go" id="afresh">Empezar otra campaña</button></div>`;
+
+  createTabs($('#realm-tabs'), TABS.length, ({ dataset }) => {
+    open = dataset.tab;
+    said = '';
+    draw();
+    $('#realm-body').scrollTop = 0;
+  });
+  root.addEventListener('input', ({ target }) => {
+    const lever = target.closest('[data-lever]');
+    if (lever) show(lever.dataset.lever);
+  });
+  root.addEventListener('click', ({ target }) => {
+    const button = target.closest('button');
+    if (!button) return;
+    if (button.dataset.go) {
+      const { move } = asked(button.dataset.go);
+      if (act(game.realm, move, data) !== game.realm) decide(move);
+      return;
+    }
+    if (button.dataset.aim) {
+      aim(button.dataset.aim);
+      $('#realm-body').scrollTop = 0;
+      return;
+    }
+    switch (button.id) {
+      case 'pass-quarter': pass(YEAR / 4); break;
+      case 'pass-year': pass(YEAR); break;
+      case 'attack': attack(); break;
+      case 'afresh':
+        // A campaign is not left with a single touch.
+        if (sure || game.realm.over || !begun(game.realm)) afresh();
+        else {
+          sure = true;
+          button.textContent = 'Toca otra vez para dejar esta campaña';
+        }
+        break;
+      default:
+    }
+  });
+
+  return {
+    /** next = { realm, world, target, war (against it, before it starts), first (rank() at the start), kept }. */
+    render(next) {
+      game = next;
+      draw();
+    },
+    /** Opens one of the tabs. */
+    open(id) {
+      $(`#realm-${id}`).click();
+    },
+  };
+}
+
+/** The scoreboard in peace time: the country, its money and its place in the world. */
+export function renderRealmBar(root, { realm, world }, data) {
+  const { byId } = indexed(world);
+  const me = byId[realm.you];
+  const { total } = budget(realm, data);
+  const places = rank(world, realm.you);
+  const held = Object.values(realm.lands);
+  const cell = (label, value, id = '') => `<div><dt>${label}</dt><dd${id ? ` id="${id}"` : ''}>${value}</dd></div>`;
+  // «98.144 millones», with the word small.
+  const short = (millions) => `${millions < 0 ? '−' : ''}${dollars(Math.abs(millions)).replace(/ (de )?US\$/, '').replace(/ (\S+)$/, ' <small>$1</small>')}`;
+  root.innerHTML = `<div class="realm-name"><span class="flag" aria-hidden="true">${me.flag}</span>
+      <div class="duel-name"><strong${me.name.length > 11 ? ' class="long"' : ''}>${escapeHtml(me.name)}</strong><small id="realm-date">${date(realm.week)}</small></div></div>
+    <dl class="counters">
+      ${cell('En caja (US$)', short(realm.chest), 'bar-chest')}${cell('Entra al año (US$)', short(total))}
+      ${cell('Países', num(held.length), 'bar-lands')}${cell('Economía', `n.º ${places.gdp}`)}${cell('Fuerza', `n.º ${places.force}`)}${cell('Rechazo', num(realm.alarm))}
+    </dl>`;
+}
+
+/** What has happened in the campaign, the last first, in the place of the report of the week. */
+export function renderAnnals(root, realm, byId) {
+  const lines = realm.log.slice(-8).reverse();
+  root.innerHTML = `<h2>Tu campaña</h2>${lines.length
+    ? lines.map(({ week, text }) => `<p><b>${date(week)}.</b> ${escapeHtml(withNames(text, byId))}</p>`).join('')
+    : `<p><b>Economía.</b> Invierte en industria civil para que cada año entre más dinero.</p>
+      <p><b>Ejército.</b> Compra armas, recluta y amplía tus fábricas.</p>
+      <p><b>Conquistar.</b> Elige un objetivo, mira tu probabilidad de ganar y ataca. Lo que ganes suma su gente, su dinero y sus fábricas.</p>`}`;
+}

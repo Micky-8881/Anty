@@ -2,10 +2,13 @@
 import { createWar, playWeek } from './engine/campaign.js';
 import { aiOrders } from './engine/ai.js';
 import { play } from './engine/replay.js';
+import { act as rule, begun, createRealm, settle, wait, warConfig, withdraw } from './engine/realm.js';
+import { rank, worldOf } from './engine/world.js';
 import { blocOf, membersOf } from './engine/blocs.js';
 import { createLand } from './anim/land.js';
 import { buildScene } from './anim/scene.js';
 import { exchange } from './anim/exchange.js';
+import { holdings } from './anim/empire.js';
 import { frontier } from './anim/frontier.js';
 import { createGlobe } from './ui/globe.js';
 import { createPlayer } from './ui/player.js';
@@ -21,6 +24,7 @@ import { createTechnology } from './ui/technology.js';
 import { createPost } from './ui/post.js';
 import { createStatecraft } from './ui/statecraft.js';
 import { createAuto } from './ui/auto.js';
+import { candidates, createRealmPanel, renderAnnals, renderRealmBar } from './ui/realm.js';
 import { createReport } from './ui/report.js';
 import { createEvolution } from './ui/evolution.js';
 import { renderAbout } from './ui/about.js';
@@ -68,7 +72,11 @@ function storage() {
 async function main() {
   const data = await load();
   data.land = createLand(data, globalThis.topojson);
-  const byId = withIndustry(data.countries, data.industry);
+  const real = withIndustry(data.countries, data.industry);
+  // The figures the war is played with: the real ones or, in a campaign, those of
+  // the world that it has made. The panels hold on to these two objects.
+  const world = { ...data };
+  const byId = { ...real };
   const sorted = [...data.countries].sort((a, b) => a.name.localeCompare(b.name, 'es'));
   for (const select of [$('#me'), $('#rival')]) {
     select.append(...sorted.map((c) => new Option(`${c.flag} ${c.name}`, c.id)));
@@ -88,28 +96,40 @@ async function main() {
   let lineup = ''; // who is on each side in the cards on the screen
   let proposed = 0; // land on the peace table
   let launched = { war: null, plan: null }; // the nuclear attack that ends the war on the map
+  let realm = null; // the campaign, kept aside while another mode is played
+  let fighting = false; // one of its wars is under way
+  let empire = []; // what it holds, on the map
   const store = createStore(storage());
 
-  const mySide = () => sideOf(setup);
+  const conquering = () => setup.mode === 'conquest';
+  const governing = () => conquering() && !fighting;
+  const mySide = () => (conquering() ? 'attacker' : sideOf(setup));
+  const config = () => (conquering() ? warConfig(realm, setup.rival, data) : configOf(setup));
   const oneCountry = () => setup.me === setup.rival;
-  const commanding = () => setup.mode === 'command';
+  const commanding = () => setup.mode !== 'auto';
+  function reshape() {
+    Object.assign(world, { lands: undefined, held: undefined }, data, conquering() && worldOf(data, realm));
+    Object.assign(byId, conquering() ? withIndustry(world.countries, world.industry) : real);
+    empire = conquering() ? holdings(realm, world) : [];
+    lineup = '';
+  }
   // The war on the map: yours, or the one automatic mode plays.
   function shown() {
     if (commanding()) return war;
-    other ??= createWar({ ...configOf(setup), seed: setup.seed + others }, data);
+    other ??= createWar({ ...config(), seed: setup.seed + others }, world);
     return other;
   }
-  const game = () => pack({ setup, moves, orders, war });
+  const game = () => pack({ setup, moves, orders, war, realm, fighting });
   const save = () => { kept = store.save(game()); };
   // Every decision goes through here, so that the war can be played again from them.
   function decide(move) {
-    war = play(war, mySide(), move, data).state;
+    war = play(war, mySide(), move, world).state;
     moves = [...moves, move];
     save();
   }
   const week = () => decide({ do: 'week', orders: { ...orders } });
 
-  const globe = createGlobe({ ground: $('#ground'), still: $('#still'), icons: $('#globe'), tip: $('#map-tip') }, data);
+  const globe = createGlobe({ ground: $('#ground'), still: $('#still'), icons: $('#globe'), tip: $('#map-tip') }, { ...world, byId });
   const duel = createDuel($('#state'), $('#strike'), { byId });
   const sound = createSound($('#sound'));
   const player = createPlayer($('#play'), {
@@ -152,7 +172,7 @@ async function main() {
 
   const post = createPost($('#post'), {
     byId,
-    data,
+    data: world,
     restart,
     ordered: save,
     call: () => call(),
@@ -172,7 +192,7 @@ async function main() {
     },
     diplomacy({ statecraft: talking }) {
       if (talking) statecraft.render({ war, side: mySide(), orders });
-      renderDiplomacy($('#allies'), configOf(setup), shown(), { byId, treaties: data.treaties });
+      renderDiplomacy($('#allies'), config(), shown(), { byId, treaties: world.treaties, fixed: conquering() });
     },
   });
   // A diplomatic move of the player.
@@ -184,7 +204,7 @@ async function main() {
     return war;
   }
   const call = () => act({ do: 'telefono', target: hotline(war, mySide()).theirs });
-  const statecraft = createStatecraft($('#statecraft'), { byId, data, ordered: save, act });
+  const statecraft = createStatecraft($('#statecraft'), { byId, data: world, ordered: save, act });
   const peace = createPeace($('#peace'), {
     byId,
     act(move) {
@@ -206,8 +226,10 @@ async function main() {
     } });
   const ring = createRing($('#ring'), { byId, answer: call, sound });
   const auto = createAuto($('#auto'), { byId, data });
-  const report = createReport($('#toll'), $('#factories'), { byId, data });
-  const technology = createTechnology($('#technology'), { byId, data });
+  const report = createReport($('#toll'), $('#factories'), { byId, data: world });
+  const technology = createTechnology($('#technology'), { byId, data: world });
+  const government = createRealmPanel($('#government'), { data, act: govern, attack: march, aim, afresh,
+    pass: (weeks) => govern({ weeks }) });
   const evolution = createEvolution($('#weeks'));
   renderAbout($('#about'), data);
 
@@ -220,7 +242,63 @@ async function main() {
     $('.theater').scrollIntoView({ block: 'start', behavior: calm ? 'auto' : 'smooth' });
   }
 
+  // ------------------------------------------------------------- campaign
+
+  // A decision in peace time, or `weeks` that go by.
+  function govern(move) {
+    realm = move.weeks ? wait(realm, move.weeks, data) : rule(realm, move, data);
+    newWar({ recentre: false });
+  }
+  function aim(id) {
+    setup.rival = id;
+    newWar();
+  }
+  function march() {
+    fighting = true;
+    orders = aiOrders(war, mySide());
+    save();
+    syncForm();
+    measure();
+    render({ recentre: true });
+    reveal();
+    $('#advance').focus({ preventScroll: true });
+  }
+  // The next target is the one there was, while it can be, or the nearest.
+  function retarget() {
+    const free = world.countries.find((c) => c.id === setup.rival);
+    if (setup.rival === setup.me || free.annexed) setup.rival = candidates(realm, world)[0]?.id ?? setup.rival;
+  }
+  // Back from a war, or out of it halfway: what it leaves, or nothing if it did not start.
+  function home() {
+    if (war.over || war.week) realm = settle(realm, war.over ? war : withdraw(war), data);
+    fighting = false;
+    reshape();
+    retarget();
+    newWar();
+    government.open('empire');
+  }
+  // One more campaign with the country chosen, or the one that was put aside.
+  function campaign({ fresh = false } = {}) {
+    if (fresh || !realm || (!begun(realm) && realm.you !== setup.me)) {
+      setup.seed += fresh ? 1 : 0;
+      realm = createRealm({ you: setup.me, seed: setup.seed, nuclear: setup.nuclear }, data);
+    }
+    setup.me = realm.you;
+    fighting = false;
+    reshape();
+    retarget();
+  }
+  function afresh() {
+    campaign({ fresh: true });
+    newWar();
+    government.open('money');
+  }
+
   function restart() {
+    if (conquering()) {
+      home();
+      return;
+    }
     if (!commanding()) {
       player.once();
       return;
@@ -230,7 +308,7 @@ async function main() {
   }
 
   // With the same country on both sides there is no war: the game is put away.
-  function newWar() {
+  function newWar({ recentre = true } = {}) {
     player.stop();
     duel.hush();
     other = null;
@@ -239,13 +317,16 @@ async function main() {
     $('#setup-error').hidden = !oneCountry();
     for (const id of ['#board', '#warnings']) $(id).hidden = oneCountry();
     if (oneCountry()) return;
-    war = createWar(configOf(setup), data);
+    reshape();
+    war = createWar(config(), world);
     moves = [];
     orders = aiOrders(war, mySide());
     save();
+    syncForm();
+    settleBoard();
     measure();
-    const draw = () => render({ recentre: true });
-    if (war.over) draw(); // it cannot even start
+    const draw = () => render({ recentre });
+    if (war.over || governing()) draw(); // it cannot even start, or it is only being thought about
     else player.show(draw);
   }
 
@@ -254,7 +335,7 @@ async function main() {
     const seen = shown();
     if (!seen.peace) return null;
     const { closed, signed, land } = seen.peace;
-    const found = frontier(seen, data, closed ? land : proposed);
+    const found = frontier(seen, world, closed ? land : proposed);
     return found && { ...found, stage: !closed ? 'talks' : signed ? 'signed' : 'held' };
   }
 
@@ -262,7 +343,7 @@ async function main() {
   function measure() {
     const map = $('.map').getBoundingClientRect();
     if (!map.width) return false;
-    const [state, bar, news, panel, zoom] = ['#state', '#bar', $('#peace').hidden ? '#news' : '#peace', '#post', '.zoom'].map((id) => $(id).getBoundingClientRect());
+    const [state, bar, news, panel, zoom] = ['#state', '#bar', $('#peace').hidden ? '#news' : '#peace', governing() ? '#government' : '#post', '.zoom'].map((id) => $(id).getBoundingClientRect());
     const over = (box) => box.width > 0 && box.top < map.bottom - 1 && box.bottom > map.top + 1;
     const top = [state, $('#exchange').getBoundingClientRect()].filter(over).map((box) => box.bottom - map.top);
     const before = JSON.stringify(globe.free());
@@ -272,14 +353,32 @@ async function main() {
     return JSON.stringify(globe.free()) !== before;
   }
 
+  // Peace and war have different panels.
+  function settleBoard() {
+    const calm = governing();
+    $('#board').classList.toggle('calm', calm);
+    for (const id of ['#post', '#play', '#toll', '#weeks', '#chronicle']) $(id).hidden = calm;
+    $('#government').hidden = !calm;
+  }
+
   function render({ recentre = false } = {}) {
     if (oneCountry()) return;
     const seen = shown();
+    settleBoard();
     renderLineup(seen);
+    if (governing()) {
+      renderRealmBar($('#state'), { realm, world }, data);
+      renderAnnals($('#news'), realm, byId);
+      government.render({ realm, world, target: setup.rival, war, kept, first: rank(data, realm.you) });
+      report.render(seen);
+      technology.render(seen);
+      renderMap({ recentre });
+      return;
+    }
     duel.render(seen, mySide());
     renderNews($('#news'), seen, byId);
-    post.render({ war, orders, side: mySide(), mode: setup.mode, kept });
-    auto.reset(configOf(setup), war);
+    post.render({ war, orders, side: mySide(), mode: commanding() ? 'command' : 'auto', kept, campaign: conquering() });
+    if (!conquering()) auto.reset(configOf(setup), war);
     report.render(seen);
     technology.render(seen);
     evolution.render(seen);
@@ -294,24 +393,24 @@ async function main() {
     const now = JSON.stringify([members, mySide(), setup.scope]);
     if (now === lineup) return;
     lineup = now;
-    renderWarnings($('#warnings'), seen, { byId, countries: data.countries, context: data.context });
+    renderWarnings($('#warnings'), seen, { byId, countries: world.countries, context: world.context });
     for (const side of ['attacker', 'defender']) {
       renderSide($(`#side-${side}`), seen, side, { byId, you: side === mySide() });
     }
-    renderCompare($('#compare'), seen, { byId, sources: data.sources, scope: setup.scope });
+    renderCompare($('#compare'), seen, { byId, real, sources: data.sources, scope: setup.scope });
   }
 
   function explain(deal) {
-    renderLegend($('#legend'), scene, { icon: iconUrl, deal, usa: Object.values(shown().sides)
+    renderLegend($('#legend'), scene, { icon: iconUrl, deal, lands: empire.length > 0, usa: Object.values(shown().sides)
       .some((side) => side.members.some((m) => m.id === 'USA' && m.role !== 'socio')) });
   }
 
   function renderMap({ recentre = false } = {}) {
     const seen = shown();
     const mine = commanding();
-    if (launched.war !== seen) launched = { war: seen, plan: exchange(seen, data) };
+    if (launched.war !== seen) launched = { war: seen, plan: exchange(seen, world) };
     attack.keep(launched.plan);
-    scene = buildScene(seen, data, mine ? { [mySide()]: orders } : {},
+    scene = buildScene(seen, world, mine ? { [mySide()]: orders } : {},
       { viewer: mine ? mySide() : null, small: $('.map').clientWidth < PHONE, free: globe.free() });
     globe.show({
       attackerId: seen.attacker,
@@ -321,6 +420,7 @@ async function main() {
       defenders: seen.sides.defender.members.map(({ id, role }) => ({ id, role })),
       scene,
       deal: border(),
+      lands: empire,
       exchange: launched.plan,
     }, { recentre });
     renderPresent($('#present'), scene, iconUrl);
@@ -336,6 +436,14 @@ async function main() {
   // The card of the ending, the peace table that goes before it and a call of the
   // other side wait until the map is at rest.
   function renderEnd() {
+    if (governing()) {
+      ring.render(null, war);
+      peace.render(null, mySide());
+      $('#map').classList.remove('lost');
+      $('#news').hidden = false;
+      $('#ending').hidden = true;
+      return;
+    }
     const seen = shown();
     ring.render(commanding() && !player.busy() ? hotline(war, mySide()) : null, war);
     const still = !player.busy() && !attack.busy();
@@ -347,7 +455,7 @@ async function main() {
     const visible = Boolean(seen.over) && !talks && !closed && still;
     if (visible && told !== seen) {
       told = seen;
-      renderEnding(card, seen, byId, { again: commanding() ? 'Otra partida' : 'Ver otra guerra' });
+      renderEnding(card, seen, byId, { again: conquering() ? 'Volver a tu país' : commanding() ? 'Otra partida' : 'Ver otra guerra' });
     }
     card.hidden = !visible;
   }
@@ -357,7 +465,14 @@ async function main() {
     $('#rival').value = setup.rival;
     $(`#who-${setup.who}`).checked = true;
     $(`#mode-${setup.mode}`).checked = true;
-    $('#nuclear').checked = setup.nuclear;
+    $('#nuclear').checked = conquering() ? realm.nuclear : setup.nuclear;
+    // In a campaign one always attacks, and its country and rules do not change halfway.
+    $('#who').hidden = conquering();
+    $('#friends').hidden = conquering();
+    $('#rival-label').textContent = conquering() ? 'Objetivo' : 'Rival';
+    $('#me').disabled = conquering() && (fighting || begun(realm));
+    for (const id of ['#rival', '#modes', '#nuclear']) $(id).disabled = conquering() && fighting;
+    for (const option of $('#rival').options) option.disabled = conquering() && (option.value === realm.you || Boolean(byId[option.value].annexed));
   }
 
   $('#setup').addEventListener('submit', (event) => event.preventDefault());
@@ -366,11 +481,19 @@ async function main() {
       setup[target.id] = target.value;
       setup.choices = freshChoices();
       setup.seed = 1;
+      if (conquering() && target.id === 'me') campaign();
     } else if (target.name === 'who') {
       setup.who = target.value;
       setup.choices = freshChoices();
     } else if (target.id === 'nuclear') {
-      setup.nuclear = target.checked;
+      if (conquering()) realm = { ...realm, nuclear: target.checked };
+      else setup.nuclear = target.checked;
+    } else if (target.name === 'mode' && [target.value, setup.mode].includes('conquest')) {
+      setup.mode = target.value;
+      if (conquering()) campaign();
+      newWar();
+      if (conquering()) government.open('money');
+      return;
     } else if (target.name === 'mode') {
       setup.mode = target.value;
       if (oneCountry()) return;
@@ -474,14 +597,19 @@ async function main() {
     const found = saved && unpack(saved, data);
     if (found) {
       ({ setup, war, moves, orders } = found);
+      realm = found.realm ?? null;
+      fighting = found.fighting ?? false;
     } else {
       setup = (saved && checkedSetup(saved.setup, data.countries)) ?? newSetup();
+      if (conquering()) campaign();
     }
     $('#loading').hidden = true;
+    reshape();
     syncForm();
     if (found) {
       $('#board').hidden = false;
       kept = store.save(game());
+      settleBoard();
       measure();
       render({ recentre: true });
     } else {

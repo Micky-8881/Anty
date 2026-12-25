@@ -30,7 +30,7 @@ export function checkedSetup(kept, countries) {
     me: kept.me,
     rival: kept.rival,
     who: one('who', ['me', 'rival']),
-    mode: one('mode', ['command', 'auto']),
+    mode: one('mode', ['command', 'auto', 'conquest']),
     nuclear: kept.nuclear !== false,
     seed: Number.isInteger(kept.seed) ? kept.seed : fresh.seed,
     choices: {

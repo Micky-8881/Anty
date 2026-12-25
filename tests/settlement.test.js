@@ -115,3 +115,16 @@ test('a thousand wars are told by who ends up with land of the other one', () =>
     ['{RUS} se queda con territorio de {UKR} en 10\u00a0% de las guerras, siempre sin tratado.']);
   assert.deepEqual(inWars({ attacker: none, defender: none }, war), ['Ningún país se queda con territorio del otro.']);
 });
+
+test('a country taken whole in a campaign is told as an annexation, with what it costs to hold', () => {
+  const state = cloneState(createWar({ attacker: 'PER', defender: 'ECU', seed: 1, conquest: true }, data));
+  Object.assign(state, { week: 30, control: 0.3, over: { result: 'agresor', cause: 'defensor_rendido', reason: 'Fin.' } });
+  convene(state, { attacker: false, defender: true });
+  const { state: taken } = negotiate(state, 'attacker', { do: 'anexar' });
+  const { kind, title, text } = settlement(taken, byId);
+  assert.deepEqual([kind, title], ['held', 'Anexión']);
+  assert.match(text, /^\{PER\} se anexiona todo \{ECU\}: 2\d\d\.\d{3} km² donde viven unos 1\d,\d millones de personas\./);
+  assert.match(text, /vigilarlo pide 3\d\d\.\d{3} soldados/);
+  assert.equal(standing(taken), 'Anexionado');
+  assert.match(precedent(taken, 1).text, /Kuwait/);
+});

@@ -18,6 +18,8 @@ export function createPeace(root, { byId, act, preview }) {
     <dl class="rows" id="peace-terms"></dl>
     <button type="button" class="go" id="peace-go"></button>
     <button type="button" id="peace-leave"></button>
+    <button type="button" id="peace-annex" hidden></button>
+    <p class="hint" id="peace-annex-note" hidden></p>
     <p class="hint" id="peace-case"></p>`;
   const $ = (selector) => root.querySelector(selector);
   const slider = $('#peace-land');
@@ -65,6 +67,7 @@ export function createPeace(root, { byId, act, preview }) {
       : share === war.peace.ask ? { do: 'firmar' } : { do: 'ofrecer', land: share });
   });
   $('#peace-leave').addEventListener('click', () => act({ do: 'levantarse' }));
+  $('#peace-annex').addEventListener('click', () => act({ do: 'anexar' }));
 
   function draw() {
     const { peace } = war;
@@ -81,6 +84,12 @@ export function createPeace(root, { byId, act, preview }) {
     const holds = peace.held > 0 ? ` ${asks ? 'Ocupas' : `${taker.name} ocupa`} el ${pct1(peace.held)} de ${giver.name}.` : '';
     $('#peace-state').textContent = heard ? `${heard}${asks ? ' Ahora solo puedes pedir menos.' : ''}`
       : asks ? `${why}${holds}` : `${why}${holds} Pide quedarse con el ${pct1(peace.ask)}.`;
+    // Only in a campaign, and if the whole country has given up.
+    for (const id of ['#peace-annex', '#peace-annex-note']) $(id).hidden = !(asks && peace.annex);
+    if (asks && peace.annex) {
+      $('#peace-annex').textContent = `Anexionar todo ${giver.name}`;
+      $('#peace-annex-note').textContent = `Sin tratado: vigilarlo pide ${num((giver.pop * R.garrisonPer1000) / 1000)} soldados y el rechazo mundial sube mucho más.`;
+    }
     $('#peace-ask').textContent = asks ? `Cuánto pides de ${giver.name}` : 'Cuánto cedes';
     const stays = `${asks ? 'Quedarte con' : `${taker.name} se queda con`} el ${pct1(peace.held)}, sin tratado`;
     $('#peace-leave').textContent = asks ? (peace.held > 0 ? stays : 'Dejarlo sin tratado')

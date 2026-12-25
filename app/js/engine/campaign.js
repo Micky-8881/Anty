@@ -84,13 +84,15 @@ function stage(state) {
 // have the same few line-ups: it is worked out once for each of them.
 const known = new WeakMap();
 function roads(side, entries, theater, data) {
-  if (!known.has(data)) known.set(data, new Map());
-  const memory = known.get(data);
+  if (!known.has(data.countries)) known.set(data.countries, new Map());
+  const memory = known.get(data.countries);
   const key = [side, theater.id, ...entries.map((e) => e.id + (e.role === 'socio' ? '-' : '+'))].join(' ');
   if (!memory.has(key)) {
     const { byId } = indexed(data);
-    const friends = entries.map((e) => e.id);
-    const hosts = side === 'attacker' ? entries.filter((e) => e.role !== 'socio').map((e) => e.id) : [];
+    // What a country has conquered (world.js) is as good as its own to cross and to set out from.
+    const held = entries.flatMap((e) => data.lands?.[e.id] ?? []).filter((id) => id !== theater.id);
+    const friends = [...entries.map((e) => e.id), ...held];
+    const hosts = side === 'attacker' ? [...entries.filter((e) => e.role !== 'socio').map((e) => e.id), ...held] : [];
     const world = { byId, bases: data.bases, points: data.points, sea: data.sea, friends, hosts };
     memory.set(key, entries.map((e) => access(byId[e.id], theater, world)));
   }
@@ -99,7 +101,8 @@ function roads(side, entries, theater, data) {
 
 const stock = (member) => R.shellStockWeeks * R.shellsPerPoint * member.ground.initial;
 
-export function createWar({ attacker, defender, choices = {}, seed = 1 }, data) {
+/** `conquest`: a war of a campaign (realm.js), where a country that falls can be taken whole. */
+export function createWar({ attacker, defender, choices = {}, seed = 1, conquest = false }, data) {
   if (attacker === defender) throw new Error('Elige dos países distintos');
   const { byId, median } = indexed(data);
   if (!byId[attacker] || !byId[defender]) throw new Error('País desconocido');
@@ -150,6 +153,7 @@ export function createWar({ attacker, defender, choices = {}, seed = 1 }, data) 
     seed,
     week: 0,
     nuclear: choices.nuclear !== false,
+    conquest,
     frontCap: Math.max(R.frontMin, R.frontPerSqrtKm * Math.sqrt(theater.areaKm2 ?? 0)),
     areaFactor: Math.min(1, Math.sqrt(R.advanceRefArea / Math.max(1, theater.areaKm2 ?? 1))),
     island: isIsland(theater, lineup.attackers),
