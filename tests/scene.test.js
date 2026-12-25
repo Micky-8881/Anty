@@ -6,6 +6,7 @@ import * as topojson from 'topojson-client';
 import { createWar, playWeek } from '../app/js/engine/campaign.js';
 import { PARAMS } from '../app/js/engine/params.js';
 import { casualties } from '../app/js/engine/tally.js';
+import { drafted } from '../app/js/ui/facts.js';
 import { buildScene, place } from '../app/js/anim/scene.js';
 import { createLand } from '../app/js/anim/land.js';
 import { distanceKm } from '../app/js/engine/geodesy.js';
@@ -155,7 +156,7 @@ test('the fleet on its way is the part that will fight', () => {
 
 test('no icon of a convoy is left behind at its port', () => {
   const scene = buildScene(war('CHN', 'TWN', 1, invasion), data);
-  const half = scene.convoys.filter((c) => c.p1 >= 0.5);
+  const half = scene.convoys.filter((c) => !c.land && c.p1 >= 0.5);
   assert.ok(half.length >= 3, `${half.length}`);
   const icons = place({ ...scene, convoys: half }, 1).filter((s) => s.kind === 'convoy');
   for (const [k, icon] of icons.entries()) {
@@ -231,7 +232,7 @@ test('an army that crosses a friendly country comes in from it', () => {
 test('the convoys that cross a friendly country go through it', () => {
   const state = war('RUS', 'POL', 1);
   const via = new Map(state.sides.defender.members.map((m) => [m.id, m.access.via]));
-  const convoys = buildScene(state, data).convoys.filter((c) => c.land && via.get(c.member));
+  const convoys = buildScene(state, data).convoys.filter((c) => c.land && c.member !== 'POL' && via.get(c.member));
   assert.ok(convoys.length > 0);
   for (const { member, path } of convoys) {
     assert.ok(path.slice(1, -1).some((at) => geoContains(data.land.shape(via.get(member)), at)), `${member} ${path}`);
@@ -394,4 +395,63 @@ test('the map is framed on the front: the land fought over, the bases in use and
 test('a war with a country the map does not draw is framed too', () => {
   const { focus } = buildScene(war('AUS', 'TUV'), data);
   assert.ok(focus.length > 0 && focus.every((p) => p.every(Number.isFinite)));
+});
+
+test('who sends troops by land does it in columns of tanks and trucks that end at the front', () => {
+  const posts = { ...data, posts: load('posts') };
+  for (const [a, d, weeks] of [['RUS', 'UKR', 1], ['IND', 'PAK', 1], ['CHN', 'IND', 2], ['RUS', 'UKR', 8]]) {
+    const state = war(a, d, weeks, invasion);
+    const scene = buildScene(state, posts);
+    for (const [side, id] of [['attacker', a], ['defender', d]]) {
+      const column = scene.convoys.filter((c) => c.member === id && c.land);
+      assert.ok(column.length >= 3 && column.length <= 12, `${a}>${d} s${weeks} ${id}: ${column.length}`);
+      assert.ok(column.some((c) => c.shape === 'tank') && column.some((c) => c.shape === 'truck'), `${a}>${d} ${id}`);
+      // They say what the week says.
+      const { sent, tanks } = drafted(state, side);
+      if (state.sides[side].members.filter((m) => m.role !== 'socio').length === 1) {
+        assert.ok(Math.abs(column[0].count - sent) < 1 && Math.abs(column[0].tanks - tanks) < 1, `${id} ${column[0].count} ${sent}`);
+      }
+      const front = (at) => Math.min(...scene.front.map((p) => km(p, at)));
+      const at = (t) => place(scene, t).filter((i) => i.kind === 'convoy' && i.member === id && i.land).map((i) => [i.lng, i.lat]);
+      const [before, after] = [at(0), at(1)];
+      const mean = (list) => list.reduce((sum, spot) => sum + front(spot), 0) / list.length;
+      assert.ok(mean(after) < mean(before), `${a}>${d} ${id} does not come closer`);
+      for (const t of [0, 0.3, 0.7, 1]) {
+        for (const spot of at(t)) assert.ok(data.land.dry(spot), `${a}>${d} s${weeks} ${id} at ${spot} is not on land`);
+      }
+    }
+    assert.ok(scene.roads.length >= 2, 'the roads they take are drawn');
+  }
+  assert.deepEqual(buildScene(war('RUS', 'UKR', 0), posts).roads, []);
+});
+
+test('an advance moves the troops and the land occupied from where they were', () => {
+  let state = war('VEN', 'GUY', 1, invasion);
+  let seen = 0;
+  for (let i = 0; i < 12 && !state.over; i++) {
+    const before = state.control;
+    state = playWeek(state, invasion);
+    const scene = buildScene(state, data);
+    assert.deepEqual(scene.occupied.share, [before, state.control]);
+    const old = buildScene({ ...state, control: before, history: state.history.slice(0, -1) }, data);
+    if (before > 0) assert.equal(scene.occupied.before, old.occupied.km);
+    if (state.control === before) assert.ok(scene.troops.every((t) => t.from === t.at));
+    else {
+      assert.ok(scene.occupied.before < scene.occupied.km);
+      if (scene.troops.some((t) => t.from !== t.at)) seen++;
+    }
+    for (const [i, icon] of place(scene, 1).filter((x) => x.kind === 'troop').entries()) {
+      assert.deepEqual([icon.lng, icon.lat], scene.troops[i].at, 'the week ends with each one at its place');
+    }
+  }
+  assert.ok(seen >= 3, `${seen} weeks with troops on the move`);
+});
+
+test('the name of what is occupied goes on the land occupied', () => {
+  const state = war('RUS', 'UKR', 18, invasion);
+  assert.ok(state.control > 0.02);
+  const { occupied } = buildScene(state, data);
+  assert.ok(geoContains(data.land.shape('UKR'), occupied.label));
+  assert.ok(depth({ occupied }, occupied.label) <= occupied.km);
+  assert.equal(buildScene(war('RUS', 'UKR', 0), data).occupied.label, null);
 });

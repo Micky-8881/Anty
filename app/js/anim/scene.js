@@ -3,10 +3,12 @@
 // Pure: no DOM, no randomness.
 import { R } from '../engine/params.js';
 import { seaRoute } from '../engine/sea.js';
+import { groundAlive } from '../engine/roster.js';
 import { casualties, strength } from '../engine/tally.js';
 import { clamp, fract, dist, between, shifted, heading, extent, track, along, beside } from './paths.js';
 import { seaward, offing, berths, columns } from './afloat.js';
 import { theatre, fighting, FRAME_KM } from './theatre.js';
+import { columnsOf, depots } from './roads.js';
 import { aircraftOf, shipsOf, deal, flights, patrolsOf } from './squadrons.js';
 import { postsOf } from './posts.js';
 import { hitsOf } from './hits.js';
@@ -124,6 +126,10 @@ export function buildScene(state, data, orders = {}, { viewer = null, small = fa
   const shown = [...geo.near, ...members.flatMap((m) => m.bases.map((b) => [b.lng, b.lat])).filter(close)];
   const gap = spacing(shown, screen);
   const { held, stand } = geo.deploy(0.62 * gap);
+  // Where the war was a week before: the troops and the front move from there.
+  const since = state.history?.[state.week - 1]?.control ?? state.control;
+  const past = since === state.control ? null : theatre({ ...state, control: since }, data);
+  const stood = past?.deploy(0.62 * gap).stand;
   const carriers = [];
   for (const side of SIDES) {
     for (const kind of Object.keys(groups)) groups[kind][side] = [];
@@ -152,6 +158,12 @@ export function buildScene(state, data, orders = {}, { viewer = null, small = fa
           }
         }
       }
+      const points = groundAlive(member);
+      const tanks = (pts) => (points > 0 ? (force.tanks * pts) / points : 0);
+      // In its own country a week is enough: they leave and arrive.
+      if (member.id === state.defender && member.ground.sent * force.perPoint >= 1) {
+        entry.sent = { count: member.ground.sent * force.perPoint, tanks: tanks(member.ground.sent) };
+      }
       if (force.front >= 0.5) groups.soldiers[side].push({ member: member.id, count: force.front });
       for (const convoy of member.ground.transit) {
         const count = convoy.pts * force.perPoint;
@@ -161,7 +173,7 @@ export function buildScene(state, data, orders = {}, { viewer = null, small = fa
         const path = sailed ? sailed.path : null; // by land each unit goes to its own place
         const span = Math.max(1, convoy.arrives - (convoy.left ?? state.week));
         const done = (week) => clamp((week - (convoy.left ?? state.week)) / span);
-        convoyGroups[side].push({ member: member.id, count, path, land: !sailed, via: member.access.via,
+        convoyGroups[side].push({ member: member.id, count, tanks: tanks(convoy.pts), path, land: !sailed, via: member.access.via,
           p0: done(state.week), p1: done(state.week + 1) });
       }
     }
@@ -174,7 +186,8 @@ export function buildScene(state, data, orders = {}, { viewer = null, small = fa
     unit[kind] = nice(Math.max(total('attacker'), total('defender')) / screen.most[kind]);
   }
 
-  const scene = { week: state.week, unit, occupied: geo.occupied, front: geo.front, routes: [], bases: [], carriers: [],
+  const occupied = { ...geo.occupied, before: past ? past.occupied.km : geo.occupied.km, share: [since, state.control] };
+  const scene = { week: state.week, unit, occupied, front: geo.front, routes: [], roads: [], bases: [], carriers: [],
     air: [], patrols: [], fleets: [], subs: [], convoys: [], troops: [], tolls: [], posts: postsOf(state, data, geo.front) };
   const seen = new Set();
   const taken = []; // places at sea
@@ -260,15 +273,21 @@ export function buildScene(state, data, orders = {}, { viewer = null, small = fa
       }
     }
     n = 0;
-    for (const group of allot(convoyGroups[side], unit.soldiers, screen.most.soldiers)) {
-      const convoy = { side, member: group.member, count: group.count, land: group.land, shape: group.land ? 'truck' : 'cargo' };
+    const home = members.filter((m) => m.side === side && m.sent).map(({ member, sent }) => ({ ...sent, member: member.id, path: null,
+      land: true, via: null, p0: 0, p1: 1, icons: Math.round(sent.count / unit.soldiers) || 1 }));
+    for (const group of [...allot(convoyGroups[side], unit.soldiers, screen.most.soldiers), ...home]) {
+      const convoy = { side, member: group.member, count: group.count, tanks: group.tanks, land: group.land, shape: 'cargo' };
       if (!group.path) {
-        // Each unit by its own road, one after the other.
-        for (let i = 0; i < group.icons; i++, n++) {
-          const path = [group.member, group.via].filter(Boolean).map(geo.at).concat([stand[side](n)]);
-          scene.convoys.push({ ...convoy, path, way: track(path), p0: group.p0, p1: group.p1,
-            behind: (0.2 * i) / Math.max(1, group.icons - 1) });
+        if (!group.icons) continue;
+        const first = n;
+        const columns = columnsOf({ from: depots(data.posts?.[group.member], geo.front, gap, geo.at(group.member)),
+          via: group.via && geo.at(group.via), target: (k) => stand[side](first + 2 * k), icons: group.icons,
+          main: group.member === state[side], armoured: byId.get(group.member).tanks > 0, gap, dry: data.land?.dry });
+        n += 2;
+        for (const { way, ...vehicle } of columns) {
+          scene.convoys.push({ ...convoy, ...vehicle, path: way.points, way, p0: group.p0, p1: group.p1 });
         }
+        for (const way of new Set(columns.map((c) => c.way))) scene.roads.push({ side, points: way.points });
         continue;
       }
       // The transports in columns of their own, on the other side of the sea lane.
@@ -289,7 +308,7 @@ export function buildScene(state, data, orders = {}, { viewer = null, small = fa
       const first = scene.troops.length;
       for (let i = 0; i < group.icons; i++, n++) {
         const at = stand[side](n, contested);
-        scene.troops.push({ side, member: group.member, count: group.count, shape: country.tanks > 0 ? 'tank' : 'truck', at,
+        scene.troops.push({ side, member: group.member, count: group.count, shape: country.tanks > 0 ? 'tank' : 'truck', at, from: at,
           facing: nearestOf(side === 'attacker' ? geo.front : foes, at) });
       }
       if (group.member !== state[side] || !(country.attackHelis > 0)) continue;
@@ -299,6 +318,7 @@ export function buildScene(state, data, orders = {}, { viewer = null, small = fa
           at: shifted(troop.at, 0.8 * gap, 0.5 * gap), offset: fract(i * GOLDEN) });
       }
     }
+    if (stood) come(scene.troops.filter((t) => t.side === side), Array.from({ length: n }, (_, i) => stood[side](i, contested)));
     contested = Math.max(0, n - held);
   }
   // Under the sea, once the ships have their places. Those with nuclear
@@ -341,6 +361,17 @@ export function buildScene(state, data, orders = {}, { viewer = null, small = fa
     }
   }
   return scene;
+}
+
+// Each unit comes from one of the places where they were, the closest pairs first.
+function come(troops, spots) {
+  const pairs = troops.flatMap((troop) => spots.map((spot) => ({ troop, spot, km: dist(troop.at, spot) }))).sort((a, b) => a.km - b.km);
+  const taken = new Set();
+  for (const { troop, spot, km } of pairs) {
+    if (taken.has(troop) || taken.has(spot)) continue;
+    taken.add(troop).add(spot);
+    if (km > 0) troop.from = spot;
+  }
 }
 
 const nearestOf = (spots, at) => spots.reduce((best, spot) => (dist(spot, at) < dist(best, at) ? spot : best));
@@ -419,8 +450,12 @@ export function place(scene, t = 0, resting = false) {
     const km = progress * way.total;
     const aside = convoy.aside?.(km) ?? 0;
     out.push(sprite('convoy', convoy, beside(way, km, aside, wide), beside(way, km + 40, aside, wide),
-      { progress, land: convoy.land }));
+      { progress, land: convoy.land, tanks: convoy.tanks }));
   }
-  for (const troop of scene.troops) out.push(sprite('troop', troop, troop.at, troop.facing));
+  const moved = week * week * (3 - 2 * week);
+  for (const troop of scene.troops) {
+    const { from, at } = troop;
+    out.push(sprite('troop', troop, from === at || moved === 1 ? at : between(from, at, moved), troop.facing));
+  }
   return out;
 }
