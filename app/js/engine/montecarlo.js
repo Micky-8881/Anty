@@ -58,6 +58,7 @@ function* runMany(config, data, runs, seed, progress) {
   for (let i = 0; i < runs; i++) {
     if (i > 0 && i % BATCH === 0) yield progress(i);
     const state = createWar({ ...config, seed: (Math.imul(seed, 100003) + i) >>> 0 }, data);
+    state.lite = true; // no need to keep each country's losses week by week
     let landed = false;
     while (!state.over) {
       stepWeek(state);

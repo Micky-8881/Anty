@@ -104,9 +104,10 @@ export function damage(state, side, member, wartime = false) {
 
 /** What one member turns out this week: units, and points of sea power. */
 export function weeklyOutput(state, side, member) {
-  const out = {};
+  const out = { tanks: 0, aircraft: 0, ships: 0, navy: 0, shells: 0 };
   for (const kind of KINDS) {
     const rate = member.rates[kind];
+    if (!rate.perYear) continue;
     const steady = rate.wartime || rate.capacity;
     const factor = surge(kind, state.week, member.depth, steady) * damage(state, side, member, rate.wartime);
     out[kind] = (rate.perYear / WEEKS_PER_YEAR) * factor;

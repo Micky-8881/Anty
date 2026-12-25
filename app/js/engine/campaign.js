@@ -67,7 +67,8 @@ function makeMember(entry, country, median, way, row) {
     navy: { pts: pool.navy, initial: pool.navy },
     airNow: 0,
     seaNow: 0,
-    lost: { ground: 0, air: 0, navy: 0 },
+    lost: { ground: 0, air: 0, navy: 0 }, // points
+    toll: { soldiers: 0, tanks: 0, aircraft: 0, ships: 0 }, // the same losses as people and equipment
     // Industry: its pace, what it has built (units) and added (points).
     depth: depth(country, row) ?? 0,
     rates: productionRate(country, row, pool.ground + pool.reserve),
@@ -86,12 +87,32 @@ function makeMember(entry, country, median, way, row) {
   };
 }
 
-function ship(member, pts, arrives) {
+function ship(member, pts, arrives, left) {
   if (pts <= 0) return;
   member.ground.home -= pts;
   const convoy = member.ground.transit.find((t) => t.arrives === arrives);
   if (convoy) convoy.pts += pts;
-  else member.ground.transit.push({ arrives, pts });
+  else member.ground.transit.push({ arrives, left, pts });
+}
+
+const groundAlive = (m) => m.ground.home + m.ground.theater + m.ground.reserve
+  + sum(m.ground.transit, (t) => t.pts);
+
+// Books the loss of `pts` out of the `alive` points of a domain: the same
+// share of the people and equipment still there is gone. Call before the
+// points are taken away.
+function bury(member, kind, pts, alive) {
+  if (!(pts > 0) || !(alive > 0)) return;
+  const share = Math.min(1, pts / alive);
+  const { toll, counts, built } = member;
+  if (kind === 'ground') {
+    toll.soldiers += share * Math.max(0, counts.soldiers + member.recruits - toll.soldiers);
+    toll.tanks += share * Math.max(0, counts.tanks + built.tanks - toll.tanks);
+  } else if (kind === 'air') {
+    toll.aircraft += share * Math.max(0, counts.aircraft + built.aircraft - toll.aircraft);
+  } else {
+    toll.ships += share * Math.max(0, counts.ships + built.ships - toll.ships);
+  }
 }
 
 // Where each member's forces are on the first day.
@@ -208,6 +229,7 @@ export function createWar({ attacker, defender, choices = {}, seed = 1 }, data) 
 
 // The week's production joins the forces at home; partners send shells.
 function produce(state, side) {
+  if (!state.ammo) return; // industry is not modelled
   const s = state.sides[side];
   for (const member of s.members) {
     const out = weeklyOutput(state, side, member);
@@ -313,7 +335,7 @@ function deploy(state, side, order) {
       const open = v('seaLiftFloor') + (1 - v('seaLiftFloor')) * control;
       const transport = way.land ? g.initial * v('landShipPerWeek') : member.lift * open;
       ship(member, Math.min(wanted, g.home, transport, Math.max(0, room)),
-        state.week + Math.max(1, way.weeks));
+        state.week + Math.max(1, way.weeks), state.week);
     }
 
     if (!member.arrived && g.theater > 0) {
@@ -367,6 +389,7 @@ function fight(state, orders, rng) {
     SIDES.forEach((side, i) => {
       suffer(state.sides[side].members, totals[i], result.lost[side], (m, part) => {
         const lost = Math.min(m[kind].pts, m[now] * part);
+        bury(m, kind, lost, m[kind].pts);
         m[kind].pts -= lost;
         m.lost[kind] += lost;
         m[now] -= lost;
@@ -408,6 +431,7 @@ function fight(state, orders, rng) {
     for (const side of SIDES) {
       suffer(fighting(state.sides[side]), inTheater[side], result.lost[side], (m, part) => {
         const lost = m.ground.theater * part;
+        if (lost > 0) bury(m, 'ground', lost, groundAlive(m));
         m.ground.theater -= lost;
         m.lost.ground += lost;
       });
@@ -567,7 +591,7 @@ function judge(state, rng) {
 
 function record(state) {
   const lost = (side) => losses(state, side).soldiers;
-  state.history.push({
+  const entry = {
     week: state.week,
     control: state.control,
     airShare: state.airShare,
@@ -576,7 +600,15 @@ function record(state) {
     moraleDefender: state.sides.defender.morale,
     lostAttacker: lost('attacker'),
     lostDefender: lost('defender'),
-  });
+  };
+  // What each country has lost so far; the thousand-war runs do not need it.
+  if (!state.lite) {
+    entry.members = {};
+    for (const side of SIDES) {
+      for (const m of fighting(state.sides[side])) entry.members[m.id] = { ...m.toll };
+    }
+  }
+  state.history.push(entry);
 }
 
 function cleanOrder(state, side, wanted) {
@@ -640,6 +672,7 @@ export function cloneState(state) {
     lost: { ...m.lost },
     built: { ...m.built },
     added: { ...m.added },
+    toll: { ...m.toll },
   })) });
   return {
     ...state,
@@ -718,12 +751,10 @@ export function losses(state, side, id) {
   const total = { soldiers: 0, tanks: 0, aircraft: 0, ships: 0 };
   for (const m of state.sides[side].members) {
     if (id && m.id !== id) continue;
-    const part = (lost, had) => (had > 0 ? Math.min(1, lost / had) : 0);
-    const ground = part(m.lost.ground, m.ground.initial + m.added.ground);
-    total.soldiers += ground * (m.counts.soldiers + m.recruits);
-    total.tanks += ground * (m.counts.tanks + m.built.tanks);
-    total.aircraft += part(m.lost.air, m.air.initial + m.added.air) * (m.counts.aircraft + m.built.aircraft);
-    total.ships += part(m.lost.navy, m.navy.initial + m.added.navy) * (m.counts.ships + m.built.ships);
+    total.soldiers += m.toll.soldiers;
+    total.tanks += m.toll.tanks;
+    total.aircraft += m.toll.aircraft;
+    total.ships += m.toll.ships;
   }
   return total;
 }

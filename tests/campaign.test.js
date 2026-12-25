@@ -7,6 +7,9 @@ import { aiOrders } from '../app/js/engine/ai.js';
 const load = (name) => JSON.parse(readFileSync(new URL(`../app/data/${name}.json`, import.meta.url), 'utf8'));
 const data = { countries: load('countries'), bases: load('bases'), points: load('points'), treaties: load('treaties') };
 const war = (attacker, defender, extra = {}) => createWar({ attacker, defender, seed: 1, ...extra }, data);
+// The same, with industry and sea routes.
+const full = { ...data, industry: load('industry'), sea: load('sea') };
+const bigWar = (attacker, defender) => createWar({ attacker, defender, seed: 1 }, full);
 const member = (state, side, id) => state.sides[side].members.find((m) => m.id === id);
 
 function fight(state, weeks = 200, orders = {}) {
@@ -239,4 +242,47 @@ test('a defender can pull its army back, and the attacker then advances week by 
   assert.ok(state.control > 0 && state.control < 0.25, `control ${state.control} after one week`);
   state = fight(state, 60, { defender: { land: 0 } });
   assert.equal(state.over.result, 'agresor');
+});
+
+test('losses already suffered do not shrink when the factories add more', () => {
+  let state = fight(bigWar('RUS', 'UKR'), 10);
+  const before = losses(state, 'attacker');
+  state = fight(state, 5, { attacker: { land: 0, air: 0, sea: 0 } });
+  const after = losses(state, 'attacker');
+  for (const key of Object.keys(before)) {
+    assert.ok(after[key] >= before[key] - 1e-9, `${key} ${before[key]} → ${after[key]}`);
+  }
+});
+
+test('history keeps the losses of each country, adding up to those of its side', () => {
+  const state = fight(bigWar('CHN', 'JPN'), 20);
+  const ids = (side) => state.sides[side].members.filter((m) => m.role !== 'socio').map((m) => m.id);
+  let previous = {};
+  for (const entry of state.history) {
+    for (const side of ['attacker', 'defender']) {
+      const sum = ids(side).reduce((total, id) => total + entry.members[id].soldiers, 0);
+      const whole = side === 'attacker' ? entry.lostAttacker : entry.lostDefender;
+      assert.ok(Math.abs(sum - whole) < 1e-6, `week ${entry.week} ${side}: ${sum} ${whole}`);
+    }
+    for (const [id, lost] of Object.entries(entry.members)) {
+      for (const [key, value] of Object.entries(lost)) {
+        assert.ok(value >= (previous[id]?.[key] ?? 0) - 1e-9, `week ${entry.week} ${id} ${key}`);
+      }
+    }
+    previous = entry.members;
+  }
+});
+
+test('convoys remember when they sailed', () => {
+  const state = playWeek(bigWar('USA', 'IRN'), { attacker: { land: 1, air: 1, sea: 1 } });
+  const convoys = state.sides.attacker.members.flatMap((m) => m.ground.transit);
+  assert.ok(convoys.length > 0);
+  for (const convoy of convoys) assert.ok(convoy.left <= state.week && convoy.left < convoy.arrives, JSON.stringify(convoy));
+});
+
+test('the thousand-war runs can leave the per-country history out', () => {
+  const state = bigWar('CHN', 'JPN');
+  state.lite = true;
+  const next = playWeek(state);
+  assert.equal(next.history.at(-1).members, undefined);
 });
