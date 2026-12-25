@@ -7,7 +7,8 @@ import { LOSSES, big, escapeHtml, num, withNames } from './format.js';
 import { TELLING, UNITS } from './units.js';
 
 // The word that opens each line of the report.
-const LEADS = { strike: 'Primer golpe', civil: 'Civiles', start: 'Inicio', allies: 'Alianzas', support: 'Apoyo', nuclear: 'Nuclear', land: 'Tierra', blockade: 'Bloqueo',
+const LEADS = { strike: 'Primer golpe', civil: 'Civiles', start: 'Inicio', allies: 'Alianzas', support: 'Apoyo', nuclear: 'Nuclear',
+  land: 'Tierra', blockade: 'Bloqueo',
   diplomacy: 'Diplomacia', air: 'Aire', sea: 'Mar', morale: 'Moral', arrival: 'Refuerzos', quiet: 'Frente' };
 
 /** What happened in the week, or how the war starts. */

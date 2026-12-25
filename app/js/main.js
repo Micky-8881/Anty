@@ -181,11 +181,11 @@ async function main() {
   const evolution = createEvolution($('#weeks'));
   renderAbout($('#about'), data);
 
-  // Below the panels, the page goes back up to the map to see the week.
+  // Below the panels, the page goes back up to the scoreboard and the map to see the week.
   function reveal() {
     const box = $('.map').getBoundingClientRect();
     const seen = Math.min(box.bottom, window.innerHeight) - Math.max(box.top, 0);
-    if (seen > 0.6 * box.height) return;
+    if (seen > 0.6 * box.height && $('#state').getBoundingClientRect().bottom > 0) return;
     const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
     $('.theater').scrollIntoView({ block: 'start', behavior: calm ? 'auto' : 'smooth' });
   }

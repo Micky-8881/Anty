@@ -46,7 +46,7 @@ export function peopleHtml(war, byId) {
   const meter = (label, n, note = '') => `<div class="meter"><div class="meter-label"><span>${label}</span><strong>${share(n)}${
     n >= 1 ? ` · ${big(n)}` : ''}</strong></div>
     <div class="track" role="img" aria-label="${label}: ${share(n)} de la población"><span class="people" style="width:${100 * part(n)}%"></span></div>${note}</div>`;
-  return `<p>${named(byId[war.defender])}, ${big(pop)} de habitantes.</p>
+  return `<p>${named(byId[war.defender])}, ${big(pop)} ${pop >= 1e6 ? 'de ' : ''}habitantes.</p>
     ${meter('Bajo ocupación', occupied)}${meter('Desplazados', displaced)}
     <dl class="rows"><div><dt>Civiles muertos o heridos</dt><dd>${num(own.civilians)}</dd></div>
       <div><dt>De ellos, muertos (estimación)</dt><dd>≈\u00a0${num(dead(own).civilians)}</dd></div></dl>

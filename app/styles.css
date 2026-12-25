@@ -116,7 +116,8 @@ progress { accent-color: var(--defender); }
 .flag { font-size: 38px; line-height: 1; }
 .duel-name { min-width: 0; }
 .duel-name strong { display: block; font: 700 23px/1 var(--display); letter-spacing: 0.02em; text-transform: uppercase; overflow-wrap: anywhere; }
-.duel-name small { display: block; margin-top: 2px; }
+.duel-name .long { font-size: 16px; }
+.duel-name small { display: block; margin-top: 2px; line-height: 1.2; }
 .counters { grid-column: 1 / -1; display: flex; gap: 6px 14px; margin: 0; }
 .counters div { display: flex; flex-direction: column-reverse; min-width: 0; }
 .counters dt { font: 500 14px/1.1 var(--display); letter-spacing: 0.03em; color: var(--soft); }
@@ -168,7 +169,7 @@ progress { accent-color: var(--defender); }
 
 /* the first strike: a banner over the map, and the ground shakes */
 .strike {
-  position: absolute; z-index: 1; left: 320px; right: 404px; top: 140px; width: fit-content; margin: 0 auto; padding: 8px 40px 10px; text-align: center;
+  position: absolute; z-index: 1; left: 320px; right: 480px; top: 140px; width: fit-content; margin: 0 auto; padding: 8px 40px 10px; text-align: center;
   pointer-events: none; border: solid var(--attacker); border-width: 2px 0; text-shadow: 0 1px 6px rgba(0, 0, 0, 0.8);
   background: linear-gradient(90deg, transparent, rgba(60, 12, 8, 0.9) 18%, rgba(60, 12, 8, 0.9) 82%, transparent);
   animation: strike 4.2s both;
@@ -473,6 +474,7 @@ thead th.defender { box-shadow: inset 0 -3px 0 var(--defender); }
   .duel-middle > small { grid-column: 1 / 3; margin-top: 0; text-align: center; }
   .flag { font-size: 32px; }
   .duel-name strong { font-size: 20px; }
+  .duel-name .long { font-size: 17px; }
   .counters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .counters dd { font-size: 21px; }
   .strike { left: 0; right: 74px; top: 8px; padding: 7px 18px 9px; }
@@ -480,6 +482,8 @@ thead th.defender { box-shadow: inset 0 -3px 0 var(--defender); }
   .strike strong { font-size: 36px; }
   .versus { display: none; }
   .by-country .tanks { display: none; }
+  .segmented.small { width: 100%; }
+  .segmented.small button { flex: 1 1 auto; padding: 0 5px; }
   .bar { left: 8px; right: 8px; bottom: 8px; height: 58px; padding: 0 7px; gap: 7px; max-width: none; }
   .play { min-width: 128px; padding: 9px 10px; }
   .bar button:not(.play):not(.sound) { padding: 9px 11px; }
@@ -518,6 +522,12 @@ thead th.defender { box-shadow: inset 0 -3px 0 var(--defender); }
 
 @media (min-width: 1180px) and (max-width: 1379px) {
   /* Little room beside the command post: the table below has the rest. */
+  h1 { font-size: 28px; }
   .state { grid-template-columns: minmax(0, 1fr) 236px minmax(0, 1fr); }
+  .duel-name strong { font-size: 19px; }
+  .duel-name .long { font-size: 15px; }
+  .duel-side { row-gap: 2px; }
+  .counters dd { font-size: 20px; }
+  .strike { padding: 8px 22px 10px; }
   .counters .aircraft, .counters .ships { display: none; }
 }

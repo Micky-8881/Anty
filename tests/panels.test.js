@@ -50,13 +50,13 @@ test('the losses say how many soldiers, sailors and airmen, and how many are tho
 
 test('the people of the country attacked: hurt, under occupation and displaced', () => {
   const quiet = plain(peopleHtml(war('CHN', 'JPN', 0), byId));
-  assert.match(quiet, /Japón/);
+  assert.match(quiet, /Japón, 123,4 millones de habitantes/);
   assert.match(quiet, /Bajo ocupación 0 %/);
   const state = war('VEN', 'GUY', 8);
   const { pop, occupied, displaced } = population(state);
   assert.ok(occupied > 0 && displaced > 0);
   const said = plain(peopleHtml(state, byId));
-  assert.match(said, /Guyana/);
+  assert.match(said, /Guyana, 835\.986 habitantes/);
   assert.match(said, /Desplazados/);
   assert.ok(said.includes(`${Math.round((100 * occupied) / pop)} %`), said);
   assert.doesNotMatch(said, /NaN|undefined|null/);

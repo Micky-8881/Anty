@@ -18,7 +18,8 @@ function whole(amounts) {
 /**
  * What each country that fights has lost so far, by side: { id, role, soldiers,
  * sailors, airmen, troops (the three together), civilians, tanks, aircraft,
- * ships }, in whole numbers that add up to the losses of the side. The country at war comes first, then its allies, the hardest hit first.
+ * ships }, in whole numbers that add up to the losses of the side. The country
+ * at war comes first, then its allies, the hardest hit first.
  */
 export function casualties(war) {
   const rows = (side) => {

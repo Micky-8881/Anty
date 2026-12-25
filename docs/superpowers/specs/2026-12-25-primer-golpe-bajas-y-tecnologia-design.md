@@ -43,6 +43,17 @@ Todo es regla del juego y sale en «Supuestos».
 - **Consecuencia.** Pasados 10.000 civiles afectados es más fácil que otros países sancionen al rival y que la Asamblea General lo condene. No cambia la moral ni el combate.
 - **Tecnología.** Índice de 0 a 1 con lo que haya de investigación (obligatoria), patentes y exportaciones; multiplica la calidad entre 0,9 y 1,1. Sin dato, 1.
 
+## Pantalla
+
+- **Marcador.** Un bando en cada extremo con su bandera y sus cuatro cuentas (militares, civiles, aviones, buques), que suben mientras pasa la semana; en el centro, la semana, quién tiene el aire y el mar, lo ocupado y la alerta nuclear. Va sobre el mapa en computadora y encima de él en tableta y teléfono.
+- **Primer golpe.** Un letrero de cuatro segundos con lo que perdió el defensor, misiles que llegan antes que la respuesta y el mapa que tiembla. Con «reducir movimiento», sin animación.
+- **Explosiones.** Fuego, onda, restos y humo en tierra, mar y aire, cada una con su cifra («−35 aviones»). Hay una explosión solo donde el cálculo dio una baja.
+- **Bajas.** Tabla por país, por ramas (tierra, mar, aire) con muertos estimados, población ocupada y desplazada, y curvas por semana.
+- **Tecnología.** Comparación de dos países, a elegir entre los que combaten: nivel, investigación, patentes, exportaciones, cazas de quinta generación y qué fabrica cada uno, con enlaces.
+- **Final.** Quién gana, qué cambió la guerra y cuánto costó, con muertos estimados y desplazados.
+
+Las cifras del Banco Mundial imposibles (Venezuela, 2016) o anteriores a 2010 se dejan fuera.
+
 ## Enfoques considerados
 
 Civiles: (a) una cifra fija por semana, simple pero igual para todas las guerras; (b) por aviación, combate y ciudades, elegido; (c) por ciudad, que nadie puede calibrar y se acerca a planear blancos: descartado.

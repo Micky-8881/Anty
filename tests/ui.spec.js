@@ -765,6 +765,16 @@ test('on a phone giving the orders brings the map back into view', async () => {
   await page.close();
 });
 
+test('on a tablet the scoreboard is in view while the week goes by', async () => {
+  const { page } = await open(820);
+  await page.locator('#restart').scrollIntoViewIfNeeded();
+  await page.click('#advance');
+  await page.waitForTimeout(1200);
+  const { top, bottom } = await page.evaluate(() => document.querySelector('#state').getBoundingClientRect().toJSON());
+  assert.ok(top >= -2 && bottom <= 900, `${top} to ${bottom}`);
+  await page.close();
+});
+
 test('a long figure that takes two lines on a phone stays on its side of the comparison', async () => {
   const { page } = await open(390);
   const lines = (side) => page.evaluate((side) => [...document.querySelectorAll(`.butterfly td.${side} .cell`)]

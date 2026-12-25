@@ -6,6 +6,7 @@ import { escapeHtml, num, pct, pct1 } from './format.js';
 const SIDES = ['attacker', 'defender'];
 const COUNTERS = [['troops', 'militares'], ['civilians', 'civiles'], ['aircraft', 'aviones'], ['ships', 'buques']];
 const LEVELS = { off: 'no permitida', none: 'sin armas', low: 'alerta baja', high: 'alerta alta' };
+const LONG = 11; // letters of a name that needs a smaller size
 const BANNER_MS = 4200; // that the banner of the first strike stays
 
 export function createDuel(root, banner, { byId }) {
@@ -20,7 +21,7 @@ export function createDuel(root, banner, { byId }) {
     const country = byId[war[which]];
     return `<section class="duel-side ${which}" aria-label="${which === 'attacker' ? 'Atacante' : 'Defensor'}: ${escapeHtml(country.name)}">
       ${flag(country.id)}
-      <div class="duel-name"><strong>${escapeHtml(country.name)}</strong><small>${which === 'attacker' ? 'Ataca' : 'Se defiende'}${mine ? ' · tú' : ''}</small></div>
+      <div class="duel-name"><strong${country.name.length > LONG ? ' class="long"' : ''}>${escapeHtml(country.name)}</strong><small>${which === 'attacker' ? 'Ataca' : 'Se defiende'}${mine ? ' · tú' : ''}</small></div>
       <dl class="counters">${COUNTERS.map(([kind, label]) => `<div class="${kind}"><dt>${label}</dt><dd data-side="${which}" data-kind="${kind}">0</dd></div>`).join('')}</dl></section>`;
   }
 
