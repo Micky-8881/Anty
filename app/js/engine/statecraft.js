@@ -1,9 +1,11 @@
 // Diplomacy the player can try during a war: material from a neutral country,
-// a mediator, sanctions by third countries and the United Nations. Every action
-// shows its odds first; the computer does not use any of them.
+// a mediator, sanctions by third countries, the United Nations and the red
+// telephone. Every action shows its odds first; the computer only uses the
+// telephone (escalation.js).
 import { R } from './params.js';
 import { makeRng } from './rng.js';
 import { cloneState, join, losses } from './campaign.js';
+import { answers, line, talk } from './escalation.js';
 
 const other = (side) => (side === 'attacker' ? 'defender' : 'attacker');
 const odds = (x) => Math.min(0.9, Math.max(0.02, x));
@@ -76,6 +78,13 @@ export function options(state, side, data) {
   const offer = (kind, target, probability, extra = {}) => list.push(
     { kind, target, probability, used: asked(state, side, kind), ...extra });
 
+  const ends = line(state);
+  if (ends) {
+    offer('telefono', ends[enemy], answers(state, side));
+    // Once they talk there is nothing to call for; a call that comes in can always be answered.
+    if (state.hotline.left) list.at(-1).used = true;
+    else if (state.hotline.ringing === enemy) list.at(-1).used = false;
+  }
   for (const c of outside) {
     if (!(c.milex > 0)) continue;
     const { odd, against } = willingness(state, side, c, data.treaties);
@@ -125,7 +134,8 @@ export function act(state, side, { kind, target }, data) {
   const accepted = draw(next, `${kind}:${target}:${side}`) < choice.probability;
   const log = (text) => next.log.push({ week: next.week, text });
 
-  if (kind === 'ayuda') {
+  if (kind === 'telefono') talk(next, side, accepted);
+  else if (kind === 'ayuda') {
     if (accepted) {
       join(next, side, target, data);
       log(`{${target}} acepta enviar material a {${next[side]}}.`);

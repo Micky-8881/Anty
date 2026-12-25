@@ -38,27 +38,41 @@ SOURCES |= {
 
 # What each country makes at home, besides the aircraft and tanks of
 # production.py: warships, submarines, missiles, air defence, drones and space
-# launchers. One example of each, with its article; the article names the country.
-KINDS = ("ship", "submarine", "missile", "defence", "drone", "space")
+# launchers and, of the most advanced, fifth-generation fighters, strategic
+# bombers, nuclear submarines, hypersonic missiles and satellite navigation of
+# worldwide coverage. One example of each that is in service, with its article;
+# the article names the country.
+# Germany builds most of its satellites, and it is run from Germany and Italy.
+GALILEO = ("satnav", "Galileo (UE)", "Galileo_(satellite_navigation)")
 MAKES = {
     "USA": [("ship", "destructor Arleigh Burke", "Arleigh_Burke-class_destroyer"), ("submarine", "Virginia", "Virginia-class_submarine"),
             ("missile", "Tomahawk", "Tomahawk_missile"), ("defence", "Patriot", "MIM-104_Patriot"),
-            ("drone", "MQ-9 Reaper", "General_Atomics_MQ-9_Reaper"), ("space", "Falcon 9", "Falcon_9")],
+            ("drone", "MQ-9 Reaper", "General_Atomics_MQ-9_Reaper"), ("space", "Falcon 9", "Falcon_9"),
+            ("stealth", "F-22 Raptor", "Lockheed_Martin_F-22_Raptor"), ("bomber", "B-2 Spirit", "Northrop_B-2_Spirit"),
+            ("nuclearSub", "Ohio", "Ohio-class_submarine"), ("hypersonic", "Dark Eagle", "Long-Range_Hypersonic_Weapon"),
+            ("satnav", "GPS", "Global_Positioning_System")],
     "CHN": [("ship", "destructor Type 055", "Type_055_destroyer"), ("submarine", "Type 039A", "Type_039A_submarine"),
-            ("missile", "DF-17", "DF-17"), ("defence", "HQ-9", "HQ-9"),
-            ("drone", "Wing Loong II", "CAIG_Wing_Loong_II"), ("space", "Larga Marcha 5", "Long_March_5")],
-    "RUS": [("ship", "fragata Almirante Gorshkov", "Admiral_Gorshkov-class_frigate"), ("submarine", "Yasen", "Yasen-class_submarine"),
+            ("missile", "CJ-10", "CJ-10_(missile)"), ("defence", "HQ-9", "HQ-9"),
+            ("drone", "Wing Loong II", "CAIG_Wing_Loong_II"), ("space", "Larga Marcha 5", "Long_March_5"),
+            ("stealth", "J-20", "Chengdu_J-20"), ("bomber", "H-6", "Xi%27an_H-6"),
+            ("nuclearSub", "Type 093", "Type_093_submarine"), ("hypersonic", "DF-17", "DF-17"), ("satnav", "BeiDou", "BeiDou")],
+    "RUS": [("ship", "fragata Almirante Gorshkov", "Admiral_Gorshkov-class_frigate"), ("submarine", "Kilo", "Kilo-class_submarine"),
             ("missile", "Kalibr", "Kalibr_(missile_family)"), ("defence", "S-400", "S-400_missile_system"),
-            ("drone", "Orion", "Kronshtadt_Orion"), ("space", "Soyuz-2", "Soyuz-2")],
-    "FRA": [("ship", "fragata FREMM", "FREMM_multipurpose_frigate"), ("submarine", "Suffren", "Suffren-class_submarine"),
+            ("drone", "Orion", "Kronshtadt_Orion"), ("space", "Soyuz-2", "Soyuz-2"),
+            ("stealth", "Su-57", "Sukhoi_Su-57"), ("bomber", "Tu-160", "Tupolev_Tu-160"),
+            ("nuclearSub", "Yasen", "Yasen-class_submarine"), ("hypersonic", "3M22 Zircon", "3M22_Zircon"), ("satnav", "GLONASS", "GLONASS")],
+    "FRA": [("ship", "fragata FREMM", "FREMM_multipurpose_frigate"), ("submarine", "Scorpène", "Scorp%C3%A8ne-class_submarine"),
             ("missile", "Storm Shadow (SCALP)", "Storm_Shadow"), ("defence", "SAMP/T", "SAMP/T"),
-            ("drone", "Patroller", "Safran_Patroller"), ("space", "Ariane 6", "Ariane_6")],
+            ("drone", "Patroller", "Safran_Patroller"), ("space", "Ariane 6", "Ariane_6"),
+            ("nuclearSub", "Suffren", "Suffren-class_submarine"), GALILEO],
     "GBR": [("ship", "fragata Type 26", "Type_26_frigate"), ("submarine", "Astute", "Astute-class_submarine"),
-            ("missile", "Storm Shadow", "Storm_Shadow"), ("defence", "Sky Sabre (CAMM)", "CAMM_(missile_family)")],
+            ("missile", "Storm Shadow", "Storm_Shadow"), ("defence", "Sky Sabre (CAMM)", "CAMM_(missile_family)"),
+            ("nuclearSub", "Vanguard", "Vanguard-class_submarine")],
     "DEU": [("ship", "fragata F125", "Baden-W%C3%BCrttemberg-class_frigate"), ("submarine", "Type 212A", "Type_212A_submarine"),
-            ("missile", "Taurus", "Taurus_KEPD_350"), ("defence", "IRIS-T", "IRIS-T")],
+            ("missile", "Taurus", "Taurus_KEPD_350"), ("defence", "IRIS-T", "IRIS-T"), GALILEO],
     "ITA": [("ship", "fragata FREMM", "FREMM_multipurpose_frigate"), ("missile", "Otomat", "Otomat"),
-            ("defence", "SAMP/T", "SAMP/T"), ("drone", "Falco Xplorer", "Leonardo_Falco_Xplorer"), ("space", "Vega C", "Vega_C")],
+            ("defence", "SAMP/T", "SAMP/T"), ("drone", "Falco Xplorer", "Leonardo_Falco_Xplorer"), ("space", "Vega C", "Vega_C"),
+            GALILEO],
     "ESP": [("ship", "fragata F-100", "%C3%81lvaro_de_Baz%C3%A1n-class_frigate"), ("submarine", "S-80 Plus", "S-80_Plus-class_submarine")],
     "SWE": [("ship", "corbeta Visby", "Visby-class_corvette"), ("submarine", "Gotland", "Gotland-class_submarine"),
             ("missile", "RBS 15", "RBS_15"), ("defence", "RBS 70", "RBS_70")],
@@ -71,8 +85,9 @@ MAKES = {
     "IRN": [("ship", "fragata Moudge", "Moudge-class_frigate"), ("submarine", "Fateh", "Fateh-class_submarine"),
             ("missile", "Fateh-110", "Fateh-110"), ("defence", "Bavar-373", "Bavar-373"), ("drone", "Shahed 136", "HESA_Shahed_136"),
             ("space", "Qased", "Qased_(rocket)")],
-    "IND": [("ship", "destructor Visakhapatnam", "Visakhapatnam-class_destroyer"), ("submarine", "Arihant", "Arihant-class_submarine"),
-            ("missile", "Agni-V", "Agni-V"), ("defence", "Akash", "Akash_(missile)"), ("space", "LVM3", "LVM3")],
+    "IND": [("ship", "destructor Visakhapatnam", "Visakhapatnam-class_destroyer"), ("submarine", "Kalvari", "Kalvari-class_submarine_(2015)"),
+            ("missile", "Agni-V", "Agni-V"), ("defence", "Akash", "Akash_(missile)"), ("space", "LVM3", "LVM3"),
+            ("nuclearSub", "Arihant", "Arihant-class_submarine")],
     "PAK": [("missile", "Babur", "Babur_(cruise_missile)"), ("drone", "Burraq", "NESCOM_Burraq")],
     "KOR": [("ship", "destructor Sejong el Grande", "Sejong_the_Great-class_destroyer"), ("submarine", "Dosan Ahn Changho", "Dosan_Ahn_Changho-class_submarine"),
             ("missile", "Hyunmoo", "Hyunmoo"), ("defence", "M-SAM", "M-SAM"), ("space", "Nuri", "Nuri_(rocket)")],

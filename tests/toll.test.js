@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { createWar, playWeek, cloneState, losses, STATE_VERSION } from '../app/js/engine/campaign.js';
 import { simulate } from '../app/js/engine/montecarlo.js';
 import { casualties, dead, population } from '../app/js/engine/tally.js';
-import { techIndex, techFactor } from '../app/js/engine/technology.js';
+import { KINDS, techFactor, techIndex, techLevels } from '../app/js/engine/technology.js';
 import { options } from '../app/js/engine/statecraft.js';
 import { R } from '../app/js/engine/params.js';
 
@@ -132,17 +132,33 @@ test('technology is measured with what is published and is neutral without it', 
   assert.equal(techIndex(undefined), null);
   assert.equal(techIndex({ patents: [6936, 2024, 'x'] }), null); // needs the spending on research
   assert.equal(techFactor(undefined), 1);
-  const at = (id) => techFactor(data.tech[id]);
+  const at = (id) => techFactor(data.tech[id], data.industry[id]?.makes);
   assert.ok(at('KOR') > at('RUS') && at('USA') > at('IRN') && at('CHN') > at('IND'));
   for (const id of Object.keys(data.tech)) assert.ok(at(id) >= 0.9 && at(id) <= 1.1, `${id} ${at(id)}`);
   const kor = data.tech.KOR;
-  near(techIndex(kor), (Math.min(1, kor.rd[0] / 5) + Math.log10(kor.patents[0]) / 6.5 + Math.log10(kor.hitech[0]) / 12) / 3);
+  near(techLevels(kor).civil, (Math.min(1, kor.rd[0] / 5) + Math.log10(kor.patents[0]) / 6.5 + Math.log10(kor.hitech[0]) / 12) / 3);
+});
+
+test('the weapons a country makes itself raise its level and never lower it', () => {
+  const at = (id) => techLevels(data.tech[id], data.industry[id]?.makes);
+  assert.equal(KINDS.length, 13);
+  for (const id of ['USA', 'CHN', 'RUS']) assert.equal(at(id).arms, 1, id);
+  near(at('RUS').index, (at('RUS').civil + 1) / 2);
+  near(at('FRA').arms, 9 / 13);
+  // One that buys its weapons keeps the level of its laboratories.
+  assert.equal(at('CHE').arms, 0);
+  near(at('CHE').index, at('CHE').civil);
+  // What North Korea makes is known, but not what it spends on research.
+  assert.ok(at('PRK').arms > 0.4);
+  assert.equal(at('PRK').index, null);
+  const rank = Object.keys(data.tech).map((id) => [id, at(id).index ?? 0]).sort((a, b) => b[1] - a[1]).map(([id]) => id);
+  assert.ok(rank.indexOf('RUS') < 12, `Russia is number ${rank.indexOf('RUS') + 1}: ${rank.slice(0, 14)}`);
 });
 
 test('technology changes the quality of the forces, and only that', () => {
   const plain = createWar({ attacker: 'KOR', defender: 'PRK', seed: 1 }, { ...data, tech: undefined });
   const [with1, without] = [start('KOR', 'PRK'), plain].map((s) => s.sides.attacker.members[0]);
-  near(with1.quality / without.quality, techFactor(data.tech.KOR));
+  near(with1.quality / without.quality, techFactor(data.tech.KOR, data.industry.KOR.makes));
   assert.deepEqual(with1.counts, without.counts);
 });
 
@@ -155,5 +171,5 @@ test('the thousand wars tell the military and civilian casualties', () => {
 });
 
 test('a game saved by the version before cannot go on with these rules', () => {
-  assert.equal(STATE_VERSION, 4);
+  assert.equal(STATE_VERSION, 5);
 });

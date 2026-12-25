@@ -3,7 +3,7 @@ import { R } from './params.js';
 import { lognormal } from './rng.js';
 import { squareLaw } from './lanchester.js';
 import { SIDES, other, sum, clamp, groundAlive, bury } from './roster.js';
-
+import { garrison } from './occupation.js';
 
 function airShareOf(state, side, member) {
   const way = member.access;
@@ -123,11 +123,17 @@ export function fight(state, orders, rng, teams) {
   }));
 
   const inTheater = {};
+  const atFront = {};
   const engaged = {};
-  for (const side of SIDES) inTheater[side] = sum(teams[side], (m) => m.ground.theater);
+  // Who keeps watch over the land occupied is not at the front.
+  const free = { attacker: 1 - garrison(state).part, defender: 1 };
   for (const side of SIDES) {
-    const reach = inTheater[other(side)] > 0 ? R.engageRatio * inTheater[other(side)] : Infinity;
-    engaged[side] = Math.min(inTheater[side], state.frontCap, reach);
+    inTheater[side] = sum(teams[side], (m) => m.ground.theater);
+    atFront[side] = free[side] * inTheater[side];
+  }
+  for (const side of SIDES) {
+    const reach = atFront[other(side)] > 0 ? R.engageRatio * atFront[other(side)] : Infinity;
+    engaged[side] = Math.min(atFront[side], state.frontCap, reach);
   }
   // Air defences survive, so control of the air is never total on the ground.
   const cap = R.airSupportCap;
@@ -155,7 +161,7 @@ export function fight(state, orders, rng, teams) {
   // The whole army on the spot pushes the front, not only the part in contact.
   const mass = {};
   for (const side of SIDES) {
-    mass[side] = Math.min(state.frontCap, sum(teams[side], (m) => m.ground.theater));
+    mass[side] = Math.min(state.frontCap, free[side] * sum(teams[side], (m) => m.ground.theater));
   }
   return { left, groundRate, mass };
 }

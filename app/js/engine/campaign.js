@@ -11,11 +11,12 @@ import { weeklyOutput, blockaded, sanctionWeight } from './industry.js';
 import { SIDES, other, sum, clamp, fighting, makeMember, losses } from './roster.js';
 import { commitment, present, fight } from './combat.js';
 import { harm } from './civilians.js';
+import { nuclearRisk, hangUp, closeWeek } from './escalation.js';
 
 export { losses };
 
 /** Shape of the war state; a game saved with another one cannot go on. */
-export const STATE_VERSION = 4;
+export const STATE_VERSION = 5;
 
 const P5 = ['USA', 'GBR', 'FRA', 'RUS', 'CHN'];
 const POSTURES = ['ofensiva', 'equilibrada', 'defensiva'];
@@ -145,6 +146,8 @@ export function createWar({ attacker, defender, choices = {}, seed = 1 }, data) 
     log: [],
     history: [],
     asked: {},
+    alarm: 0, // the highest level the nuclear alert has reached
+    hotline: { left: 0, ringing: null }, // weeks of calm to go and the side that is calling
     over: null,
   };
 
@@ -217,10 +220,14 @@ function deploy(state, side, order, teams) {
     const mobilised = Math.min(g.reserve, g.reserve0 * R.reservePerWeek);
     g.reserve -= mobilised;
     g.home += mobilised;
+    g.called = mobilised;
+    g.sent = 0;
+    g.before = g.theater;
     if (member.id === state.defender && g.initial > 0 && inTheaterOrComing(teams.attacker) > 0) {
       const recruits = Math.min(R.mobilisationRate * member.pop * R.conscriptValue,
         R.mobilisationCap * g.initial);
       g.home += recruits;
+      g.called += recruits;
       member.added.ground += recruits;
       member.recruits += recruits / R.conscriptValue;
     }
@@ -246,12 +253,14 @@ function deploy(state, side, order, teams) {
       const extra = Math.min(wanted, g.home);
       g.home -= extra;
       g.theater += extra;
+      g.sent = extra;
       there += extra;
     } else if (way.land || way.sea) {
       const open = R.seaLiftFloor + (1 - R.seaLiftFloor) * control;
       const transport = way.land ? g.initial * R.landShipPerWeek : member.lift * open;
       const load = Math.min(wanted, g.home, transport, Math.max(0, capacity - there));
       ship(member, load, state.week + Math.max(1, way.weeks), state.week);
+      g.sent = Math.max(0, load);
       there += load;
     }
 
@@ -341,21 +350,7 @@ function morale(state, orders, before, gained, teams) {
 }
 
 /** The chance, each week, that `side` uses nuclear weapons as the war stands now. */
-export const nuclearAlert = (state, side) => (state.over ? 0 : nuclearRisk(state, side,
-  { attacker: fighting(state.sides.attacker), defender: fighting(state.sides.defender) }));
-
-function nuclearRisk(state, side, teams) {
-  const own = state.sides[side].members[0];
-  if (!state.nuclear || !own.nukes) return 0;
-  let risk = 0;
-  const morale = state.sides[side].morale;
-  if (side === 'defender' && (state.control >= R.existentialControl || morale < R.existentialMorale)) {
-    risk = R.nuclearExistential;
-  }
-  if (side === 'attacker' && morale < R.existentialMorale) risk = R.nuclearAttacker;
-  const deterred = teams[other(side)].some((m) => m.nukes > 0);
-  return deterred ? risk * R.deterrence : risk;
-}
+export const nuclearAlert = nuclearRisk;
 
 function finish(state, result, cause, reason) {
   state.over = { result, cause, reason };
@@ -370,7 +365,7 @@ function judge(state, rng, teams) {
   const a = state.sides.attacker;
   const d = state.sides.defender;
   for (const side of SIDES) {
-    if (rng() < nuclearRisk(state, side, teams)) {
+    if (rng() < nuclearRisk(state, side)) {
       return finish(state, 'nuclear', 'nuclear', `{${state[side]}} usa armas nucleares: pierden todos.`);
     }
   }
@@ -453,6 +448,7 @@ export function stepWeek(state, wanted = {}) {
   if (state.over) return state;
   const orders = { attacker: cleanOrder(state, 'attacker', wanted.attacker),
     defender: cleanOrder(state, 'defender', wanted.defender) };
+  hangUp(state);
   state.week += 1;
   const rng = makeRng(state.seed ^ Math.imul(state.week, 0x9e3779b1));
 
@@ -488,6 +484,7 @@ export function stepWeek(state, wanted = {}) {
   }
   const why = morale(state, orders, lostBefore, gained, teams);
   judge(state, rng, teams);
+  closeWeek(state, { attacker: !wanted.attacker, defender: !wanted.defender });
   record(state, { why, edge });
   return state;
 }
@@ -530,7 +527,8 @@ export function proposeCeasefire(state, side) {
   const enemy = other(side);
   let probability = R.ceasefireBase + 0.5 * (1 - state.sides[enemy].morale / 100)
     + 0.15 * (Math.min(state.week, 52) / 52) + (state.un === 'llamado' ? 0.1 : 0)
-    + (state.mediator ? R.mediationBonus : 0) + (state.resolution ? R.resolutionCeasefire : 0);
+    + (state.mediator ? R.mediationBonus : 0) + (state.resolution ? R.resolutionCeasefire : 0)
+    + (state.hotline.left ? R.hotlineCeasefire : 0);
   if (losing(state, enemy)) probability += 0.25;
   else if (losing(state, side)) probability -= 0.2;
   probability = clamp(probability, 0.02, 0.9);

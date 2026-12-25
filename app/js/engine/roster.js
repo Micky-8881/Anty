@@ -35,7 +35,7 @@ function fleet(country) {
 
 /** `row` is its industry and `tech` its entry in tech.json; either can be missing. */
 export function makeMember(entry, country, median, way, row, tech) {
-  const pool = forcePool(country, median, techFactor(tech));
+  const pool = forcePool(country, median, techFactor(tech, row?.makes));
   const { ships, crew } = fleet(country);
   const c = country;
   return {
@@ -57,7 +57,9 @@ export function makeMember(entry, country, median, way, row, tech) {
     joinWeek: 0,
     arrived: false,
     ground: { home: pool.ground, theater: 0, transit: [], reserve: pool.reserve, reserve0: pool.reserve,
-      initial: pool.ground + pool.reserve },
+      initial: pool.ground + pool.reserve,
+      // Of the last week: called up, sent to the front and there when it started.
+      called: 0, sent: 0, before: 0 },
     air: { pts: pool.air, initial: pool.air },
     navy: { pts: pool.navy, initial: pool.navy },
     airNow: 0,

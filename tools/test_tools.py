@@ -581,13 +581,23 @@ class TechnologyTests(unittest.TestCase):
     def test_what_a_country_makes_links_to_its_article(self):
         makes = {cid: row["makes"] for cid, row in self.rows.items() if "makes" in row}
         self.assertGreaterEqual(len(makes), 20)
-        kinds = {"ship", "submarine", "missile", "defence", "drone", "space"}
+        kinds = {"ship", "submarine", "missile", "defence", "drone", "space",
+                 "stealth", "bomber", "nuclearSub", "hypersonic", "satnav"}
         for cid, made in makes.items():
             for kind, item in made.items():
                 self.assertIn(kind, kinds)
                 self.assertTrue(item["url"].startswith("https://en.wikipedia.org/wiki/"), (cid, kind))
         self.assertEqual(set(makes["USA"]), kinds)
         self.assertNotIn("space", makes["GBR"])
+
+    def test_the_most_advanced_weapons_are_only_of_who_has_them_in_service(self):
+        makes = {cid: row["makes"] for cid, row in self.rows.items() if "makes" in row}
+        having = lambda kind: {cid for cid, made in makes.items() if kind in made}
+        # "There are currently only three countries that operate strategic heavy bombers."
+        for kind in ("stealth", "bomber", "hypersonic"):
+            self.assertEqual(having(kind), {"USA", "CHN", "RUS"}, kind)
+        self.assertEqual(having("nuclearSub"), {"USA", "RUS", "GBR", "FRA", "CHN", "IND"})
+        self.assertEqual(makes["RUS"]["satnav"]["model"], "GLONASS")
 
 
 class PortTests(unittest.TestCase):
