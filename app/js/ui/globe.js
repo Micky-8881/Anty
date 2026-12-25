@@ -18,6 +18,7 @@ const PHONE = 700; // px of a map that counts as small
 const CLOSEST = { framed: 7000, byHand: 9000 }; // radius of the globe, in px
 const TRAVEL = 650; // ms to go from one view to another
 const HEAVY = 45; // ms between two frames that are too many
+const DENSE = 2; // pixels per point at most: more take longer to draw and hardly show
 const clamp = (x, low, high) => Math.min(high, Math.max(low, x));
 
 /**
@@ -100,7 +101,7 @@ export function createGlobe(elements, { countries, world, bases, land, ground: i
   function resize() {
     const { clientWidth: width, clientHeight: height } = canvas;
     if (!width || !height) return;
-    const ratio = Math.min(window.devicePixelRatio || 1, 3);
+    const ratio = Math.min(window.devicePixelRatio || 1, DENSE);
     if (width === size.width && height === size.height && ratio === size.ratio) return;
     size = { width, height, ratio };
     for (const surface of [canvas, elements.still]) {
@@ -141,7 +142,7 @@ export function createGlobe(elements, { countries, world, bases, land, ground: i
     if (moving && now - last < 1000) slow ||= now - last > HEAVY;
     last = now;
     // While it moves, a slow machine draws the picture with fewer pixels.
-    const fine = moving && slow ? Math.min(1, size.ratio) : Math.min(2, size.ratio);
+    const fine = moving && slow ? Math.min(1, size.ratio) : size.ratio;
     const [wide, tall] = [Math.round(size.width * fine), Math.round(size.height * fine)];
     if (elements.ground.width !== wide || elements.ground.height !== tall) {
       Object.assign(elements.ground, { width: wide, height: tall });

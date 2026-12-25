@@ -241,7 +241,13 @@ function paint(c, shape, size, tint, options) {
   else tank(c, size, tint);
 }
 
-const surface = (side) => Object.assign(document.createElement('canvas'), { width: side, height: side });
+// How far an icon reaches from its middle, in px: behind it, ahead and to each
+// side. Every frame copies dozens of them, so the empty room around counts.
+function reach(shape, size, { moving, deep }) {
+  const ahead = Math.ceil(0.8 * size) + 4;
+  const wide = AIR[shape] ? 0.5 : moving && !deep ? 0.32 : 0.24;
+  return { behind: moving ? Math.ceil(TRAIL * size) + 2 : ahead, ahead, aside: Math.ceil(wide * size) + 6 };
+}
 
 /**
  * The icons already drawn: draw() copies one to its place, turned to `angle`
@@ -251,23 +257,28 @@ const surface = (side) => Object.assign(document.createElement('canvas'), { widt
 export function createSprites() {
   const known = new Map();
 
-  function make(shape, side, size, ratio, options) {
-    const reach = Math.ceil(size * (options.moving ? TRAIL : 0.8)) + 4;
-    const image = surface(Math.ceil(2 * reach * ratio));
+  // A picture with its middle at the origin; `away` px to the left of it.
+  function surface({ behind, ahead, aside }, ratio, away = 0) {
+    const image = Object.assign(document.createElement('canvas'),
+      { width: Math.ceil((behind + ahead) * ratio), height: Math.ceil(2 * aside * ratio) });
     const c = image.getContext('2d');
-    c.setTransform(ratio, 0, 0, ratio, reach * ratio, reach * ratio);
+    c.setTransform(ratio, 0, 0, ratio, (behind - away) * ratio, aside * ratio);
+    return { c, copy: { image, x: -behind, y: -aside, width: image.width / ratio, height: image.height / ratio } };
+  }
+
+  function make(shape, side, size, ratio, options) {
+    const { c, copy } = surface(reach(shape, size, options), ratio);
     paint(c, shape, size, TINTS[side], options);
-    if (!AIR[shape]) return { image, reach };
+    if (!AIR[shape]) return { icon: copy };
     // Its shadow on the ground, drawn off the edge so that only the blur is left.
-    const shadow = surface(image.width);
-    const d = shadow.getContext('2d');
+    const off = 4 * size;
+    const { c: d, copy: shadow } = surface(reach(shape, size, {}), ratio, off);
     d.shadowColor = 'rgba(0, 0, 0, 0.5)';
     d.shadowBlur = 3 * ratio;
-    d.shadowOffsetX = 2 * image.width;
-    d.setTransform(ratio, 0, 0, ratio, reach * ratio - 2 * image.width, reach * ratio);
+    d.shadowOffsetX = off * ratio;
     outline(d, AIR[shape].body, size / AIR[shape].span);
     d.fill();
-    return { image, shadow, reach };
+    return { icon: copy, shadow };
   }
 
   return {
@@ -275,17 +286,17 @@ export function createSprites() {
       const size = Math.round(SIZE[shape] * scale);
       const key = `${shape}|${side}|${size}|${ratio}|${deep}|${moving}`;
       if (!known.has(key)) known.set(key, make(shape, side, size, ratio, { deep, moving }));
-      const { image, shadow, reach } = known.get(key);
+      const { icon, shadow } = known.get(key);
       const copy = (what, dx, dy) => {
         c.save();
         c.translate(x + dx, y + dy);
         c.rotate(angle);
         if (height < 1) c.scale(0.6 + 0.4 * height, 0.6 + 0.4 * height);
-        c.drawImage(what, -reach, -reach, 2 * reach, 2 * reach);
+        c.drawImage(what.image, what.x, what.y, what.width, what.height);
         c.restore();
       };
       if (shadow) copy(shadow, 1 + 4 * scale * height, 1 + 6 * scale * height);
-      copy(image, 0, 0);
+      copy(icon, 0, 0);
     },
   };
 }

@@ -116,6 +116,41 @@ test('the picture is in its place: sand in the Sahara, blue in the ocean, ice in
   await page.close();
 });
 
+test('the picture of each icon is whole and has little empty room, since every frame copies dozens', async () => {
+  const page = await app.browser.newPage();
+  await offline(page);
+  await page.goto(`${app.base}blank.html`);
+  const icons = await page.evaluate(async () => {
+    const { createSprites, SIZE } = await import('/js/ui/sprites.js');
+    const sprites = createSprites();
+    const screen = document.createElement('canvas').getContext('2d');
+    const out = [];
+    for (const [shape, size] of Object.entries(SIZE)) {
+      for (const look of [{ moving: true }, {}, { deep: true }]) {
+        const icon = { shape, look, area: 0, square: 0, cut: 0 };
+        screen.drawImage = (picture, x, y, wide, tall) => {
+          const { width, height } = picture;
+          const { data } = picture.getContext('2d').getImageData(0, 0, width, height);
+          const alpha = (i, j) => data[(j * width + i) * 4 + 3];
+          for (let i = 0; i < width; i++) icon.cut = Math.max(icon.cut, alpha(i, 0), alpha(i, height - 1));
+          for (let j = 0; j < height; j++) icon.cut = Math.max(icon.cut, alpha(0, j), alpha(width - 1, j));
+          icon.area += wide * tall;
+          icon.square += (2 * (look.moving ? 1.7 : 0.8) * size) ** 2;
+        };
+        sprites.draw(screen, shape, 'attacker', 0, 0, 0, { ratio: 2, ...look });
+        out.push(icon);
+      }
+    }
+    return out;
+  });
+  for (const { shape, look, cut } of icons) assert.ok(cut <= 4, `${shape} ${JSON.stringify(look)} is cut: ${cut}`);
+  const part = (moving) => icons.filter((i) => Boolean(i.look.moving) === moving)
+    .reduce(([area, square], i) => [area + i.area, square + i.square], [0, 0]);
+  const [area, square] = part(true);
+  assert.ok(area < 0.4 * square, `the ones that move take ${Math.round((100 * area) / square)} % of the square around them`);
+  await page.close();
+});
+
 test('while there is no picture, or if it never comes, the land is drawn flat', async () => {
   const page = await groundPage((route) => route.abort());
   const { colors: [land, sea] } = await page.evaluate(() => (

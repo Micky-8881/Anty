@@ -437,6 +437,16 @@ test('the wheel brings the map closer and back, and at its limit goes on to the 
   await page.close();
 });
 
+test('a very dense screen gets two pixels per point, so that the map moves smoothly', async () => {
+  const { page } = await open(390, { isMobile: true, hasTouch: true, deviceScaleFactor: 3 });
+  const pixels = await page.evaluate(() => ['ground', 'still', 'globe'].map((id) => {
+    const canvas = document.getElementById(id);
+    return canvas.width / canvas.clientWidth;
+  }));
+  assert.deepEqual(pixels, [2, 2, 2]);
+  await page.close();
+});
+
 test('two fingers zoom the map and neither zoom nor scroll the page', async () => {
   const { page } = await open(390, { hasTouch: true, isMobile: true });
   const box = await page.locator('#globe').boundingBox();
