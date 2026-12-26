@@ -16,7 +16,7 @@ function airShareOf(state, side, member) {
   if (way.land || (side === 'defender' && way.sea)) return R.hostBaseShare;
   const carriers = way.sea && member.air.initial
     ? Math.min(R.carrierAirCap,
-      (member.counts.carriers * R.carrierWing * member.quality) / member.air.initial)
+      (member.counts.carriers * R.carrierWing * member.quality * member.edge.air) / member.air.initial)
     : 0;
   return Math.max(forward, carriers);
 }
@@ -135,7 +135,7 @@ export const settled = (state) => Boolean(state.front)
 export function fight(state, orders, rng, teams) {
   const rate = {};
   for (const side of SIDES) {
-    rate[side] = state.sides[side].effect * lognormal(rng, R.sigmaWeek) * aid(state.sides[side])
+    rate[side] = state.sides[side].effect * lognormal(rng, R.sigmaWeek) * aid(state.sides[side]) * state.sides[side].members[0].edge.fire
       * posture(orders[side], orders[other(side)]);
   }
   // Who attacks hits first: once, in the first week with any fighting.

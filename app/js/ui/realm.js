@@ -1,17 +1,20 @@
 // The government of a campaign: what comes in and goes out, the factories, the
-// army, the next target and what has been conquered. It takes the place of the
+// army, the research, the next target and what has been conquered. It takes the place of the
 // command post while there is peace.
 import { act, ARMS, begun, budget, capacity, fears, limits, plantPrice, price, prize, warConfig, watch } from '../engine/realm.js';
 import { R } from '../engine/params.js';
 import { scout } from '../engine/scout.js';
-import { indexed, isWhole, rank, soldiers, soldierCost, yieldOf } from '../engine/world.js';
+import { STOPS } from '../engine/arsenal.js';
+import { arsenalOf, indexed, isWhole, rank, soldiers, soldierCost, yieldOf } from '../engine/world.js';
 import { createTabs } from './tabs.js';
 import { iconUrl } from './sprites.js';
-import { big, decimal, escapeHtml, list, num, pct, pct1, span, withNames } from './format.js';
+import { big, decimal, dollars, escapeHtml, list, num, pct, pct1, span, withNames } from './format.js';
+import { labPage } from './lab.js';
 
 const TABS = [
   { id: 'money', name: 'Economía', icon: 'cargo' },
   { id: 'army', name: 'Ejército', icon: 'tank' },
+  { id: 'lab', name: 'Tecnología', icon: 'atom' },
   { id: 'targets', name: 'Conquistar', icon: 'post-chief' },
   { id: 'empire', name: 'Imperio', icon: 'carrier' },
 ];
@@ -23,13 +26,6 @@ const BUYS = { tanks: 'Tanques', aircraft: 'Cazas', frigates: 'Fragatas', amphib
 const FULL_BAR = 100;
 const EARTH = 6371; // km from its centre to the ground
 
-/** Money of the campaign, that goes in millions of dollars. */
-export function dollars(millions) {
-  if (Math.abs(millions) < 0.01) return '0 US$';
-  // From a thousand millions on, without decimals.
-  const text = big((Math.abs(millions) >= 1000 && Math.abs(millions) < 1e6 ? Math.round(millions) : millions) * 1e6);
-  return `${text} ${/mill/.test(text) ? 'de ' : ''}US$`;
-}
 /** The date of a campaign: «Año 3, mes 5». */
 export const date = (week) => `Año ${1 + Math.floor(week / YEAR)}, mes ${1 + Math.floor(((week % YEAR) * 12) / YEAR)}`;
 
@@ -161,6 +157,7 @@ export function createRealmPanel(root, { data, act: decide, pass, aim, attack, a
           ${row('Tu país', dollars(own))}${lands > 0 ? row('Tierra conquistada', dollars(lands)) : ''}${civil > 0 ? row('Industria civil', dollars(civil)) : ''}
           ${upkeep > 0 ? row('Soldados nuevos', minus(upkeep)) : ''}${sanctions > 0 ? row('Sanciones', minus(sanctions)) : ''}
           <div class="total"><dt>Cada año</dt><dd id="income">${total < 0 ? minus(-total) : dollars(total)}</dd></div></dl>
+        ${realm.ruin > 0 ? `<p class="error">El ataque nuclear destruyó parte de tu economía: aún falta por rehacer el ${pct(realm.ruin)}, unos ${span(realm.ruin * R.rebuildYears)}.</p>` : ''}
         ${total < 0 ? '<p class="error">Gastas más de lo que entra: si la caja se vacía, se irán soldados.</p>' : ''}
         <h3>Industria civil</h3>
         ${lever({ id: 'civil', label: 'Invertir', most: realm.chest >= 1 ? FULL_BAR : 0, button: 'Invertir', none: 'No hay dinero en la caja.' })}
@@ -190,6 +187,8 @@ export function createRealmPanel(root, { data, act: decide, pass, aim, attack, a
         ${hint(`Importar cuesta ${decimal(R.importFactor)} veces más que fabricar. Precios reales de un K2, un F-35A, una FREMM y un buque de la clase San Antonio.`)}
         ${pending(['soldiers'], true)}`;
     },
+
+    lab: ({ realm }) => labPage(realm, data, iconUrl),
 
     targets({ realm, world, target }) {
       const { byId } = indexed(world);
@@ -255,7 +254,7 @@ export function createRealmPanel(root, { data, act: decide, pass, aim, attack, a
     return `${meter('Probabilidad de ganar', pct(found.win), found.win)}
       ${found.stuck > 0.5 ? `<p class="error">En ${pct(found.stuck)} de las guerras no llegas a desembarcar: está lejos de tu aviación o te faltan buques de desembarco.</p>` : ''}
       ${hint(`En ${found.runs} guerras rápidas: unas ${num(found.weeks)} semanas y ${num(found.soldiers)} bajas de tu bando. Se rinde del todo en ${pct(found.annex)}${
-    found.nuclear > 0 ? ` y acaba en guerra nuclear en ${pct(found.nuclear)}` : ''}.`)}`;
+    found.nuclear > 0 ? ` y acaba en guerra nuclear en ${pct(found.nuclear)}${STOPS[arsenalOf(game.realm, data).shield] >= R.shieldHolds ? ', que tu escudo aguanta' : ''}` : ''}.`)}`;
   }
 
   // Quick wars against the target and then the others on the list, a few at a time.
@@ -292,7 +291,7 @@ export function createRealmPanel(root, { data, act: decide, pass, aim, attack, a
     const focus = body.contains(document.activeElement) ? document.activeElement.id : null;
     const { scrollTop } = body;
     sure = false;
-    const now = JSON.stringify([realm.week, realm.wars.length, realm.extra, realm.alarm]);
+    const now = JSON.stringify([realm.week, realm.wars.length, realm.extra, realm.alarm, realm.tech]);
     if (now !== about) {
       about = now;
       known = new Map();
@@ -301,7 +300,7 @@ export function createRealmPanel(root, { data, act: decide, pass, aim, attack, a
     $('#realm-who').textContent = said || `${indexed(data).byId[realm.you].name} · ${date(realm.week)}`;
     for (const { id, icon } of TABS) $(`#realm-${id} img`).src = iconUrl(icon, id === open ? 'dark' : 'plain');
     body.setAttribute('aria-labelledby', `realm-${open}`);
-    body.innerHTML = (realm.over ? over() : pages[open](game)).split(/(?=<h3>)/).map((part) => `<section>${part}</section>`).join('');
+    body.innerHTML = (realm.over ? over() : pages[open](game)).split(/(?=<h3)/).map((part) => `<section>${part}</section>`).join('');
     for (const lever of body.querySelectorAll('[data-lever]')) show(lever.dataset.lever);
     for (const id of ['pass-quarter', 'pass-year']) $(`#${id}`).disabled = Boolean(realm.over);
     body.scrollTop = scrollTop;
@@ -328,6 +327,10 @@ export function createRealmPanel(root, { data, act: decide, pass, aim, attack, a
     if (button.dataset.go) {
       const { move } = asked(button.dataset.go);
       if (act(game.realm, move, data) !== game.realm) decide(move);
+      return;
+    }
+    if (button.dataset.research) {
+      decide({ do: 'research', branch: button.dataset.research });
       return;
     }
     if (button.dataset.aim) {
@@ -389,5 +392,6 @@ export function renderAnnals(root, realm, byId) {
     ? lines.map(({ week, text }) => `<p><b>${date(week)}.</b> ${escapeHtml(withNames(text, byId))}</p>`).join('')
     : `<p><b>Economía.</b> Invierte en industria civil para que cada año entre más dinero.</p>
       <p><b>Ejército.</b> Compra armas, recluta y amplía tus fábricas.</p>
+      <p><b>Tecnología.</b> Investiga mejores armas, un escudo contra misiles nucleares y bombas sin radiación.</p>
       <p><b>Conquistar.</b> Elige un objetivo, mira tu probabilidad de ganar y ataca. Lo que ganes suma su gente, su dinero y sus fábricas.</p>`}`;
 }

@@ -13,6 +13,7 @@ import { commitment, present, fight, settled } from './combat.js';
 import { harm } from './civilians.js';
 import { answerer, nuclearRisk, hangUp, closeWeek } from './escalation.js';
 import { convene } from './peace.js';
+import { drop } from './bomb.js';
 
 export { losses };
 
@@ -70,7 +71,7 @@ function stage(state) {
           member.ground.theater += wave;
         }
       } else {
-        const based = Math.min(member.ground.home, way.basedGround * member.quality);
+        const based = Math.min(member.ground.home, way.basedGround * member.quality * member.edge.ground);
         member.ground.home -= based;
         member.ground.theater += based;
       }
@@ -128,7 +129,7 @@ export function createWar({ attacker, defender, choices = {}, seed = 1, conquest
   const buildSide = (side, entries) => {
     const ways = roads(side, entries, theater, data);
     const members = entries.map((e, i) => makeMember(e, byId[e.id], median, ways[i],
-      data.industry ? data.industry[e.id] ?? {} : null, data.tech?.[e.id]));
+      data.industry ? data.industry[e.id] ?? {} : null, data.tech?.[e.id], data.arsenal?.[e.id]));
     // A common reserve of shells: so many weeks of the whole army at war.
     const shells = data.industry ? sum(members.filter((m) => m.role !== 'socio'), stock) : 0;
     return {
@@ -213,9 +214,10 @@ function produce(state, side) {
       s.shells += R.aidShellShare * out.shells;
       continue;
     }
-    const ground = R.perTank * out.tanks * member.quality;
-    const air = R.perAircraft * out.aircraft * member.quality;
-    const navy = out.navy * member.quality;
+    const { quality, edge } = member;
+    const ground = R.perTank * out.tanks * quality * edge.ground;
+    const air = R.perAircraft * out.aircraft * quality * edge.air;
+    const navy = out.navy * quality * edge.navy;
     member.ground.home += ground;
     member.air.pts += air;
     member.navy.pts += navy;
@@ -265,9 +267,10 @@ function deploy(state, side, order, teams) {
     // In a war of years who attacks also replaces the fallen.
     if (state.front && member.id === state.attacker) {
       const recruits = R.longWarRecruits * member.pop;
-      g.home += recruits * member.quality;
-      g.called += recruits * member.quality;
-      member.added.ground += recruits * member.quality;
+      const points = recruits * member.quality * member.edge.ground;
+      g.home += points;
+      g.called += points;
+      member.added.ground += points;
       member.recruits += recruits;
     }
 
@@ -362,7 +365,7 @@ const lostValue = (m) => value(m.lost.ground, m.lost.air, m.lost.navy);
 const lostSoFar = (team) => team.map(lostValue);
 
 // Moves the morale of both sides and returns what each cause has added or taken.
-function morale(state, orders, before, gained, teams) {
+function morale(state, orders, before, gained, teams, bomb) {
   const causes = {};
   // Who has been at war for years is used to it, until somebody else comes in.
   const worn = settled(state) ? R.longWarMorale : 1;
@@ -373,7 +376,7 @@ function morale(state, orders, before, gained, teams) {
       / (sum(members, initialValue) || 1);
     const mine = side === 'attacker' ? gained : -gained; // territory won this week
     const enemyAir = side === 'attacker' ? 1 - state.airShare : state.airShare;
-    const bombing = R.bombingEffect * Math.max(0, enemyAir - R.bombingThreshold);
+    const bombing = R.bombingEffect * state.sides[other(side)].members[0].edge.bombing * Math.max(0, enemyAir - R.bombingThreshold);
     const stalled = side === 'attacker' && orders.attacker.land > 0 && state.week > R.stalledAfter
       && state.control < 0.02;
     const why = {
@@ -385,8 +388,9 @@ function morale(state, orders, before, gained, teams) {
       bombing: -Math.min(bombing, Math.max(0, s.morale - R.bombingFloor)),
       blockade: side === 'defender' && blockaded(state) ? -R.blockadeEffect : 0,
       stalled: stalled ? -R.stalledPenalty : 0,
+      ...(bomb && bomb.by !== side && { bomb: -R.bombMorale * bomb.power }),
     };
-    const change = why.losses + why.territory + why.weariness + why.bombing + why.blockade + why.stalled;
+    const change = why.losses + why.territory + why.weariness + why.bombing + why.blockade + why.stalled + (why.bomb ?? 0);
     s.morale = clamp(s.morale + change, 0, 100);
     causes[side] = why;
   }
@@ -416,15 +420,29 @@ const imposes = (state, rng) => ahead(state) === state.attacker && rng() < R.imp
 const impose = (state) => finish(state, 'agresor', 'paz_impuesta',
   `{${state.defender}}, superado en el aire y en el mar, acepta la paz que le impone {${state.attacker}}.`);
 
+// What becomes of the missiles that go to the country that has a shield (arsenal.js); null if nobody has one.
+function shielded(state, by, answer) {
+  const side = SIDES.find((s) => state.sides[s].members[0].shield > 0);
+  if (!side) return null;
+  const { id, shield } = state.sides[side].members[0];
+  return { id, stops: shield, hit: state[side] !== by || answer !== null, holds: shield >= R.shieldHolds };
+}
+
+function attackNuclear(state, side) {
+  const by = state[side];
+  const answer = answerer(state, side);
+  const shield = shielded(state, by, answer);
+  const stops = shield && `el escudo de {${shield.id}} ${shield.holds ? '' : 'solo '}detiene el ${Math.round(100 * shield.stops)} % de los misiles`;
+  const end = !shield?.hit ? shield?.holds ? 'el mundo entero lo rechaza' : 'pierden todos' : shield.holds ? stops : `${stops} y pierden todos`;
+  finish(state, 'nuclear', 'nuclear', `{${by}} lanza el primer ataque nuclear${answer ? ` y {${answer}} responde` : ''}: ${end}.`,
+    { launch: { by, answer }, ...(shield && { shield }) });
+}
+
 function judge(state, rng, teams) {
   const a = state.sides.attacker;
   const d = state.sides.defender;
   for (const side of SIDES) {
-    if (rng() < nuclearRisk(state, side)) {
-      const answer = answerer(state, side);
-      return finish(state, 'nuclear', 'nuclear', `{${state[side]}} lanza el primer ataque nuclear${answer ? ` y {${answer}} responde` : ''}: pierden todos.`,
-        { launch: { by: state[side], answer } });
-    }
+    if (rng() < nuclearRisk(state, side)) return attackNuclear(state, side);
   }
   if (a.morale <= 0 && d.morale <= 0) return finish(state, 'estancada', 'ambos_derrumbe', 'Los dos bandos se derrumban a la vez.');
   if (d.morale <= 0) return finish(state, 'agresor', 'defensor_rendido', 'El defensor se derrumba: gana el atacante.');
@@ -493,13 +511,13 @@ const fallen = (state) => sum(SIDES, (side) => sum(state.sides[side].members, (m
 // What the first strike cost to who received it: nobody had lost anything before.
 const WHOLE = new Intl.NumberFormat('es-ES', { useGrouping: 'always' });
 
-function firstStrike(state) {
+function firstStrike(state, bomb) {
   const lost = losses(state, 'defender');
   const parts = [[military(lost), 'militar', 'militares'], [lost.aircraft, 'avión', 'aviones'], [lost.ships, 'buque', 'buques']]
     .map(([n, one, many]) => [Math.round(n), one, many]).filter(([n]) => n > 0)
     .map(([n, one, many]) => `${WHOLE.format(n)} ${n === 1 ? one : many}`);
   const cost = parts.length > 1 ? `${parts.slice(0, -1).join(', ')} y ${parts.at(-1)}` : parts[0];
-  return `{${state.attacker}} da el primer golpe${cost ? `: el bando de {${state.defender}} pierde ${cost}` : ''}.`;
+  return `{${state.attacker}} da el primer golpe${bomb ? ', bomba sin radiación incluida' : ''}${cost ? `: el bando de {${state.defender}} pierde ${cost}` : ''}.`;
 }
 
 /** Play one week on `state` itself (the Monte Carlo runs use this to avoid copies). */
@@ -526,12 +544,14 @@ export function stepWeek(state, wanted = {}) {
   const teams = { attacker: fighting(state.sides.attacker), defender: fighting(state.sides.defender) };
   for (const side of SIDES) deploy(state, side, orders[side], teams);
   present(state, orders);
+  // Before the battles of the week, which are fought with what is left.
+  const bomb = SIDES.reduce((dropped, side) => (orders[side].bomb === true ? drop(state, side) : null) ?? dropped, null);
   const lostBefore = { attacker: lostSoFar(teams.attacker), defender: lostSoFar(teams.defender) };
   const fallenBefore = fallen(state);
   const airBefore = state.airShare;
   const combat = fight(state, orders, rng, teams);
   harm(state, fallen(state) - fallenBefore);
-  if (state.struck === state.week) state.log.push({ week: state.week, text: firstStrike(state) });
+  if (state.struck === state.week) state.log.push({ week: state.week, text: firstStrike(state, bomb) });
   for (const [limit, name, sideName] of [[0.75, 'El atacante', 'up'], [0.25, 'El defensor', 'down']]) {
     const crossed = sideName === 'up' ? airBefore < limit && state.airShare >= limit
       : airBefore > limit && state.airShare <= limit;
@@ -542,12 +562,12 @@ export function stepWeek(state, wanted = {}) {
   if (blockaded(state) && !state.log.some((e) => e.text.includes('bloquea'))) {
     state.log.push({ week: state.week, text: `{${state.attacker}} bloquea a {${state.defender}} por mar.` });
   }
-  const why = morale(state, orders, lostBefore, gained, teams);
+  const why = morale(state, orders, lostBefore, gained, teams, bomb);
   judge(state, rng, teams);
   const machine = { attacker: !wanted.attacker, defender: !wanted.defender };
   closeWeek(state, machine);
   if (state.over) convene(state, machine);
-  record(state, { why, edge });
+  record(state, { why, edge, ...(bomb && { bomb }) });
   return state;
 }
 

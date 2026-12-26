@@ -34,9 +34,12 @@ function fleet(country) {
   return { ships, crew: ships ? crew / ships : R.crewFrigate };
 }
 
-/** `row` is its industry and `tech` its entry in tech.json; either can be missing. */
-export function makeMember(entry, country, median, way, row, tech) {
+const PLAIN = { edge: { air: 1, navy: 1, ground: 1, bombing: 1, fire: 1 }, shield: 0, bombs: 0 };
+
+/** `row` is its industry, `tech` its entry in tech.json and `kit` what its research is worth (arsenal.js); any can be missing. */
+export function makeMember(entry, country, median, way, row, tech, { edge, shield, bombs } = PLAIN) {
   const pool = forcePool(country, median, techFactor(tech, row?.makes));
+  for (const [part, by] of [['ground', 'ground'], ['reserve', 'ground'], ['air', 'air'], ['navy', 'navy']]) pool[part] *= edge[by];
   const { ships, crew } = fleet(country);
   const c = country;
   // Far from home: it keeps part of its forces elsewhere.
@@ -54,6 +57,10 @@ export function makeMember(entry, country, median, way, row, tech) {
     // Bound by a treaty to a war across an ocean, where it has no bases: it sends what it did to the Gulf in 1991.
     contingent: expeditionary && Boolean(entry.via) && entry.via !== CALLED && way.weeks > 1 && !way.basedTroops,
     quality: pool.quality,
+    edge, // what research adds to each branch of its forces
+    shield, // the part of a nuclear attack that it stops
+    bombs, // the level of its bombs without radiation, and how many are left for this war
+    bombsLeft: bombs ? R.bombsPerWar : 0,
     milex: c.milex ?? 0,
     gdp: c.gdp ?? 0,
     output: (c.gdp ?? 0) / (c.prices ?? R.pricesUnknown), // at the prices of the United States

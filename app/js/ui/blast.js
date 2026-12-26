@@ -18,7 +18,9 @@ function dice(seed) {
 }
 const mix = (a, b, part) => a.map((v, i) => v + (b[i] - v) * part);
 // From the heart of the fire to cold smoke: red, green, blue.
-const HEAT = [[255, 252, 232], [255, 226, 130], [255, 164, 48], [226, 88, 26], [122, 42, 22], [52, 42, 38], [36, 33, 32]];
+const FIRE = [[255, 252, 232], [255, 226, 130], [255, 164, 48], [226, 88, 26], [122, 42, 22], [52, 42, 38], [36, 33, 32]];
+const PLASMA = [[255, 255, 255], [196, 244, 255], [96, 196, 255], [92, 116, 246], [92, 62, 170], [46, 42, 62], [34, 34, 42]];
+const HEATS = { fire: FIRE, plasma: PLASMA };
 const WATER = [[255, 255, 255], [214, 232, 240], [150, 184, 200]];
 const STEPS = 12;
 
@@ -60,9 +62,10 @@ const ramp = (colours) => Array.from({ length: STEPS }, (_, i) => {
 
 const ease = (x, speed) => 1 - Math.exp(-speed * x);
 
-/** The strips of the three kinds of explosion: 'ground', 'air' and 'sea'. */
+/** The strips of the kinds of explosion: 'ground', 'air', 'sea' and 'plasma', the one that does not exist. */
 export function createBlasts() {
-  let fire = null;
+  const heats = {};
+  let fire = null; // the heat of the kind that is being painted
   let spray = null;
   let light = null;
   const strips = {};
@@ -197,12 +200,20 @@ export function createBlasts() {
       ball(c, x, y - 0.3 * UNIT, age, { seed: 6, puffs: 18, size: 0.5, spread: 0.75, lift: 1.1, cool: 1.7, dark: 0.55 });
       debris(c, x, y, age, { seed: 17, pieces: 12, up: true, fall: 3.4, reach: 2 });
     },
+    plasma(c, x, y, age) {
+      ring(c, x, y, age, 0.42, '#d6f6ff');
+      ring(c, x, y, Math.max(0, age - 0.08), 0.42, '#7fb4ff');
+      column(c, x, y, age, { seed: 21, tall: 2.7, wide: 1.05, thick: 0.5, flames: 1 });
+      ball(c, x, y - 0.3 * UNIT, age, { seed: 3, puffs: 30, size: 0.6, spread: 1.05, lift: 1.5, cool: 1.2, dark: 0.5 });
+    },
   };
 
   function frame(kind, i) {
     strips[kind] ??= [];
     if (!strips[kind][i]) {
-      fire ??= ramp(HEAT);
+      const heat = kind === 'plasma' ? 'plasma' : 'fire';
+      heats[heat] ??= ramp(HEATS[heat]);
+      fire = heats[heat];
       const canvas = surface(SIZE);
       if (kind === 'sea') spray ??= ramp(WATER);
       // Over land and sea the smoke needs the room above.

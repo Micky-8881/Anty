@@ -403,6 +403,33 @@ const SIGNS = {
     }
     segments(c, [[[0, 0], [6.6, -6.6]]], 1);
   },
+  atom(c) {
+    for (let i = 0; i < 3; i++) {
+      c.beginPath();
+      c.ellipse(0, 0, 10.4, 4, (i * Math.PI) / 3 + Math.PI / 2, 0, FULL);
+      c.stroke();
+    }
+    disc(c, 0, 0, 2);
+    c.fill();
+  },
+  missile(c) {
+    c.rotate(Math.PI / 4);
+    outline(c, [[0, -13], [2.6, -8], [2.6, 5], [6.5, 9.5], [6.5, 11.5], [-6.5, 11.5], [-6.5, 9.5], [-2.6, 5], [-2.6, -8]], 1);
+    c.fill();
+  },
+  shield(c) {
+    c.beginPath();
+    c.moveTo(0, -11);
+    c.quadraticCurveTo(4, -8, 9, -7.6);
+    c.quadraticCurveTo(9.4, 5.4, 0, 11);
+    c.quadraticCurveTo(-9.4, 5.4, -9, -7.6);
+    c.quadraticCurveTo(-4, -8, 0, -11);
+    c.fill();
+  },
+  burst(c) {
+    outline(c, Array.from({ length: 20 }, (_, i) => [(i % 2 ? 5.2 : 11.4) * Math.cos((i * Math.PI) / 10), (i % 2 ? 5.2 : 11.4) * Math.sin((i * Math.PI) / 10)]), 1);
+    c.fill();
+  },
   diplomacy(c) {
     for (const [x, y] of [[-3.6, -1], [3.6, 1]]) {
       disc(c, x, y, 6);

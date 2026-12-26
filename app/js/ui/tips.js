@@ -58,6 +58,7 @@ export function describe(icon, { scene, byId, air }) {
         : [`${icon.name} · ${name}`, `${BRANCHES[icon.branch]}, en ${icon.place}.`];
     case 'hit': {
       const what = { ground: 'soldados', air: 'aviones', sea: 'buques' }[icon.what];
+      if (icon.bomb) return ['Bomba sin radiación', `${name} pierde ${num(icon.lost)} soldados.`];
       return [`Bajas de ${name}`, `Esta semana: ${num(icon.lost)} ${what}.`];
     }
     default:

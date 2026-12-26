@@ -1,6 +1,7 @@
 // What each station of the command post shows, as HTML: the figures of its
 // branch and the orders it gives. The panel around them is post.js.
 import { aiOrders } from '../engine/ai.js';
+import { BRANCHES, POWER } from '../engine/arsenal.js';
 import { blockaded, shellWeeks } from '../engine/industry.js';
 import { LEVELS } from '../engine/escalation.js';
 import { garrison } from '../engine/occupation.js';
@@ -89,6 +90,18 @@ const counted = (id, { data }) => {
     `<a href="${url}" target="_blank" rel="noopener">${escapeHtml(name)}</a>`)).join(' · ')}</p>` : '';
 };
 
+// The bombs without radiation of a campaign, ordered for the coming week.
+function bombs({ war, side, orders }) {
+  const { bombs: level, bombsLeft } = war.sides[side].members[0];
+  if (!level) return '';
+  const power = POWER[level];
+  return `<h4>Bombas sin radiación</h4>
+    ${rows([[BRANCHES.bombs.levels[level - 1], `quedan ${bombsLeft} de ${R.bombsPerWar}`]])}
+    ${bombsLeft && !war.over ? `<button type="button" id="bomb" class="bomb" aria-pressed="${orders.bomb === true}">${orders.bomb ? 'Orden dada: cancelar' : 'Lanzar una esta semana'}</button>` : ''}
+    ${hint(`Elimina el ${pct(R.bombTroops * power)} de las tropas enemigas del teatro y ${decimal(R.bombMorale * power)} puntos de moral. Causa unas ${
+    num(R.bombCivilians * power)} víctimas civiles y suma ${decimal(R.bombAlarm * power)} al rechazo mundial. Necesita aviones en combate.`)}`;
+}
+
 function air(b) {
   const { war, side, mine, byId, flag } = b;
   const [first, ...allies] = fighting(war.sides[side]).map(({ id }) => byId[id]);
@@ -96,6 +109,7 @@ function air(b) {
   const held = hold(war, side, 'air');
   return `<h3>Aviación</h3>
     ${slider('air', 'Aviación en combate', b)}
+    ${bombs(b)}
     ${rows([['En el teatro ahora', some(mine.aircraft, mine.allAircraft)], ['Aviones perdidos', num(mine.lost.aircraft)],
     ['Tu parte del aire', held === null ? 'sin combates' : pct(held)]])}
     ${hint(`Con más del ${pct(R.bombingThreshold)} del aire, los bombardeos bajan la moral del otro bando y frenan su industria.`)}
@@ -208,6 +222,8 @@ function nuclear(b) {
   const edge = level === 'on' && !war.over ? [[me, side], [foe, rival]].filter(([, s]) => war.brink[s] > 0).map(([who, s]) => (
     `<p class="ringing">${who} lleva ${war.brink[s] === 1 ? '1 semana' : `${war.brink[s]} semanas seguidas`} al borde: el riesgo sube cada semana que pasa sin hablar.</p>`)).join('') : '';
   const guard = shield(war);
+  const { shield: stops } = war.sides[side].members[0]; // the one of a campaign
+  const holds = stops >= R.shieldHolds;
   const heads = (s) => fighting(war.sides[s]).filter((m) => m.nukes > 0).map((m) => [name(m.id), num(m.nukes)]);
   const hidden = (s) => submarines(war, s, byId).reduce((sum, c) => sum + c.ballistic, 0);
   const own = heads(side);
@@ -223,9 +239,10 @@ function nuclear(b) {
     ['En 10 semanas así, de que las use alguno', chance(soon)]])}
     ${level === 'off' ? '' : telephone(b)}
     ${hint(why)}
+    ${stops && level !== 'off' ? hint(`Tu escudo detendría el ${pct(stops)} de un ataque nuclear: ${holds ? 'tu campaña seguiría, con daños' : 'no basta y tu campaña terminaría'}.`) : ''}
     ${guard ? hint(`${guard.text.replace(/\{(\w+)\}/g, (_, id) => name(id))} <a href="${guard.url}" target="_blank" rel="noopener">Fuente</a>`) : ''}
     ${block('Tu bando', own, side)}${block('El rival', enemy, rival)}
-    ${level === 'off' ? '' : hint('No hay una orden para usarlas: si alguien las usa, pierden todos.')}`;
+    ${level === 'off' ? '' : hint(`No hay una orden para usarlas: ${holds ? 'lo decide el modelo' : 'si alguien las usa, pierden todos'}.`)}`;
 }
 
 function intel({ war, rival, theirs, foe, name }) {

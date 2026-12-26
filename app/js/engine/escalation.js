@@ -26,6 +26,19 @@ export const answerer = (state, side) => fighting(state.sides[other(side)])
   .reduce((best, m) => (m.nukes > (best?.nukes ?? 0) ? m : best), null)?.id ?? null;
 
 /**
+ * The attacks of the end, in order: [{ by, side, to }], countries by their code. Each one goes to the main
+ * country of the other side and to those with nuclear weapons that fight with it.
+ */
+export function attacks(state) {
+  const { launch } = state.over ?? {};
+  if (!launch) return [];
+  const side = SIDES.find((s) => state[s] === launch.by);
+  const reached = (s) => fighting(state.sides[s]).filter((m) => m.id === state[s] || m.nukes > 0).map((m) => m.id);
+  return [{ by: launch.by, side, to: reached(other(side)) },
+    ...(launch.answer ? [{ by: launch.answer, side: other(side), to: reached(side) }] : [])];
+}
+
+/**
  * The chance, each week, that `side` uses them as the war stands now. Fear of the
  * answer lowers it, and every week in a row at the edge without talking raises it.
  */

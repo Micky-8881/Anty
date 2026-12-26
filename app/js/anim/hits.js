@@ -9,11 +9,14 @@ const SIZE = { least: 0.8, most: 1.5, grows: 0.3 }; // of an explosion, with wha
 // Parts of the week: the first strike lands within these, and it is answered after.
 const STRIKE = { from: 0.14, to: 0.4 };
 const ANSWER = 0.5;
+const BOMB = { start: 0.3, least: 1.6, grows: 2 }; // moment of the week, and size with its power
 
 // What each member has lost in the last week, from the running totals.
 function lastWeek(state, key) {
   const [before, last] = [state.history.at(-2)?.members, state.history.at(-1)?.members];
-  return (id) => (last?.[id]?.[key] ?? 0) - (before?.[id]?.[key] ?? 0);
+  // Those of a bomb without radiation have an explosion of their own.
+  const apart = key === 'soldiers' ? state.history.at(-1)?.bomb?.hurt : null;
+  return (id) => (last?.[id]?.[key] ?? 0) - (before?.[id]?.[key] ?? 0) - (apart?.[id] ?? 0);
 }
 
 const nearest = (list, at) => list.reduce((best, x) => (!best || dist(x.at, at) < dist(best.at, at) ? x : best), null);
@@ -26,6 +29,7 @@ const nearest = (list, at) => list.reduce((best, x) => (!best || dist(x.at, at) 
  * lost. Of the ships lost, the enemy's submarines take the part they are of its
  * vessels; `sub` is the one that closes in to do it. In the week of the `first`
  * strike the defender is hit before it answers, and its aircraft at their bases.
+ * `bomb` is the level of the bomb without radiation (engine/bomb.js) that caused it, if one did.
  */
 export function hitsOf(state, scene, teams, stations, gap, { dry = () => false, home = null } = {}) {
   const hits = [];
@@ -93,6 +97,16 @@ export function hitsOf(state, scene, teams, stations, gap, { dry = () => false, 
       const near = between(at, sub.at, Math.min(1, (1.6 * gap) / Math.max(1, dist(at, sub.at))));
       return { at, sub, from: dry(near) ? sub.at : near };
     });
+  }
+  const { bomb } = state.history.at(-1) ?? {};
+  if (bomb) {
+    const side = bomb.by === 'attacker' ? 'defender' : 'attacker';
+    const [[member, lost] = [state[side], 0]] = Object.entries(bomb.hurt).sort((a, b) => b[1] - a[1]);
+    const at = scene.troops.find((icon) => icon.side === side && icon.member === member)?.at ?? scene.front[0];
+    if (at) {
+      hits.push({ side, member, kind: 'ground', lost, at, from: null, start: BOMB.start, size: BOMB.least + BOMB.grows * bomb.power,
+        says: true, first: false, bomb: bomb.level });
+    }
   }
   return hits;
 }

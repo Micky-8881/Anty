@@ -136,6 +136,11 @@ export function createPost(root, { byId, data, advance, restart, ordered, call, 
       case 'hotline':
         call();
         break;
+      case 'bomb':
+        orders.bomb = !orders.bomb;
+        sheet();
+        ordered();
+        break;
       case 'advice':
         Object.assign(orders, aiOrders(war, side));
         sheet();

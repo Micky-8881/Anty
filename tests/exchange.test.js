@@ -5,7 +5,8 @@ import { geoInterpolate, geoDistance } from 'd3';
 import * as topojson from 'topojson-client';
 import { createWar } from '../app/js/engine/campaign.js';
 import { createLand } from '../app/js/anim/land.js';
-import { waves, exchange, flightAt } from '../app/js/anim/exchange.js';
+import { attacks as waves } from '../app/js/engine/escalation.js';
+import { exchange, flightAt } from '../app/js/anim/exchange.js';
 import { createCamera } from '../app/js/ui/camera.js';
 
 const load = (name) => JSON.parse(readFileSync(new URL(`../app/data/${name}.json`, import.meta.url), 'utf8'));

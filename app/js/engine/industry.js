@@ -104,7 +104,7 @@ export function damage(state, side, member, wartime = false) {
   const bombed = member.id === state.defender || (member.id === state.attacker && member.access.airHome);
   if (bombed) {
     const over = Math.max(0, enemyAir - R.bombingThreshold) / (1 - R.bombingThreshold);
-    factor *= 1 - R.bombingProd * over;
+    factor *= 1 - Math.min(1, R.bombingProd * over * state.sides[enemy].members[0].edge.bombing);
   }
   if (!wartime && member.id === state[side]) {
     const against = sanctionWeight(state, side);

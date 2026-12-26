@@ -7,6 +7,8 @@ import { aiOrders } from '../app/js/engine/ai.js';
 import { play } from '../app/js/engine/replay.js';
 import { configOf, newSetup } from '../app/js/ui/setup.js';
 import { pack } from '../app/js/ui/store.js';
+import { createRealm, warConfig } from '../app/js/engine/realm.js';
+import { worldOf } from '../app/js/engine/world.js';
 import { start, offline, root } from './browser.js';
 
 let app;
@@ -1237,6 +1239,7 @@ test('the last panel says what is assumed, what the map shows and which figures 
   assert.match(about, /Blue Marble, de la NASA[\s\S]*Los cuarteles de 31 países son reales[\s\S]*De 27 países[\s\S]*posiciones[\s\S]*Crimea/);
   assert.match(about, /renueva su inventario/);
   assert.match(about, /Conquista: dinero[\s\S]*el 4\s% de tu PIB[\s\S]*Producir 1 dólar más al año cuesta invertir 5[\s\S]*un tanque K2[\s\S]*siempre atacas tú/);
+  assert.match(about, /Investigar tecnología militar[\s\S]*KF-21[\s\S]*la Cúpula Dorada[\s\S]*Los demás países no investigan[\s\S]*nadie puede parar un ataque nuclear grande/);
   assert.match(about, /13 tipos de armamento[\s\S]*20 soldados por cada 1\.000 habitantes[\s\S]*al borde[\s\S]*nunca fue un teléfono/);
   await page.close();
 });
@@ -1415,10 +1418,97 @@ test('in a campaign the targets say the chance of each one and which have no way
   await page.close();
 });
 
+// A war of a campaign with some research done, as the page keeps it: `weeks` of it, or up to the
+// last but one of the first war that ends the way `ends` asks for.
+function conquest(you, target, tech, { weeks = 0, ends = null } = {}) {
+  const week = { do: 'week', orders: ALL };
+  for (let seed = 1; seed <= 400; seed++) {
+    const realm = { ...createRealm({ you, seed }, data), week: 1 };
+    Object.assign(realm.tech, tech);
+    const world = worldOf(data, realm);
+    const wars = [createWar(warConfig(realm, target, data), world)];
+    while (ends ? !wars.at(-1).over && wars.length < 80 : wars.length <= weeks) wars.push(play(wars.at(-1), 'attacker', week, world).state);
+    if (ends && !ends(wars.at(-1))) continue;
+    const war = wars.at(ends ? -2 : -1);
+    const setup = { ...newSetup(), me: you, rival: target, mode: 'conquest' };
+    return pack({ setup, moves: Array(war.week).fill(week), orders: ALL, war, realm, fighting: true });
+  }
+  throw new Error('no war ends that way');
+}
+
+test('in a campaign any country can research, and what it learns makes it stronger', async () => {
+  const { page, errors } = await campaign(1280, 'PER', 'ECU');
+  await page.click('#realm-lab');
+  assert.equal(await page.locator('.levels').count(), 7);
+  assert.match(await text(page, '#realm-body'), /Escudo antinuclear[\s\S]*Defensa antimisiles\s*existe hoy[\s\S]*Escudo láser\s*futurista/);
+  assert.equal(await page.isDisabled('#research-land'), false);
+  const chest = await text(page, '#bar-chest');
+  await page.click('#research-land');
+  assert.notEqual(await text(page, '#bar-chest'), chest);
+  assert.equal(await page.locator('#research-land').count(), 0); // one at a time
+  assert.match(await text(page, '#realm-body'), /Investigando «Dron de combate»: listo en/);
+  await page.click('#pass-year');
+  await page.click('#pass-year');
+  assert.match(await text(page, '#news'), /Terminas de investigar «Dron de combate»/);
+  assert.match(await text(page, '#realm-body'), /Ahora: \+25\s% de fuerza en tierra/);
+  assert.match(await text(page, '#research-land'), /Tanque de nueva generación/);
+  await page.reload();
+  await page.waitForSelector('html[data-ready]');
+  await page.click('#realm-lab');
+  assert.match(await text(page, '#realm-body'), /Ahora: \+25\s% de fuerza en tierra/);
+  assert.deepEqual(errors, []);
+  await page.close();
+  // What costs more than there is cannot be started.
+  const { page: poor } = await campaign(1280, 'BOL', 'PER');
+  await poor.click('#realm-lab');
+  assert.equal(await poor.isDisabled('#research-ships'), true);
+  assert.match(await text(poor, '#realm-body'), /Te faltan [\d.]+ millones/);
+  await poor.close();
+});
+
+test('the research gives bombs without radiation, ordered one week at a time', async () => {
+  const { page, errors } = await open(1280, { game: conquest('PER', 'ECU', { fighters: 2, bombs: 3 }), reducedMotion: 'reduce' });
+  await page.click('#tab-air');
+  assert.match(await text(page, '#sheet'), /Bomba de plasma\s+quedan 3 de 3/);
+  await page.click('#bomb');
+  assert.equal(await page.getAttribute('#bomb', 'aria-pressed'), 'true');
+  await page.click('#advance');
+  assert.match(await text(page, '#news'), /Perú lanza una bomba sin radiación \(«Bomba de plasma»\): el bando de Ecuador pierde [\d.]+ soldados/);
+  assert.match(await text(page, '#sheet'), /quedan 2 de 3/);
+  assert.equal(await page.getAttribute('#bomb', 'aria-pressed'), 'false');
+  await page.click('#advance');
+  assert.match(await text(page, '#sheet'), /quedan 2 de 3/);
+  await page.reload();
+  await page.waitForSelector('html[data-ready]');
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('with a researched shield a campaign goes on after a nuclear attack', async () => {
+  const game = conquest('IND', 'PAK', { shield: 2 }, { ends: (war) => war.over?.launch?.by === 'PAK' });
+  const { page, errors } = await open(1280, { game });
+  await page.click('#tab-nuclear');
+  assert.match(await text(page, '#sheet'), /Tu escudo detendría el 60\s% de un ataque nuclear: tu campaña seguiría/);
+  await page.click('#advance');
+  await page.waitForSelector('#exchange:not([hidden])');
+  assert.match(await text(page, '#exchange'), /Pakistán alcanza a[\s\S]*El escudo detiene el 60\s% de los misiles/);
+  await page.click('#exchange button');
+  assert.match(await text(page, '#ending'), /el escudo salva a India[\s\S]*no existe ningún escudo así/);
+  assert.equal(await page.evaluate(() => document.querySelector('#map').classList.contains('lost')), false);
+  await page.click('[data-end="again"]');
+  assert.equal(await page.isVisible('#government'), true);
+  assert.match(await text(page, '#news'), /Tu escudo detiene el 60\s% de un ataque nuclear/);
+  await page.click('#realm-money');
+  assert.match(await text(page, '#realm-body'), /aún falta por rehacer el 40\s%, unos 4 años/);
+  assert.equal(await page.isDisabled('#pass-year'), false);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
 for (const width of [390, 820, 1180]) {
   test(`a campaign fits in ${width} px`, async () => {
     const { page, errors } = await campaign(width, 'USA', 'MEX');
-    for (const tab of ['money', 'army', 'targets', 'empire']) {
+    for (const tab of ['money', 'army', 'lab', 'targets', 'empire']) {
       await page.click(`#realm-${tab}`);
       assert.ok((await sideways(page)) <= 0, tab);
       const wide = await page.evaluate(() => [...document.querySelectorAll('#state dd, #government *')]

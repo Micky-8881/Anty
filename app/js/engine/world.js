@@ -5,6 +5,7 @@ import { R } from './params.js';
 import { forcePool, medianSpendPerSoldier } from './forces.js';
 import { productionRate } from './industry.js';
 import { techFactor } from './technology.js';
+import { NAMES, kitOf, levelsOf, mastered, modernised } from './arsenal.js';
 
 const WHOLE = 1 - 1e-9;
 const SHIPS = ['carriers', 'amphib', 'cruisers', 'destroyers', 'frigates', 'corvettes', 'subsConv'];
@@ -24,6 +25,9 @@ export const isWhole = (land) => land.share >= WHOLE;
 export const landsOf = ({ lands }) => Object.keys(lands).filter((id) => lands[id].share >= R.holdLeast);
 /** What land yields against what it did before it was taken. */
 export const yieldOf = ({ grown }) => R.landYield + (1 - R.landYield) * grown;
+/** The level of the player in each branch of research (arsenal.js), with what the countries taken whole have taught. */
+export const arsenalOf = ({ you, lands, tech }, data) => (
+  levelsOf([you, ...Object.keys(lands).filter((id) => isWhole(lands[id]))], tech, data));
 /** The part of its forces that a country has left. */
 export const leftOf = ({ left }, id) => ({ ...FULL, ...left[id] });
 
@@ -72,12 +76,13 @@ function mine(realm, data) {
   const left = leftOf(realm, realm.you);
   const { extra } = realm;
   const kept = 1 - realm.lost;
-  const add = (key) => (base[key] ?? 0) * kept + overLands(realm, data, (c, share) => share * (c[key] ?? 0));
+  const { ruin = 0, dead = 0 } = realm; // what a nuclear attack left
+  const add = (key) => (base[key] ?? 0) * kept * (1 - dead) + overLands(realm, data, (c, share) => share * (c[key] ?? 0));
   const active = soldiers(realm, data) - Math.round(watch(realm, data).posted);
   // As much is spent on each soldier as before: the new ones are as good as those there were.
   const each = base.active > 0 ? (base.milex ?? 0) / base.active : null;
   const row = { ...base, pop: Math.round(add('pop')), areaKm2: add('areaKm2'),
-    gdp: (base.gdp ?? 0) * kept + realm.civil * 1e6 + overLands(realm, data, (c, share, worth) => share * worth * (c.gdp ?? 0)),
+    gdp: (base.gdp ?? 0) * kept * (1 - ruin) + realm.civil * 1e6 + overLands(realm, data, (c, share, worth) => share * worth * (c.gdp ?? 0)),
     active, milex: each === null ? (base.milex ?? 0) + (extra.soldiers * soldierCost(base, data)) / R.soldierShare : active * each };
   for (const key of ['reserve', 'paramilitary']) row[key] = keep(base[key], left.people);
   for (const kind of ['tanks', 'aircraft']) row[kind] = keep(base[kind], left[kind], extra[kind]);
@@ -85,7 +90,7 @@ function mine(realm, data) {
   for (const type of SHIPS) row[type] = keep(base[type], left.ships, extra[type]);
   const missiles = base.subsBallistic ?? 0;
   if (base.subsNuclear) row.subsNuclear = missiles + keep(base.subsNuclear - missiles, left.ships);
-  if (!overLands(realm, data, () => 1) && !realm.lost) Object.assign(row, { pop: base.pop, areaKm2: base.areaKm2 });
+  if (!overLands(realm, data, () => 1) && !realm.lost && !dead) Object.assign(row, { pop: base.pop, areaKm2: base.areaKm2 });
   if (base.landlocked && coasts(realm, data).length) row.landlocked = false;
   return row;
 }
@@ -162,9 +167,12 @@ function harbours(realm, data) {
   return known.get(key);
 }
 
-/** The data (countries, industry, treaties, context, sea) after what `realm` tells, with `lands`: { who: [the countries it can cross] } and `held`: { country: the part of it that the player holds }. */
+/** The data (countries, industry, treaties, context, sea, air) after what `realm` tells, with `lands`: { who: [the countries it can cross] }, `held`: { country: the part of it that the player holds } and `arsenal`: { who: what its research is worth }. */
 export function worldOf(data, realm) {
   const { you, lands } = realm;
+  const levels = arsenalOf(realm, data);
+  const base = mastered(you, data);
+  const ahead = NAMES.some((branch) => levels[branch] > base[branch]);
   const gone = new Set(Object.keys(lands).filter((id) => isWhole(lands[id])));
   const stay = (ids) => ids.filter((id) => !gone.has(id));
   const settled = ({ sides }) => {
@@ -179,7 +187,9 @@ export function worldOf(data, realm) {
       .filter((t) => t.protects.length && t.guarantors.length) : data.treaties,
     context: data.context && { ...data.context, ongoing: data.context.ongoing.filter((war) => !settled(war)) },
     sea: harbours(realm, data),
+    ...(ahead && data.air && { air: { ...data.air, [you]: modernised(you, levels, data) } }),
     lands: { [you]: landsOf(realm) },
+    arsenal: { [you]: kitOf(you, levels, data) },
     held: Object.fromEntries(Object.entries(lands).filter(([, land]) => !isWhole(land)).map(([id, { share }]) => [id, share])),
   };
 }
@@ -187,7 +197,11 @@ export function worldOf(data, realm) {
 /** The place of a country in the world, 1 for the first: { gdp, force, strength }. The force is the average of its part of all the armies, aircraft and fleets, a rule of the model. */
 export function rank(world, id) {
   const { median } = indexed(world);
-  const pools = world.countries.map((c) => [c, forcePool(c, median, techFactor(world.tech?.[c.id], world.industry?.[c.id]?.makes))]);
+  const pools = world.countries.map((c) => {
+    const pool = forcePool(c, median, techFactor(world.tech?.[c.id], world.industry?.[c.id]?.makes));
+    const { air, navy, ground } = world.arsenal?.[c.id]?.edge ?? { air: 1, navy: 1, ground: 1 };
+    return [c, { ...pool, air: air * pool.air, navy: navy * pool.navy, ground: ground * pool.ground, reserve: ground * pool.reserve }];
+  });
   const total = (f) => pools.reduce((sum, [, pool]) => sum + f(pool), 0);
   const parts = [(p) => p.ground + p.reserve, (p) => p.air, (p) => p.navy].map((f) => ({ f, all: total(f) }));
   const strength = new Map(pools.map(([c, pool]) => [c.id, parts.reduce((sum, { f, all }) => sum + (all ? f(pool) / all : 0), 0) / parts.length]));

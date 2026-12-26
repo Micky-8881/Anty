@@ -4,6 +4,7 @@
 import { num } from './format.js';
 import { TINTS } from './sprites.js';
 import { write, BODY } from './still.js';
+import { TOP } from '../engine/arsenal.js';
 
 const FULL = 2 * Math.PI;
 const FLIGHT = 0.13; // part of the week a missile takes
@@ -56,7 +57,7 @@ function shot(c, from, to, part, torpedo, scale) {
  * A loss at moment `t` (0 to 1) of the week: `at` and `from` are points of the
  * screen. When the map stands still, `t` is null and what is left of every loss shows.
  */
-export function drawHit(c, blasts, { kind, start, sub, size, first }, { at, from, t, scale = 1 }) {
+export function drawHit(c, blasts, { kind, start, sub, size, first, bomb }, { at, from, t, scale = 1 }) {
   const age = t === null ? 1 : t - start;
   if (age < 0) {
     const flight = Math.min(start, first ? FAR : FLIGHT);
@@ -64,7 +65,7 @@ export function drawHit(c, blasts, { kind, start, sub, size, first }, { at, from
     return;
   }
   const r = RADIUS[kind] * size * scale;
-  blasts.draw(c, kind, ...at, r, age, start * 97 % 1 < 0.5);
+  blasts.draw(c, bomb === TOP ? 'plasma' : kind, ...at, r, age, start * 97 % 1 < 0.5);
   blasts.glow(c, ...at, r, age);
 }
 

@@ -3,11 +3,11 @@
 import { losses } from '../engine/campaign.js';
 import { BLOCS } from '../engine/blocs.js';
 import { CALLED } from '../engine/diplomacy.js';
+import { attacks as launches } from '../engine/escalation.js';
 import { garrison } from '../engine/occupation.js';
 import { R } from '../engine/params.js';
 import { fighting } from '../engine/roster.js';
 import { dead } from '../engine/tally.js';
-import { waves } from '../anim/exchange.js';
 import { alert, drafted } from './facts.js';
 import { big, num, decimal, list, pct } from './format.js';
 
@@ -24,7 +24,7 @@ const BRANCHES = [
 // What lowers the morale of a side, in a week and in the whole war.
 const CAUSES = {
   losses: 'las bajas', territory: 'el territorio perdido', weariness: 'el cansancio', bombing: 'los bombardeos',
-  blockade: 'el bloqueo', stalled: 'una ofensiva que no avanza',
+  blockade: 'el bloqueo', stalled: 'una ofensiva que no avanza', bomb: 'la bomba sin radiación',
 };
 
 const name = (war, side) => `{${war[side]}}`;
@@ -43,6 +43,7 @@ const SHIELD = { interceptors: 44, hits: 12, tests: 21, url: 'https://en.wikiped
 
 /** What the shield of the United States is worth against the nuclear country it is fighting: { text, url }, or null. */
 export function shield(war) {
+  if (war.over?.shield?.holds) return null; // one of the campaign, that does work
   const side = SIDES.find((s) => fighting(war.sides[s]).some((m) => m.id === 'USA'));
   if (!side || !war.nuclear) return null;
   const enemy = war.sides[side === 'attacker' ? 'defender' : 'attacker'].members[0];
@@ -53,11 +54,13 @@ export function shield(war) {
 
 // Which countries a nuclear attack reaches, and how many people live in them.
 function reached(war) {
-  const attacks = waves(war);
+  const attacks = launches(war);
   if (!attacks.length) return null;
   const hit = new Set(attacks.flatMap(({ to }) => to));
   const people = SIDES.flatMap((side) => war.sides[side].members).filter((m) => hit.has(m.id)).reduce((sum, m) => sum + m.pop, 0);
-  return [...attacks.map(({ by, to }, i) => `${i ? 'La respuesta' : 'El ataque'} de {${by}} alcanza a ${list(to.map((id) => `{${id}}`))}.`),
+  const { id, stops, hit: struck } = war.over.shield ?? {};
+  return [...attacks.map(({ by, to }, i) => `${i ? 'La respuesta' : 'El ataque'} de {${by}} alcanza a ${list(to.map((who) => `{${who}}`))}.`),
+    ...(struck ? [`El escudo de {${id}} detiene el ${pct(stops)} de los misiles que le lanzan.${stops >= R.shieldHolds ? ' En la realidad no existe ningún escudo así.' : ''}`] : []),
     `En ${hit.size > 1 ? 'esos países' : 'ese país'} viven ${big(people)} ${people >= 1e6 ? 'de ' : ''}personas.`].join(' ');
 }
 
@@ -159,6 +162,7 @@ function civilians(war, before, now) {
 
 const REFUSED = /rechaza|no entra|nadie más entra|no envía|prefiere no|no sanciona|no aprueba| veta /;
 const STRUCK = / da el primer golpe/;
+const BOMBED = / lanza (una|la) bomba sin radiación/;
 // A country or an alliance that starts to fight once the war is under way.
 const ENTERS = /acepta entrar en la guerra|^\{\w+\} entra en la guerra al lado de|: entran? en la guerra /;
 const HAPPENED = /ONU|condena a|acepta|^\{\w+\} impone sanciones/;
@@ -171,6 +175,7 @@ function events(war, week) {
   const sanctions = of(/^El bando de .* impone sanciones/);
   return [
     ...of(STRUCK).map((text) => ({ rank: -1, branch: 'strike', text })),
+    ...of(BOMBED).map((text) => ({ rank: -0.5, branch: 'bomb', text })),
     ...of(/teléfono rojo/).map((text) => ({ rank: 0.5, branch: 'hotline', text })),
     ...of(/ bloquea a /).map((text) => ({ rank: 2, branch: 'blockade', text })),
     ...texts.filter((text) => ENTERS.test(text) || HAPPENED.test(text)).filter((text) => !REFUSED.test(text)).map((text) => ({ rank: 3, branch: 'diplomacy', text })),
@@ -280,12 +285,13 @@ const HEADLINES = {
   defensor: (war) => `Gana ${name(war, 'defender')}`,
   alto_el_fuego: () => 'Alto el fuego',
   estancada: () => 'Nadie gana: la guerra se estanca',
-  nuclear: () => 'Guerra nuclear: pierden todos',
+  nuclear: (war) => (!war.over.shield?.holds ? 'Guerra nuclear: pierden todos'
+    : war.over.shield.hit ? `Guerra nuclear: el escudo salva a {${war.over.shield.id}}` : 'Guerra nuclear: tu país sigue en pie'),
   sin_alcance: (war) => `${name(war, 'attacker')} no puede llegar a ${name(war, 'defender')}`,
 };
 
 const KINDS = [ // of the log, by how much they changed the war
-  [STRUCK, 5], [ENTERS, 5], [/ bloquea a /, 4], [/ocupa el \d+ % del territorio\.$/, 4],
+  [STRUCK, 5], [ENTERS, 5], [/ lanza una bomba sin radiación /, 4], [/ bloquea a /, 4], [/ocupa el \d+ % del territorio\.$/, 4],
   [/contesta el teléfono rojo:|alerta nuclear sube a «(crisis|al borde)»/, 4], [/domina el aire/, 3], [/acepta mediar|condena a/, 2],
 ];
 const TOLLS = [['troops', 'militares'], ['aircraft', 'aviones'], ['ships', 'buques']];

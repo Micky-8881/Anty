@@ -108,7 +108,7 @@ async function main() {
   const oneCountry = () => setup.me === setup.rival;
   const commanding = () => setup.mode !== 'auto';
   function reshape() {
-    Object.assign(world, { lands: undefined, held: undefined }, data, conquering() && worldOf(data, realm));
+    Object.assign(world, { lands: undefined, held: undefined, arsenal: undefined }, data, conquering() && worldOf(data, realm));
     Object.assign(byId, conquering() ? withIndustry(world.countries, world.industry) : real);
     empire = conquering() ? holdings(realm, world) : [];
     lineup = '';
@@ -127,7 +127,11 @@ async function main() {
     moves = [...moves, move];
     save();
   }
-  const week = () => decide({ do: 'week', orders: { ...orders } });
+  function week() {
+    const move = { do: 'week', orders: { ...orders } };
+    delete orders.bomb; // it is ordered for one week
+    decide(move);
+  }
 
   const globe = createGlobe({ ground: $('#ground'), still: $('#still'), icons: $('#globe'), tip: $('#map-tip') }, { ...world, byId });
   const duel = createDuel($('#state'), $('#strike'), { byId });
@@ -447,7 +451,7 @@ async function main() {
     const seen = shown();
     ring.render(commanding() && !player.busy() ? hotline(war, mySide()) : null, war);
     const still = !player.busy() && !attack.busy();
-    $('#map').classList.toggle('lost', seen.over?.result === 'nuclear' && still && !closed);
+    $('#map').classList.toggle('lost', seen.over?.result === 'nuclear' && !seen.over.shield?.holds && still && !closed);
     const talks = commanding() && !player.busy() && Boolean(seen.peace && !seen.peace.closed);
     peace.render(talks ? seen : null, mySide());
     $('#news').hidden = talks;

@@ -9,7 +9,7 @@ import { settlement } from './settlement.js';
 import { TELLING, UNITS } from './units.js';
 
 // The word that opens each line of the report.
-const LEADS = { strike: 'Primer golpe', civil: 'Civiles', start: 'Inicio', allies: 'Alianzas', support: 'Apoyo', nuclear: 'Nuclear',
+const LEADS = { strike: 'Primer golpe', bomb: 'Bomba', civil: 'Civiles', start: 'Inicio', allies: 'Alianzas', support: 'Apoyo', nuclear: 'Nuclear',
   hotline: 'Teléfono rojo', land: 'Tierra', muster: 'Movilización', blockade: 'Bloqueo',
   diplomacy: 'Diplomacia', air: 'Aire', sea: 'Mar', morale: 'Moral', arrival: 'Refuerzos', quiet: 'Frente' };
 

@@ -278,6 +278,10 @@ progress { accent-color: var(--defender); }
 .stations button { padding: 6px 2px 5px; min-height: 54px; font-size: 13px; line-height: 1.15; color: var(--soft); }
 .stations img { display: block; margin: 0 auto 2px; }
 .stations button[aria-selected="true"] { background: var(--ink); border-color: var(--ink); color: var(--night); font-weight: 600; }
+/* five areas of the government: three above and two below */
+#realm-tabs { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+#realm-tabs button { grid-column: span 2; }
+#realm-tabs button:nth-child(n + 4) { grid-column: span 3; }
 .post-body { flex: 1 1 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 12px 16px 14px; scrollbar-gutter: stable; }
 .post-body:focus-visible { outline-offset: -3px; }
 .post-foot { padding: 12px 16px 14px; border-top: 1px solid var(--rule); }
@@ -341,6 +345,16 @@ progress { accent-color: var(--defender); }
 #realm-body section + section { margin-top: 20px; }
 #realm-body h3 { margin-top: 0; }
 #realm-body h4 { margin-top: 16px; }
+/* a branch of the research and its three levels */
+.branch { display: flex; align-items: center; gap: 8px; }
+.levels { list-style: none; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin: 0; padding: 0; font-size: 13px; line-height: 1.25; color: var(--muted); }
+.levels li { padding-top: 6px; border-top: 6px solid var(--track); }
+.levels small { display: block; font-size: 12px; }
+.levels .done { border-color: var(--defender); color: var(--ink); }
+.levels .doing { border-color: var(--amber); color: var(--ink); }
+[data-research], .bomb { width: 100%; }
+.doing > strong, p.doing { font-weight: 600; }
+.bomb[aria-pressed="true"] { background: var(--amber); border-color: var(--amber); color: var(--night); font-weight: 600; }
 .lever { padding: 8px 0; border-top: 1px solid var(--rule); }
 #realm-body .lever + .lever { margin-top: 0; }
 .lever .order { align-items: baseline; }
@@ -541,7 +555,8 @@ thead th.defender { box-shadow: inset 0 -3px 0 var(--defender); }
   .news h2 { font-size: 20px; color: var(--ink); }
   .post { width: auto; }
   .stations { grid-template-columns: repeat(8, minmax(0, 1fr)); }
-  #realm-tabs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  #realm-tabs { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  #realm-tabs button, #realm-tabs button:nth-child(n + 4) { grid-column: auto; }
   .calm .counters { display: grid; grid-template-columns: repeat(3, auto); }
   #realm-body section + section { margin-top: 0; }
   #realm-body section { margin-bottom: 20px; }
@@ -608,6 +623,9 @@ thead th.defender { box-shadow: inset 0 -3px 0 var(--defender); }
   .news, .theater > .peace { font-size: 16px; }
   .post-head, .post-body, .post-foot { padding-left: 14px; padding-right: 14px; }
   .stations { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  #realm-tabs { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  #realm-tabs button { grid-column: span 2; }
+  #realm-tabs button:nth-child(n + 4) { grid-column: span 3; }
   .post-body { display: block; }
   #sheet { columns: auto; }
   #station .later { margin-top: 20px; padding-top: 14px; border-top: 1px solid var(--edge); }
