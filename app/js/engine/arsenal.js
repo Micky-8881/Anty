@@ -15,6 +15,10 @@ const GIANTS = ['USA', 'RUS'];
 // Who has hydrogen bombs for sure, and who else has nuclear weapons.
 const HYDROGEN = ['USA', 'RUS', 'GBR', 'FRA', 'CHN'];
 const ATOMIC = ['IND', 'PAK', 'ISR', 'PRK'];
+// Who has a supercomputer of the exascale (China, as reported), and who high-speed trains.
+const EXASCALE = ['USA', 'DEU', 'CHN'];
+const FAST_TRAINS = ['JPN', 'ITA', 'FRA', 'DEU', 'ESP', 'CHN', 'AUT', 'BEL', 'DNK', 'FIN', 'IDN', 'MAR', 'NLD', 'NOR', 'POL', 'PRT', 'RUS', 'SAU', 'SRB', 'KOR',
+  'SWE', 'CHE', 'TWN', 'TUR', 'GBR', 'USA', 'UZB'];
 
 /**
  * `costs` are those of the first levels in millions of dollars: each one after them costs R.techFuture times
@@ -28,8 +32,10 @@ export const BRANCHES = {
     costs: [R.techBombers1, R.techBombers2], made: (arms) => (arms.bomber ? 1 : 0) },
   ships: { name: 'Buques y submarinos', field: 'Armas', levels: ['Submarino nuclear', 'Acorazado nuevo', 'Flota autónoma'],
     costs: [R.techShips1, R.techShips2], made: (arms) => (arms.nuclearSub ? 1 : 0) },
-  land: { name: 'Tanques y drones', field: 'Armas', levels: ['Dron de combate', 'Tanque de nueva generación', 'Robots de combate'],
-    costs: [R.techLand1, R.techLand2], made: (arms) => (arms.drone ? 1 : 0) },
+  land: { name: 'Tanques', field: 'Armas', levels: ['Tanque propio', 'Tanque de nueva generación', 'Tanque sin tripulación', 'Tanque láser'],
+    costs: [R.techLand1, R.techLand2], made: (arms) => (arms.tanks ? 1 : 0) },
+  drones: { name: 'Drones y robots', field: 'Armas', levels: ['Dron de combate', 'Enjambre de drones', 'Dron autónomo', 'Robots de combate'],
+    costs: [R.techDrones1, R.techDrones2, R.techDrones3], exists: ['existe hoy', 'en desarrollo', 'en desarrollo', 'futurista'], made: (arms) => (arms.drone ? 1 : 0) },
   missiles: { name: 'Misiles', field: 'Armas', levels: ['Misil de crucero', 'Misil hipersónico', 'Enjambre de misiles'],
     costs: [R.techMissiles1, R.techMissiles2], made: (arms) => (arms.hypersonic ? 2 : arms.missile ? 1 : 0) },
   bombs: { name: 'Bombas sin radiación', field: 'Armas', levels: ['Bomba gigante', 'Bomba de nueva generación', 'Bomba de plasma'],
@@ -37,7 +43,7 @@ export const BRANCHES = {
   nuclear: { name: 'Armas nucleares', field: 'Nuclear', levels: ['Bomba atómica', 'Bomba de hidrógeno', 'Bomba de fusión pura'],
     costs: [R.techNuclear1, R.techNuclear2], years: R.nuclearYears, exists: ['existe hoy', 'existe hoy', 'futurista'],
     made: (arms, id) => (HYDROGEN.includes(id) ? 2 : ATOMIC.includes(id) ? 1 : 0) },
-  shield: { name: 'Escudo antinuclear', field: 'Nuclear', levels: ['Defensa antimisiles', 'Interceptores en el espacio', 'Escudo láser'],
+  shield: { name: 'Escudo antinuclear', field: 'Nuclear', levels: ['Defensa antimisiles', 'Interceptores en el espacio', 'Escudo láser', 'Flota espacial de defensa', 'Escudo total'],
     costs: [R.techShield1, R.techShield2], made: (arms, id) => (SHIELDED.includes(id) ? 1 : 0) },
   industry: { name: 'Fábricas', field: 'Civil', levels: ['Fábrica robotizada', 'Fábrica sin personal', 'Fábrica autónoma'],
     costs: [R.techIndustry1, R.techIndustry2], made: (arms) => (arms.tanks && arms.aircraft && arms.ship ? 1 : 0) },
@@ -45,17 +51,41 @@ export const BRANCHES = {
     costs: [R.techClean1, R.techClean2, R.techClean3], made: () => 0 },
   medicine: { name: 'Medicina', field: 'Civil', levels: ['Refugios y hospitales', 'Medicina regenerativa', 'Nanomedicina'],
     costs: [R.techMedicine1, R.techMedicine2], made: () => 0 },
+  thinking: { name: 'Inteligencia artificial', field: 'Civil', levels: ['Superordenador nacional', 'Gran fábrica de IA', 'IA general'],
+    costs: [R.techThink1, R.techThink2], made: (arms, id) => (EXASCALE.includes(id) ? 1 : 0) },
+  education: { name: 'Educación', field: 'Civil', levels: ['Gran universidad de investigación', 'Red de universidades de élite', 'Un tutor de IA por alumno'],
+    costs: [R.techTeach1, R.techTeach2], exists: ['existe hoy', 'existe hoy', 'futurista'], made: () => 0 },
+  transport: { name: 'Transporte', field: 'Civil', levels: ['Tren de alta velocidad', 'Tren magnético', 'Tren en tubo de vacío'],
+    costs: [R.techRoads1, R.techRoads2], made: (arms, id) => (FAST_TRAINS.includes(id) ? 1 : 0) },
+  space: { name: 'Espacio', field: 'Civil', levels: ['Cohete propio', 'Cohete reutilizable gigante', 'Astillero en órbita'],
+    costs: [R.techSpace1, R.techSpace2], made: (arms) => (arms.space ? 1 : 0) },
 };
 /** The highest level of a branch. */
 export const topOf = (branch) => BRANCHES[branch].levels.length;
 /** How real a level is. */
-export const stageOf = (branch, level) => (BRANCHES[branch].exists ?? STAGES)[Math.min(level, STAGES.length) - 1];
+export function stageOf(branch, level) {
+  const { exists = STAGES } = BRANCHES[branch];
+  return exists[Math.min(level, exists.length) - 1];
+}
 export const NAMES = Object.keys(BRANCHES);
 /** Nothing researched. */
 export const NONE = Object.freeze(Object.fromEntries(NAMES.map((branch) => [branch, 0])));
 
-/** The part of the missiles of a nuclear attack that a shield of each level stops, from none. */
-export const STOPS = [0, R.shield1, R.shield2, R.shield3];
+// The part of the missiles of a nuclear attack that a shield of each level stops by itself, from none.
+const STOPS = [0, R.shield1, R.shield2, R.shield3, R.shield4, R.shield5];
+/** What can be put in orbit to defend a country: `worth` in satellites. */
+export const FLEET = {
+  interceptors: { name: 'Satélite interceptor', price: R.priceInterceptor, worth: 1, level: 2 },
+  defenders: { name: 'Nave de defensa espacial', price: R.priceDefender, worth: R.perDefender, level: 4 },
+};
+/**
+ * The part of a nuclear attack that a shield stops: that of its level and, of what gets past it, the part that the
+ * `fleet` in orbit does. Each satellite adds less than the one before, and nothing ever stops it all.
+ */
+export function stopsOf(level, fleet = {}) {
+  const power = Object.entries(FLEET).reduce((sum, [kind, { worth }]) => sum + worth * Math.floor(fleet[kind] ?? 0), 0);
+  return STOPS[level] + (1 - STOPS[level]) * R.fleetMost * (power / (power + R.fleetHalf));
+}
 /** The power of the bombs of each level, 1 the most. */
 export const POWER = [0, R.bombPower1, R.bombPower2, 1];
 /** The part of the people that a nuclear attack of each level kills if nothing stops it. */
@@ -77,6 +107,19 @@ export const FIGHTERS = {
   gen7: { name: 'Caza de 7.ª generación', price: R.priceGen7, worth: R.perGen7, level: 3, kind: 'seventh' },
   gen8: { name: 'Caza de 8.ª generación', price: R.priceGen8, worth: R.perGen8, level: 4, kind: 'eighth' },
 };
+
+/** The tanks and drones that can be bought by generation: `worth` in tanks of today; `level` 0, without researching them. */
+export const VEHICLES = {
+  tank2: { name: 'Tanque de nueva generación', price: R.priceTank2, worth: R.perTank2, branch: 'land', level: 2 },
+  tank3: { name: 'Tanque sin tripulación', price: R.priceTank3, worth: R.perTank3, branch: 'land', level: 3 },
+  tank4: { name: 'Tanque láser', price: R.priceTank4, worth: R.perTank4, branch: 'land', level: 4 },
+  uav: { name: 'Dron de combate', price: R.priceUav, worth: R.perUav, branch: 'drones', level: 0 },
+  hive: { name: 'Enjambre de drones', price: R.priceHive, worth: R.perHive, branch: 'drones', level: 2 },
+  auto: { name: 'Dron autónomo', price: R.priceAuto, worth: R.perAuto, branch: 'drones', level: 3 },
+  robots: { name: 'Robot de combate', price: R.priceRobots, worth: R.perRobots, branch: 'drones', level: 4 },
+};
+/** Those of them that are drones or robots: they are counted apart from the tanks. */
+export const DRONES = Object.keys(VEHICLES).filter((type) => VEHICLES[type].branch === 'drones');
 
 /** The level that a country masters in each branch before any research. */
 export function mastered(id, { industry, tech }) {
@@ -110,21 +153,22 @@ export function edgeOf(id, levels, data) {
   return {
     air: 1 + R.techEdge * steps('fighters'),
     navy: 1 + R.techEdge * steps('ships'),
-    ground: 1 + R.techEdge * steps('land'),
+    ground: 1 + R.techEdge * steps('land') + R.techDrone * steps('drones'),
     bombing: 1 + R.techBombing * steps('bombers'),
     fire: 1 + R.techFire * steps('missiles'),
   };
 }
 
 /**
- * All that a country takes to a war (roster.js): { edge, shield (the part it stops), bombs (their level),
+ * All that a country takes to a war (roster.js): { edge, shield (the part it stops), fleet (what it has in orbit), bombs (their level),
  * missiles (how many of each type), nuclear (the level of its nuclear weapons), cure (the part of its dead that its medicine saves) }.
  */
-export const kitOf = (id, levels, data, missiles = {}) => ({ edge: edgeOf(id, levels, data), shield: STOPS[levels.shield], bombs: levels.bombs,
+export const kitOf = (id, levels, data, missiles = {}, fleet = {}) => ({ edge: edgeOf(id, levels, data), shield: stopsOf(levels.shield, fleet), fleet, bombs: levels.bombs,
   missiles, nuclear: levels.nuclear, cure: R.techCure * levels.medicine });
 
 const HELPERS = ['radar', 'tanker', 'drone'];
-/** The aircraft of a country by type (air.json) once the new models replace a part of the old ones; `bought` are those of FIGHTERS that it has. */
+const FLYING = ['uav', 'hive', 'auto'];
+/** The aircraft of a country by type (air.json) once the new models replace a part of the old ones; `bought` are those of FIGHTERS and the drones that it has. */
 export function modernised(id, levels, data, bought = {}) {
   const row = data.air?.[id];
   const base = mastered(id, data);
@@ -146,6 +190,7 @@ export function modernised(id, levels, data, bought = {}) {
     models.unshift([`${BRANCHES[branch].levels[levels[branch] - 1]} propio`, kinds[levels[branch] - 1], made]);
   }
   for (const [type, { name, kind }] of Object.entries(FIGHTERS)) models.unshift([name, kind, Math.round(bought[type] ?? 0)]);
+  for (const type of FLYING) models.push([VEHICLES[type].name, 'drone', Math.round(bought[type] ?? 0)]);
   const some = models.filter(([, , n]) => n > 0);
   const kinds = {};
   for (const [, kind, n] of some) kinds[kind] = (kinds[kind] ?? 0) + n;

@@ -13,9 +13,10 @@ const ACROSS = 4; // stations in a row
 /**
  * data = { posts, air, … }. The rest is what the panel can ask for: advance(weeks),
  * restart(), ordered() after an order changes, call() for the red telephone, talk()
- * to go to the peace table and diplomacy(), which draws the two elements of that station.
+ * to go to the peace table, diplomacy(), which draws the two elements of that station, and aim(from), to choose
+ * on the map where the missiles launched from there fall.
  */
-export function createPost(root, { byId, data, advance, restart, ordered, call, talk, diplomacy }) {
+export function createPost(root, { byId, data, advance, restart, ordered, call, talk, diplomacy, aim }) {
   root.innerHTML = `
     <header class="post-head">
       <h2 id="post-title"></h2>
@@ -114,7 +115,7 @@ export function createPost(root, { byId, data, advance, restart, ordered, call, 
       fire(from, kind, Number(target.value));
       const n = game.orders.salvo?.[from]?.n ?? 0;
       $(`#out-salvo-${from}`).textContent = num(n);
-      $(`#salvo-${from}-note`).textContent = effect(game.war, game.side, from, { kind, n });
+      $(`#salvo-${from}-note`).textContent = effect(game.war, game.side, from, game.orders.salvo[from], (id) => byId[id].name);
     }
     if (!domain) return;
     game.orders[domain] = Number(target.value) / 100;
@@ -122,7 +123,15 @@ export function createPost(root, { byId, data, advance, restart, ordered, call, 
   });
   // The missiles that are launched from a place in the coming week; with 0, only their type is kept.
   function fire(from, kind, n) {
-    game.orders.salvo = { ...game.orders.salvo, [from]: { kind, n } };
+    game.orders.salvo = { ...game.orders.salvo, [from]: { ...game.orders.salvo?.[from], kind, n } };
+  }
+  // They go against something else: as many as before, if there are enough of it.
+  function turn(from, { what, who, at, name }) {
+    const { kind, n } = salvo(game.war, game.side, game.orders, from);
+    game.orders.salvo = { ...game.orders.salvo, [from]: { kind, n, what, who, at, name } };
+    fire(from, kind, Math.min(n, salvo(game.war, game.side, game.orders, from).most));
+    sheet();
+    ordered();
   }
   root.addEventListener('change', ({ target }) => {
     const { orders } = game;
@@ -133,6 +142,9 @@ export function createPost(root, { byId, data, advance, restart, ordered, call, 
       fire(from, target.value, 1);
       fire(from, target.value, Math.min(before, salvo(game.war, game.side, orders, from).most));
       sheet();
+    } else if (target.dataset.salvoWhat) {
+      turn(target.dataset.salvoWhat, { what: target.value });
+      return;
     } else if (target.name === 'nuke-from') {
       if (!orders.nuke) return; // it is read when the order is given
       orders.nuke = target.value;
@@ -145,7 +157,10 @@ export function createPost(root, { byId, data, advance, restart, ordered, call, 
   });
   root.addEventListener('click', ({ target }) => {
     const { war, side, orders } = game;
-    switch (target.closest('button')?.id) {
+    const button = target.closest('button');
+    if (button?.dataset.aim) aim(button.dataset.aim);
+    if (button?.dataset.loose) turn(button.dataset.loose, { what: orders.salvo[button.dataset.loose].what });
+    switch (button?.id) {
       case 'advance':
         if (settling()) talk();
         else if (war.over) restart();
@@ -200,6 +215,11 @@ export function createPost(root, { byId, data, advance, restart, ordered, call, 
     render(next) {
       game = next;
       draw();
+    },
+    /** The missiles launched from a place fall where the player has touched: { what, who, at, name }. */
+    aimed(from, place) {
+      turn(from, place);
+      root.querySelector(`#salvo-${from}`)?.focus({ preventScroll: true });
     },
   };
 }

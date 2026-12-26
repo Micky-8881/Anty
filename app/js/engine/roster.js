@@ -1,5 +1,6 @@
 // Who fights on each side, with what, and how their losses are booked.
 import { R } from './params.js';
+import { DRONES } from './arsenal.js';
 import { forcePool } from './forces.js';
 import { CALLED } from './diplomacy.js';
 import { depth, productionRate, yards } from './industry.js';
@@ -34,10 +35,10 @@ function fleet(country) {
   return { ships, crew: ships ? crew / ships : R.crewFrigate };
 }
 
-const PLAIN = { edge: { air: 1, navy: 1, ground: 1, bombing: 1, fire: 1 }, shield: 0, bombs: 0, missiles: {}, nuclear: 0, cure: 0 };
+const PLAIN = { edge: { air: 1, navy: 1, ground: 1, bombing: 1, fire: 1 }, shield: 0, fleet: {}, bombs: 0, missiles: {}, nuclear: 0, cure: 0 };
 
 /** `row` is its industry, `tech` its entry in tech.json and `kit` what its research is worth (arsenal.js); any can be missing. */
-export function makeMember(entry, country, median, way, row, tech, { edge, shield, bombs, missiles, nuclear, cure } = PLAIN) {
+export function makeMember(entry, country, median, way, row, tech, { edge, shield, fleet: orbit, bombs, missiles, nuclear, cure } = PLAIN) {
   const pool = forcePool(country, median, techFactor(tech, row?.makes));
   for (const [part, by] of [['ground', 'ground'], ['reserve', 'ground'], ['air', 'air'], ['navy', 'navy']]) pool[part] *= edge[by];
   const { ships, crew } = fleet(country);
@@ -59,6 +60,7 @@ export function makeMember(entry, country, median, way, row, tech, { edge, shiel
     quality: pool.quality,
     edge, // what research adds to each branch of its forces
     shield, // the part of a nuclear attack that it stops
+    orbit, // its fleet in space: { interceptors, defenders }
     bombs, // the level of its bombs without radiation, and how many are left for this war
     bombsLeft: bombs ? R.bombsPerWar : 0,
     missiles: { ...missiles }, // of each type (salvo.js), those that are left and those of the first day
@@ -84,7 +86,7 @@ export function makeMember(entry, country, median, way, row, tech, { edge, shiel
     seaNow: 0,
     lost: { ground: 0, air: 0, navy: 0 }, // points
     // The same losses as people (killed and injured) and equipment.
-    toll: { soldiers: 0, sailors: 0, airmen: 0, civilians: 0, tanks: 0, aircraft: 0, ships: 0 },
+    toll: { soldiers: 0, sailors: 0, airmen: 0, civilians: 0, tanks: 0, aircraft: 0, ships: 0, drones: 0 },
     // Industry: its pace, what it has built (units) and added (points).
     depth: depth(country, row) ?? 0,
     yards: yards(row),
@@ -96,6 +98,7 @@ export function makeMember(entry, country, median, way, row, tech, { edge, shiel
       soldiers: R.perActive * (c.active ?? 0) + R.perReserve * (c.reserve ?? 0)
         + R.perParamilitary * (c.paramilitary ?? 0),
       tanks: c.tanks ?? 0,
+      drones: sum(DRONES, (type) => c[type] ?? 0), // of a campaign
       aircraft: c.aircraft ?? 0,
       ships,
       carriers: c.carriers ?? 0,
@@ -116,6 +119,7 @@ export function bury(member, kind, pts, alive) {
   if (kind === 'ground') {
     toll.soldiers += share * Math.max(0, counts.soldiers + member.recruits - toll.soldiers);
     toll.tanks += share * Math.max(0, counts.tanks + built.tanks - toll.tanks);
+    toll.drones += share * (counts.drones - toll.drones);
   } else if (kind === 'air') {
     const aircraft = share * Math.max(0, counts.aircraft + built.aircraft - toll.aircraft);
     toll.aircraft += aircraft;

@@ -29,10 +29,13 @@ export function qualityFactor(country, median) {
 export function forcePool(country, median, boost = 1) {
   const quality = qualityFactor(country, median) * boost;
   const c = country;
+  // The tanks and the fighters of the generations to come are among the others, and each one is worth
+  // several (arsenal.js); the drones are apart.
+  const tanks = n(c.tanks) + n(c.tank2) * (R.perTank2 - 1) + n(c.tank3) * (R.perTank3 - 1) + n(c.tank4) * (R.perTank4 - 1)
+    + n(c.uav) * R.perUav + n(c.hive) * R.perHive + n(c.auto) * R.perAuto + n(c.robots) * R.perRobots;
   const ground = R.perActive * n(c.active) + R.perParamilitary * n(c.paramilitary)
-    + R.perTank * n(c.tanks) + R.perAttackHeli * n(c.attackHelis);
+    + R.perTank * tanks + R.perAttackHeli * n(c.attackHelis);
   const reserve = R.perReserve * n(c.reserve);
-  // The fighters of the generations to come are among the aircraft, and each one is worth several (arsenal.js).
   const ahead = n(c.gen6) * (R.perGen6 - 1) + n(c.gen7) * (R.perGen7 - 1) + n(c.gen8) * (R.perGen8 - 1);
   const air = R.perAircraft * (n(c.aircraft) + ahead);
   const navy = R.perCarrier * n(c.carriers) + R.perCruiser * n(c.cruisers)

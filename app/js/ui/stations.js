@@ -185,7 +185,7 @@ function occupation(war, name) {
 function land(b) {
   const { war, side, mine, name } = b;
   const { called, sent } = drafted(war, side);
-  const { access, expeditionary } = war.sides[side].members[0];
+  const { access, expeditionary, counts, toll } = war.sides[side].members[0];
   const { supply } = war.sides[side];
   const weeks = shellWeeks(war, side);
   const ashore = war.sides.attacker.members.some((m) => m.ground.theater > 0);
@@ -205,6 +205,7 @@ function land(b) {
     ...(war.week ? [['Llamados a filas esta semana', num(called)], ['Enviados al frente esta semana', num(sent)]] : []),
     ['Tanques en el frente', num(mine.tanksFront)], ['Tanques en camino', num(mine.tanksComing)], ['Tanques en casa', num(mine.tanksHome)],
     ['Soldados perdidos', num(mine.lost.soldiers)], ['Tanques perdidos', num(mine.lost.tanks)],
+    ...(counts.drones ? [['Drones y robots que compraste', num(counts.drones - toll.drones)], ['Drones y robots perdidos', num(toll.drones)]] : []),
     ['Reserva de obuses', weeks === null ? 'sin dato' : `${decimal(weeks)} semanas`]])}
     ${notes.map(hint).join('')}
     ${occupation(war, name)}`;

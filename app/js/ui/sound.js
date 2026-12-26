@@ -6,6 +6,7 @@ const SOUNDS = {
   ground: { from: 420, to: 45, long: 1.3, loud: 1 },
   air: { from: 1500, to: 180, long: 0.7, loud: 0.5 },
   sea: { from: 260, to: 35, long: 1.7, loud: 0.9 },
+  works: { from: 380, to: 40, long: 1.6, loud: 1 },
 };
 const icon = (on) => `<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z" fill="currentColor"/>${
   on ? '<path d="M15.5 9a4 4 0 010 6M18 6.5a8 8 0 010 11"/>' : '<path d="M16 9.5l5 5M21 9.5l-5 5"/>'}</svg>`;
@@ -66,7 +67,7 @@ export function createSound(button) {
     ring() {
       if (on && context.state === 'running') bell(context.currentTime);
     },
-    /** The explosion of a hit on the 'ground', in the 'air' or at 'sea'. */
+    /** The explosion of a hit on the 'ground', in the 'air', at 'sea' or on the factories ('works'). */
     hit(kind) {
       if (!on) return;
       if (context.state !== 'running') { // a phone stops it when a call comes in, for example

@@ -14,7 +14,8 @@ import { padsOf } from '../app/js/anim/hits.js';
 import { exchange } from '../app/js/anim/exchange.js';
 import { ARMORY, GROUPS, opened } from '../app/js/ui/arms.js';
 import { labPage } from '../app/js/ui/lab.js';
-import { missiles, salvo, strike } from '../app/js/ui/launch.js';
+import { drawn, orbit } from '../app/js/ui/orbit.js';
+import { effect, missiles, salvo, strike } from '../app/js/ui/launch.js';
 import { counted, skyline } from '../app/js/ui/skyline.js';
 import { UNITS } from '../app/js/ui/units.js';
 import { SIZE } from '../app/js/ui/sprites.js';
@@ -131,12 +132,16 @@ test('a nuclear attack leaves from where it was ordered', () => {
 test('all that can be bought has a name, a picture and a group, and says what it needs', () => {
   assert.deepEqual(Object.keys(ARMORY).sort(), Object.keys(ARMS).sort());
   const grouped = Object.values(GROUPS).flatMap(({ kinds }) => kinds);
-  assert.deepEqual([...grouped, 'tanks', 'warheads'].sort(), Object.keys(ARMS).sort());
+  assert.deepEqual([...grouped, 'warheads'].sort(), Object.keys(ARMS).sort());
   for (const [kind, { icon, name, one, worth }] of Object.entries(ARMORY)) {
     assert.ok(name && one && worth && !/NaN|undefined/.test(worth), kind);
-    assert.ok(SIZE[icon] || ['missile', 'nuclear'].includes(icon), kind);
+    assert.ok(SIZE[icon] || ['missile', 'nuclear', 'tank1', 'tank2', 'tank3', 'tank4', 'hive', 'robot', 'satellite', 'starship'].includes(icon), kind);
   }
   assert.deepEqual(opened('missiles', 2), ['misiles hipersónicos']);
+  assert.deepEqual(opened('land', 1), []);
+  assert.deepEqual(opened('land', 2), ['tanques de nueva generación']);
+  assert.deepEqual(opened('drones', 3), ['drones autónomos']);
+  assert.deepEqual(opened('shield', 2), ['satélites interceptores']);
   assert.deepEqual(opened('fighters', 4), ['cazas de 8.ª generación']);
   for (const shape of ['sixth', 'seventh', 'eighth']) assert.ok(UNITS[shape]);
 });
@@ -170,16 +175,19 @@ test('the research page shows a field at a time with all its branches', () => {
   assert.match(pages.Nuclear, /id="research-nuclear"[^>]*disabled/);
   assert.match(pages.Nuclear, /Hoy \d\d de los 197 países tienen los 28\.000 científicos/);
   assert.match(pages.Civil, /Energía de fusión/);
-  assert.equal(Object.values(pages).reduce((sum, html) => sum + html.match(/class="levels"/g).length, 0), 11);
+  assert.equal(Object.values(pages).reduce((sum, html) => sum + html.match(/class="levels"/g).length, 0), 16);
+  assert.match(pages.Armas, /Dron de combate[\s\S]*Enjambre de drones[\s\S]*Robots de combate/);
+  assert.match(pages.Civil, /Superordenador nacional[\s\S]*Tren de alta velocidad[\s\S]*Cohete reutilizable gigante/);
+  assert.match(pages.Nuclear, /Hoy no detiene ningún misil/);
   for (const html of Object.values(pages)) assert.doesNotMatch(html, /NaN|undefined/);
 });
 
 test('the stations only offer the missiles that can be launched, and as many as do something', () => {
   const { state } = armed();
-  const b = { war: state, side: 'attacker', orders: { ...ALL }, campaign: true, icon: (x) => x };
+  const b = { war: state, side: 'attacker', orders: { ...ALL }, campaign: true, icon: (x) => x, name: (id) => id };
   const offered = salvo(state, 'attacker', b.orders, 'land');
   assert.equal(offered.kind, 'swarm'); // the best there is
-  assert.equal(offered.most, Math.min(80, useful(state, 'attacker', 'land', 'swarm')));
+  assert.equal(offered.most, Math.min(80, useful(state, 'attacker', { what: 'ground' }, 'swarm')));
   // Those that are going from elsewhere are no longer there.
   const spread = { ...ALL, salvo: { sea: { kind: 'swarm', n: 75 } } };
   assert.ok(salvo(state, 'attacker', spread, 'land').most <= 5);
@@ -191,6 +199,47 @@ test('the stations only offer the missiles that can be launched, and as many as 
   const inland = armed('BOL', 'PRY').state;
   assert.match(missiles({ ...b, war: inland }, 'sea'), /Todavía no tienes buques/);
   assert.deepEqual(Object.keys(MISSILES), ['cruise', 'hyper', 'swarm']);
+});
+
+test('the station lets one choose what the missiles hit and where, and says what that does', () => {
+  const { state } = armed();
+  const name = (id) => ({ BRA: 'Brasil', ARG: 'Argentina' })[id] ?? id;
+  const b = (salvos) => ({ war: state, side: 'attacker', orders: { ...ALL, salvo: salvos }, campaign: true, icon: (x) => x, name });
+  const plain = missiles(b({}), 'air');
+  for (const what of ['ground', 'navy', 'air', 'works']) assert.match(plain, new RegExp(`id="salvo-air-at-${what}"`));
+  assert.match(plain, /value="air" checked/);
+  assert.match(plain, /id="aim-air" data-aim="air">Elegir el lugar en el mapa/);
+  assert.doesNotMatch(plain, /data-loose/);
+  const told = missiles(b({ air: { kind: 'cruise', n: 5, what: 'air', who: 'ARG', at: [-58, -34], name: 'El <Palomar>' } }), 'air');
+  assert.match(told, /Caen en el lugar que marcaste: la base aérea El &lt;Palomar&gt;, de Argentina\./);
+  assert.match(told, /Elegir otro lugar[\s\S]*id="loose-air"/);
+  const says = (order) => effect(state, 'attacker', 'air', order, name);
+  assert.match(says({ kind: 'cruise', n: 0, what: 'navy' }), /^Van contra la flota del rival en el teatro\. Mueve la barra/);
+  assert.match(says({ kind: 'cruise', n: 5, what: 'ground', who: 'ARG' }), /^Destruyen cerca del [\d,]+\s% de las tropas y los tanques de Argentina en el teatro\.$/);
+  // Argentina publishes no arms production.
+  const works = useful(state, 'attacker', { what: 'works' }, 'cruise');
+  assert.match(says({ kind: 'cruise', n: 5, what: 'works' }), works ? /de las fábricas de armas de Argentina\. Fabricará menos el resto de la guerra/ : /^No hay fábricas de armas de Argentina: no hay contra qué/);
+  for (const what of ['ground', 'navy', 'air', 'works', undefined]) for (const n of [0, 5]) assert.doesNotMatch(says({ kind: 'swarm', n, what }), /NaN|undefined|Infinity/);
+});
+
+test('the shield is drawn with its levels and with more in orbit when there is more', () => {
+  assert.deepEqual([0, 1, 10, 100, 1000, 1e6].map((n) => drawn(n, 16)), [0, 1, 5, 8, 12, 16]);
+  const count = (svg, what) => svg.split(what).length - 1;
+  const [none, some, all] = [orbit({ level: 0 }), orbit({ level: 2, interceptors: 100 }), orbit({ level: 5, interceptors: 5000, defenders: 40 })];
+  assert.deepEqual([none, some, all].map((svg) => count(svg, 'stroke-dasharray')), [5, 3, 0]);
+  assert.deepEqual([none, some, all].map((svg) => count(svg, '#5aa2ee')), [0, 8, 14]);
+  assert.ok(count(all, '#e6dcff') > 0 && !count(some, '#e6dcff'));
+  for (const svg of [none, some, all]) assert.doesNotMatch(svg, /NaN|undefined/);
+  const page = labPage(start('BRA', { tech: { shield: 4 }, extra: { interceptors: 800, defenders: 1 } }), data, (x) => x, 'Nuclear');
+  assert.match(page, /Hoy detiene el <strong>9\d,\d\s%<\/strong> de los misiles, con 800 satélites interceptores y 1 nave de defensa en órbita/);
+});
+
+test('the plants of drones and satellites show once they are paid for', () => {
+  const realm = start('BRA', { tech: { shield: 2, drones: 1 } });
+  assert.ok(!park(realm, data).arms.some(({ kind }) => ['drones', 'space'].includes(kind)));
+  const paid = { ...realm, plants: { ...realm.plants, drones: 30, space: 200 } };
+  assert.deepEqual(park(paid, data).arms.map(({ kind }) => kind).slice(-2), ['drones', 'space']);
+  assert.match(skyline(park(paid, data)), /DRONES[\s\S]*ESPACIO/);
 });
 
 test('before the first week the missiles can be ordered, and those that reach nobody are kept', () => {
@@ -208,7 +257,7 @@ test('the station says who would answer a nuclear attack and whether the campaig
   const page = (you, target, more) => strike({ war: armed(you, target, more).state, side: 'attacker', orders: ALL, name, foe: target });
   assert.match(page('BRA', 'ARG'), /Nadie puede responder[\s\S]*tu campaña sigue/);
   assert.match(page('IND', 'PAK'), /PAK respondería y <strong>tu campaña terminaría/);
-  assert.match(page('IND', 'PAK', { tech: { nuclear: 2, shield: 3 }, extra: {} }), /Tu escudo detiene el 95\s%: tu campaña sigue/);
+  assert.match(page('IND', 'PAK', { tech: { nuclear: 2, shield: 3 }, extra: {} }), /Tu escudo detiene el 80\s%: tu campaña sigue/);
   assert.match(page('BRA', 'ARG', { tech: {}, extra: {} }), /No tienes ojivas/);
   assert.match(page('BRA', 'ARG'), /unos 13,\d millones de habitantes/);
 });

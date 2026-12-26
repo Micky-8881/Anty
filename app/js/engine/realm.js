@@ -8,10 +8,11 @@ import { SIDES } from './roster.js';
 import { outcome } from './peace.js';
 import { survives, victims } from './escalation.js';
 import { outcry } from './bomb.js';
-import { BRANCHES, FIGHTERS, MISSILES, NAMES, NONE, costOf, topOf, weeksOf } from './arsenal.js';
+import { blame } from './salvo.js';
+import { BRANCHES, DRONES, FIGHTERS, FLEET, MISSILES, NAMES, NONE, VEHICLES, costOf, topOf, weeksOf } from './arsenal.js';
 import { grow, killed, miss, peopled } from './people.js';
 import { disarm, inspect, needed, programme, scientists } from './atom.js';
-import { arsenalOf, caught, cheaper, civilWorth, indexed, isWhole, landsOf, leftOf, capacity, overLands, soldiers, soldierCost, watch, worldOf } from './world.js';
+import { arsenalOf, caught, cheaper, civilWorth, indexed, isWhole, landsOf, leftOf, capacity, overLands, soldiers, soldierCost, stepsOf, watch, worldOf } from './world.js';
 
 export { capacity, watch };
 
@@ -25,6 +26,7 @@ const table = (rows, f) => Object.fromEntries(Object.entries(rows).map(([kind, r
 /** What can be bought: its price, the factories that make it and, if it has to be researched before, `needs`: the branch and its level. */
 export const ARMS = {
   tanks: { price: R.priceTank, plant: 'tanks' },
+  ...table(VEHICLES, ({ price, branch, level }) => ({ price, plant: branch === 'land' ? 'tanks' : 'drones', ...(level && { needs: [branch, level] }) })),
   aircraft: { price: R.priceAircraft, plant: 'aircraft' },
   ...table(FIGHTERS, ({ price, level }) => ({ price, plant: 'aircraft', needs: ['fighters', level] })),
   carriers: { price: R.priceCarrier, plant: 'ships' },
@@ -35,6 +37,7 @@ export const ARMS = {
   subsConv: { price: R.priceSubConv, plant: 'ships' },
   ...table(MISSILES, ({ price, level }) => ({ price, plant: 'missiles', needs: ['missiles', level] })),
   warheads: { price: R.priceWarhead, plant: 'warheads', needs: ['nuclear', 1] },
+  ...table(FLEET, ({ price, level }) => ({ price, plant: 'space', needs: ['shield', level] })),
 };
 const KINDS = Object.keys(ARMS);
 const NOTHING = Object.fromEntries(KINDS.map((kind) => [kind, 0]));
@@ -44,6 +47,8 @@ const PLANTS = {
   aircraft: { price: R.priceAircraft, least: R.importAircraft },
   ships: { price: R.priceFrigate, least: R.importShips },
   missiles: { price: R.priceCruise, least: R.missileYear / 2 },
+  drones: { price: R.priceUav, least: R.droneYear / 2 },
+  space: { price: R.priceInterceptor, least: R.spaceYear / 2 },
 };
 const NO_PLANTS = Object.fromEntries(Object.keys(PLANTS).map((kind) => [kind, 0]));
 // What each unit takes of the time of its factory, in units of what the factory makes.
@@ -57,6 +62,8 @@ const DONE = {
   aircraft: (n) => `Tus fábricas hacen ${n} cazas más al año.`,
   ships: (n) => `Tus astilleros hacen ${n} buques más al año.`,
   missiles: (n) => `Tus fábricas hacen ${n} misiles más al año.`,
+  drones: (n) => `Tus fábricas hacen ${n} drones más al año.`,
+  space: (n) => `Tu industria espacial pone en órbita ${n} satélites más al año.`,
   minds: (n) => `Terminan su formación ${n} científicos.`,
 };
 
@@ -108,9 +115,20 @@ export const begun = ({ week, works, orders }) => week > 0 || works.length > 0 |
 const number = (x, low = 0, high = Infinity) => typeof x === 'number' && x >= low && x <= high;
 const numbers = (table, keys, high) => keys.every((key) => number(table?.[key], 0, high));
 
+const LASER = 3;
+// Before the drones had a branch, those of a country were a level of its tanks; and the best shield was the third.
+function renewed(kept) {
+  if (!kept?.tech || 'drones' in kept.tech) return kept;
+  const { land = 0, shield = 0 } = kept.tech;
+  const best = (level) => (level === LASER ? topOf('shield') : level);
+  return { ...kept, tech: { ...kept.tech, drones: land >= LASER ? 2 : Math.min(1, land), shield: best(shield) },
+    works: kept.works?.map((work) => (work.branch === 'shield' ? { ...work, gain: best(work.gain) } : work)) };
+}
+
 /** A realm that was kept, if it is whole and of these rules; null if not. */
-export function checkedRealm(kept, data) {
+export function checkedRealm(saved, data) {
   const { byId } = indexed(data);
+  const kept = renewed(saved);
   // Those kept before there was something have none of it.
   const { ruin = 0, dead = 0, spent = 0, minds = 0, found = null } = kept ?? {};
   const filled = { tech: { ...NONE, ...kept?.tech }, extra: { ...NOTHING, ...kept?.extra }, orders: { ...NOTHING, ...kept?.orders },
@@ -151,9 +169,10 @@ export function budget(realm, data) {
 
 /** What one more of a kind costs now, in millions of dollars: some come from its own factories and the rest are imported. */
 export function price(realm, kind, data) {
-  const { own, abroad } = capacity(realm, data)[ARMS[kind].plant];
+  const { plant } = ARMS[kind];
+  const { own, abroad } = capacity(realm, data)[plant];
   const home = own + abroad > 0 ? own / (own + abroad) : 0;
-  return ARMS[kind].price * (home * levelOf(realm, data) * cheaper(realm, data) + (1 - home) * R.importFactor);
+  return ARMS[kind].price * (home * levelOf(realm, data) * cheaper(realm, plant, data) + (1 - home) * R.importFactor);
 }
 
 /** What it costs to be able to make one more a year. */
@@ -168,7 +187,7 @@ export function missing(realm, kind, data) {
 }
 
 /** What it costs to train a scientist, in millions of dollars. */
-export const mindPrice = (realm, data) => R.mindYears * R.mindCost * levelOf(realm, data);
+export const mindPrice = (realm, data) => R.mindYears * R.mindCost * levelOf(realm, data) * (1 - R.teachCheap * stepsOf(realm, 'education', data));
 
 const waiting = (realm, kind) => realm.works.reduce((sum, work) => sum + (work.kind === kind ? work.gain : 0), 0);
 
@@ -187,7 +206,8 @@ export function limits(realm, data) {
     buy: Object.fromEntries(KINDS.map((kind) => [kind, missing(realm, kind, data) ? 0 : afford(price(realm, kind, data))])),
     recruit: Math.max(0, Math.floor(Math.min(realm.chest / each, R.recruitYear * pop - training, R.recruitMost * pop - training - soldiers(realm, data)))),
     dismiss: Math.floor(realm.extra.soldiers),
-    train: Math.max(0, Math.floor(Math.min(afford(mindPrice(realm, data)), R.mindGrow * scientists(realm, data).total - waiting(realm, 'minds')))),
+    train: Math.max(0, Math.floor(Math.min(afford(mindPrice(realm, data)),
+      R.mindGrow * (1 + R.teachMore * stepsOf(realm, 'education', data)) * scientists(realm, data).total - waiting(realm, 'minds')))),
   };
 }
 
@@ -200,7 +220,7 @@ export function project(realm, branch, data) {
   const ready = realm.works.find((work) => work.kind === 'tech' && work.branch === branch)?.ready ?? null;
   if (level >= topOf(branch)) return { level, next: null, price: 0, weeks: 0, minds: 0, ready };
   const next = level + 1;
-  return { level, next, price: costOf(branch, next) * levelOf(realm, data), weeks: weeksOf(realm.you, next, data, branch),
+  return { level, next, price: costOf(branch, next) * levelOf(realm, data), weeks: Math.round(weeksOf(realm.you, next, data, branch) * (1 - R.thinkFast * stepsOf(realm, 'thinking', data))),
     minds: branch === 'nuclear' ? needed(next) : 0, ready };
 }
 
@@ -313,6 +333,7 @@ function recover(realm, years, data) {
 // Land that is watched becomes one more part of the country; land that is not may rise up.
 function hold(realm, years, data) {
   const { cover } = watch(realm, data);
+  const fast = 1 + R.roadsFast * stepsOf(realm, 'transport', data);
   for (const [id, land] of Object.entries(realm.lands)) {
     const odds = R.revoltOdds * (1 - cover) * (1 - land.grown) * years;
     if (draw(realm.seed, realm.week, id, 'sublevación') < odds) {
@@ -323,7 +344,7 @@ function hold(realm, years, data) {
         delete realm.lands[id];
         say(realm, `{${id}} se subleva y recupera todo su territorio: nadie lo vigilaba.`);
       } else say(realm, `{${id}} se subleva y recupera el ${Math.round(100 * lost)} % de su territorio: faltan soldados que lo vigilen.`);
-    } else land.grown = Math.min(1, land.grown + (cover * years) / R.integrationYears);
+    } else land.grown = Math.min(1, land.grown + (fast * cover * years) / R.integrationYears);
   }
 }
 
@@ -426,6 +447,7 @@ function bleed(realm, member, row, data) {
     // It built more than it lost.
     if (lost < 0) realm.extra[kind === 'ships' ? 'frigates' : kind] -= lost;
   }
+  if (you) for (const type of DRONES) realm.extra[type] *= kept(toll.drones, counts.drones);
   if (you) for (const type of Object.keys(MISSILES)) realm.extra[type] -= (member.first[type] ?? 0) - (member.missiles[type] ?? 0);
   if (Object.values(left).some((x) => x < 1)) realm.left[id] = left;
   else delete realm.left[id];
@@ -445,7 +467,7 @@ export function settle(realm, war, data) {
   for (const side of SIDES) {
     for (const member of war.sides[side].members) if (member.role !== 'socio') bleed(next, member, world[member.id], data);
   }
-  next.alarm = Math.min(100, next.alarm + R.alarmWar + outcry(war));
+  next.alarm = Math.min(100, next.alarm + R.alarmWar + outcry(war) + blame(war));
   if (war.over.launch?.from) spend(next, data);
   if (war.over.launch) next.wars.at(-1).launch = war.over.launch.by;
   if (survives(war.over)) return endure(next, war, data);
@@ -480,12 +502,16 @@ function endure(realm, war, data) {
   realm.ruin = 1 - (1 - (realm.ruin ?? 0)) * (1 - through);
   realm.civil *= 1 - through;
   less(realm.plants);
+  const { interceptors, defenders } = realm.extra;
   less(realm.extra);
+  Object.assign(realm.extra, { interceptors, defenders }); // nothing reaches what is in orbit
   const hurt = (id, part) => {
     const left = leftOf(realm, id);
     for (const key of Object.keys(left)) left[key] *= part;
     realm.left[id] = left;
   };
+  // What stopped the rest is spent.
+  if (shield?.hit) realm.extra.interceptors *= 1 - R.fleetSpent;
   if (through) hurt(realm.you, 1 - through);
   for (const { id } of hit) if (id !== realm.you) hurt(id, R.nuclearLeft);
   if (launch.by === realm.you) realm.alarm = 100;

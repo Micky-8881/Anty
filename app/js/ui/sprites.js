@@ -437,6 +437,24 @@ export function drawFactory(c, x, y, { kind = 'civil', clean = 0, rising = false
   c.restore();
 }
 
+// A tank seen from the side, for the shop.
+function sideTank(c, { low = false, gun = true } = {}) {
+  outline(c, [[-13, 2], [-10.6, -1.6], [10, -1.6], [13.4, 2]], 1);
+  c.fill();
+  outline(c, low ? [[-7, -1.6], [-5, -4.6], [4, -4.6], [6.4, -1.6]] : [[-7.6, -1.6], [-6, -7], [3, -7], [7, -1.6]], 1);
+  c.fill();
+  if (gun) c.fillRect(3, low ? -4.2 : -5.4, 11.6, 1.8);
+  outline(c, [[-12.6, 3.2], [12.8, 3.2], [9.4, 9], [-9.4, 9]], 1);
+  c.fill();
+  c.save();
+  c.fillStyle = INK;
+  for (const x of [-8, -4, 0, 4, 8]) {
+    disc(c, x, 6, 1.5);
+    c.fill();
+  }
+  c.restore();
+}
+
 // The signs of the stations that have no silhouette.
 const SIGNS = {
   chief(c) {
@@ -503,6 +521,107 @@ const SIGNS = {
   },
   burst(c) {
     outline(c, Array.from({ length: 20 }, (_, i) => [(i % 2 ? 5.2 : 11.4) * Math.cos((i * Math.PI) / 10), (i % 2 ? 5.2 : 11.4) * Math.sin((i * Math.PI) / 10)]), 1);
+    c.fill();
+  },
+  tank1: (c) => sideTank(c),
+  tank2(c) {
+    sideTank(c);
+    segments(c, [[[-2.4, -7], [-2.4, -10]], [[-4, -10], [4.6, -10]]], 1);
+  },
+  tank3(c) {
+    // Nobody inside: an antenna on a low turret.
+    sideTank(c, { low: true });
+    segments(c, [[[-6, -3], [-8, -10]]], 1);
+    disc(c, -8.2, -10.4, 1.7);
+    c.fill();
+  },
+  tank4(c) {
+    sideTank(c, { low: true, gun: false });
+    c.fillRect(1.5, -4.4, 5, 3);
+    c.strokeStyle = '#6ff0ff';
+    c.lineWidth = 2.2;
+    segments(c, [[[7, -3], [14.6, -7]]], 1);
+  },
+  hive(c) {
+    for (const [x, y] of [[-8.4, -5], [0, -8], [8.4, -5], [-8.4, 5], [0, 2], [8.4, 5]]) {
+      outline(c, [[x + 4.4, y + 1.8], [x, y - 3.4], [x - 4.4, y + 1.8], [x, y + 0.2]], 1);
+      c.fill();
+    }
+  },
+  robot(c) {
+    c.fillRect(-5, -10.5, 10, 7);
+    c.fillRect(-6.6, -2.4, 13.2, 7.4);
+    c.fillRect(-9.6, -2.4, 2, 7);
+    c.fillRect(7.6, -2.4, 2, 7);
+    c.fillRect(-5.2, 6, 3.6, 5);
+    c.fillRect(1.6, 6, 3.6, 5);
+    c.fillStyle = INK;
+    c.fillRect(-3.2, -8.2, 2.2, 2.2);
+    c.fillRect(1, -8.2, 2.2, 2.2);
+  },
+  satellite(c) {
+    c.rotate(-0.5);
+    c.fillRect(-3, -4, 6, 8);
+    for (const x of [-13, 4.6]) {
+      c.fillRect(x, -3.4, 8.4, 6.8);
+      c.save();
+      c.strokeStyle = INK;
+      c.lineWidth = 0.9;
+      segments(c, [[[x + 2.8, -3.4], [x + 2.8, 3.4]], [[x + 5.6, -3.4], [x + 5.6, 3.4]]], 1);
+      c.restore();
+    }
+    segments(c, [[[0, -4], [0, -8]]], 1);
+    disc(c, 0, -8.6, 1.7);
+    c.fill();
+  },
+  starship(c) {
+    c.rotate(-0.35);
+    outline(c, [[14, 0], [5, -3.6], [-3, -4], [-9, -9], [-12, -9], [-9.6, -2.6], [-12, 0], [-9.6, 2.6], [-12, 9], [-9, 9], [-3, 4], [5, 3.6]], 1);
+    c.fill();
+    c.fillStyle = INK;
+    outline(c, [[8, 0], [4, -1.7], [1, -1.4], [1, 1.4], [4, 1.7]], 1);
+    c.fill();
+  },
+  chip(c) {
+    c.fillRect(-6.6, -6.6, 13.2, 13.2);
+    segments(c, [-4, 0, 4].flatMap((k) => [[[k, -6.6], [k, -10.6]], [[k, 6.6], [k, 10.6]], [[-6.6, k], [-10.6, k]], [[6.6, k], [10.6, k]]]), 1);
+    c.fillStyle = INK;
+    c.fillRect(-2.8, -2.8, 5.6, 5.6);
+  },
+  book(c) {
+    for (const side of [1, -1]) {
+      c.beginPath();
+      c.moveTo(side * 0.8, -6);
+      c.quadraticCurveTo(side * 6, -9.4, side * 11, -7);
+      c.lineTo(side * 11, 6.6);
+      c.quadraticCurveTo(side * 6, 4.4, side * 0.8, 8);
+      c.fill();
+    }
+  },
+  train(c) {
+    outline(c, [[-13, 5], [-13, -6], [3, -6], [9, -3], [13.4, 2.4], [13.4, 5]], 1);
+    c.fill();
+    segments(c, [[[-13, 8.4], [13.4, 8.4]]], 1);
+    c.fillStyle = INK;
+    for (const x of [-10.6, -6, -1.4]) c.fillRect(x, -3.4, 3.2, 3);
+    outline(c, [[3.4, -3.4], [6.6, -2], [8.6, -0.4], [3.4, -0.4]], 1);
+    c.fill();
+  },
+  rocket(c) {
+    c.rotate(Math.PI / 5);
+    c.beginPath();
+    c.moveTo(0, -12);
+    c.quadraticCurveTo(5, -6, 4, 5);
+    c.lineTo(-4, 5);
+    c.quadraticCurveTo(-5, -6, 0, -12);
+    c.fill();
+    outline(c, [[4, 0], [8.4, 5], [8.4, 9], [4, 6]], 1);
+    c.fill();
+    outline(c, [[-4, 0], [-8.4, 5], [-8.4, 9], [-4, 6]], 1);
+    c.fill();
+    c.fillRect(-1.8, 6.6, 3.6, 4.6);
+    c.fillStyle = INK;
+    disc(c, 0, -3.4, 1.9);
     c.fill();
   },
   diplomacy(c) {

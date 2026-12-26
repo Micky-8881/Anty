@@ -5,7 +5,7 @@ import { num } from './format.js';
 
 const [WIDE, HIGH, GROUND] = [400, 168, 138];
 const GAP = 6;
-const SIGNS = { tanks: 'TANQUES', aircraft: 'CAZAS', ships: 'BUQUES', missiles: 'MISILES' };
+const SIGNS = { tanks: 'TANQUES', aircraft: 'CAZAS', ships: 'BUQUES', missiles: 'MISILES', drones: 'DRONES', space: 'ESPACIO' };
 const mix = (a, b, part) => `rgb(${a.map((x, i) => Math.round(x + (b[i] - x) * part)).join(', ')})`;
 const box = (x, y, w, h, fill, more = '') => `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${fill}" ${more}/>`;
 const shape = (points, fill, more = '') => `<path d="M${points.map((p) => p.join(' ')).join('L')}Z" fill="${fill}" ${more}/>`;

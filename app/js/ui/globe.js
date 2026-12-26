@@ -2,6 +2,7 @@
 // forces move. Three canvases, one over the other: the picture, what stands
 // still and the icons, which are the only thing drawn in each frame.
 import { place } from '../anim/scene.js';
+import { aimAt, named } from '../anim/aim.js';
 import { dist, ease } from '../anim/paths.js';
 import { createCamera, mix } from './camera.js';
 import { createOutlines } from './outlines.js';
@@ -9,7 +10,7 @@ import { createGround } from './ground.js';
 import { createStill, write, BODY } from './still.js';
 import { createSprites } from './sprites.js';
 import { createBlasts } from './blast.js';
-import { drawHit, drawFigure, drawContact, drawSonar } from './effects.js';
+import { drawAim, drawHit, drawFigure, drawContact, drawMark, drawSonar } from './effects.js';
 import { drawExchange } from './exchange.js';
 import { listen } from './gestures.js';
 import { describe } from './tips.js';
@@ -22,6 +23,8 @@ const PHONE = 700; // px of a map that counts as small
 const CLOSEST = { framed: 7000, byHand: 9000 }; // radius of the globe, in px
 const TRAVEL = 650; // ms to go from one view to another
 const HEAVY = 45; // ms between two frames that are too many
+const FINGER = 36; // px around a place that count as choosing it
+const EARTH_KM = 6371.0088;
 const DENSE = 2; // pixels per point at most: more take longer to draw and hardly show
 const clamp = (x, low, high) => Math.min(high, Math.max(low, x));
 
@@ -60,6 +63,8 @@ export function createGlobe(elements, { countries, world, bases, land, ground: i
   let slow = false; // this machine cannot redraw the whole map in every frame
   let last = 0;
   let trip = 0; // the travel under way
+  let pins = []; // where the missiles of the coming week fall: [[lng, lat]]
+  let aiming = null; // the player is choosing that: { marks (anim/aim.js), pick, near (the one pointed at) }
 
   const free = () => ({ x0: inset.left, y0: inset.top, x1: size.width - inset.right, y1: size.height - inset.bottom, boxes });
   // The globe whole, in the part of the map that no panel covers.
@@ -218,10 +223,18 @@ export function createGlobe(elements, { countries, world, bases, land, ground: i
     };
     const icons = place(scene, moment, resting).sort((a, b) => LAYERS.indexOf(a.kind) - LAYERS.indexOf(b.kind));
     for (const icon of icons.filter((i) => i.kind !== 'air')) paint(icon);
-    hits(['ground', 'sea']);
+    hits(['ground', 'sea', 'works']);
     for (const icon of icons.filter((i) => i.kind === 'air')) paint(icon);
     hits(['air']);
     still.paintNames(top, written, view, moment);
+    for (const mark of aiming?.marks ?? []) {
+      const at = project(mark.at);
+      if (at) drawMark(top, ...at, mark.what, mark === aiming.near, scale);
+    }
+    for (const pin of resting && !aiming ? pins : []) {
+      const at = project(pin);
+      if (at) drawAim(top, ...at, scale);
+    }
     if (!resting) {
       const taken = [];
       const said = scene.hits.filter((hit) => hit.says).sort((a, b) => a.start - b.start);
@@ -261,15 +274,39 @@ export function createGlobe(elements, { countries, world, bases, land, ground: i
     return [country.name];
   }
 
+  // While the player chooses where the missiles fall, all that counts is what is there of the enemy.
+  function seek(xy) {
+    const at = camera.invert(xy);
+    const found = at && aimAt(aiming.marks, at, (FINGER * EARTH_KM) / camera.scale);
+    aiming.near = found?.mark ?? null;
+    compose();
+    say(found ? [named(found.mark, byId[found.mark.who].name).replace(/^./, (c) => c.toUpperCase()), 'Toca para que caigan aquí.']
+      : ['Aquí no hay nada del rival', 'Toca cerca de una de las marcas rojas.'], xy);
+    return found;
+  }
+  function touched(xy, touch) {
+    const found = aiming && seek(xy);
+    if (found) aiming.pick(found);
+    else if (!aiming) point(xy, touch);
+  }
+
   function point(xy, touch = false) {
     if (!view) return;
+    if (aiming) {
+      seek(xy);
+      return;
+    }
     let near = null;
     // Whatever is on top first: an icon before the base it takes off from.
     for (const spot of [...touchable, ...spots]) {
       const away = Math.hypot(spot.x - xy[0], spot.y - xy[1]);
       if (away < (near?.away ?? (touch ? REACH.touch : REACH.mouse))) near = { away, icon: spot.icon };
     }
-    const text = near ? describe(near.icon, { scene: view.scene, byId, air }) : countryAt(xy);
+    say(near ? describe(near.icon, { scene: view.scene, byId, air }) : countryAt(xy), xy);
+  }
+
+  // Some lines of text next to a point of the map.
+  function say(text, xy) {
     tip.hidden = !text;
     if (!text) return;
     tip.replaceChildren(...text.filter(Boolean).map((line, i) => (
@@ -298,7 +335,7 @@ export function createGlobe(elements, { countries, world, bases, land, ground: i
   listen(canvas, {
     turn: (dx, dy) => change(() => camera.turn(dx, dy)),
     zoom: zoomAt,
-    tap: point,
+    tap: touched,
     hover: point,
     leave: () => { tip.hidden = true; },
     rest() {
@@ -325,6 +362,19 @@ export function createGlobe(elements, { countries, world, bases, land, ground: i
         resize();
       } else if (recentre) look('front');
       else draw();
+    },
+    /** Mark where the missiles of the coming week fall. */
+    pin(places) {
+      pins = places;
+      if (view) compose();
+    },
+    /** Let the player touch one of the `marks` (anim/aim.js): `pick` gets what aimAt() says. null: no more. */
+    aim(marks, pick) {
+      if (!marks && !aiming) return;
+      aiming = marks && { marks, pick, near: null };
+      tip.hidden = true;
+      canvas.classList.toggle('aiming', Boolean(marks));
+      if (view) compose();
     },
     /** Another border on the table: what frontier() says of it and its `stage` ('talks', 'taken', 'signed' or 'held'), or null. */
     propose(deal) {

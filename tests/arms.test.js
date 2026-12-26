@@ -3,11 +3,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createWar, playWeek, losses } from '../app/js/engine/campaign.js';
-import { FIGHTERS, MISSILES, mastered } from '../app/js/engine/arsenal.js';
+import { FIGHTERS, FLEET, MISSILES, VEHICLES, mastered } from '../app/js/engine/arsenal.js';
 import { ARMS, act, checkedRealm, createRealm, delay, limits, missing, price, settle, wait, warConfig } from '../app/js/engine/realm.js';
 import { capacity, rank, worldOf } from '../app/js/engine/world.js';
 import { nuclearRisk, silos, survives } from '../app/js/engine/escalation.js';
-import { reach, stock, useful } from '../app/js/engine/salvo.js';
+import { AIMS, aimOf, blame, reach, stock, useful, works } from '../app/js/engine/salvo.js';
 import { scout } from '../app/js/engine/scout.js';
 import { epilogue, briefing } from '../app/js/ui/briefing.js';
 import { pack, unpack } from '../app/js/ui/store.js';
@@ -62,7 +62,8 @@ test('amphibious ships land more soldiers each week', () => {
 
 test('what has not been researched cannot be bought', () => {
   const realm = start('PER', { chest: 1e6 });
-  for (const kind of [...Object.keys(FIGHTERS), ...Object.keys(MISSILES), 'warheads', 'subsNuclear']) {
+  const later = Object.keys(VEHICLES).filter((kind) => VEHICLES[kind].level);
+  for (const kind of [...later, ...Object.keys(FIGHTERS), ...Object.keys(MISSILES), ...Object.keys(FLEET), 'warheads', 'subsNuclear']) {
     const [branch, level] = missing(realm, kind, data);
     assert.equal(limits(realm, data).buy[kind], 0);
     assert.equal(act(realm, { do: 'buy', kind, n: 1 }, data), realm, kind);
@@ -79,6 +80,48 @@ test('a country without a coast has no use for ships until it conquers one', () 
   assert.equal(missing(inland, 'frigates', data), 'mar');
   assert.equal(act(inland, { do: 'buy', kind: 'frigates', n: 1 }, data), inland);
   assert.equal(missing({ ...inland, lands: { CHL: { share: 1, loose: 1, grown: 0 } } }, 'frigates', data), null);
+});
+
+test('a tank of a generation to come is worth several of today, and a drone adds to the ground force', () => {
+  const plain = me(war(start('PER'), 'ECU'));
+  const base = plain.ground.initial;
+  for (const [kind, { worth, branch }] of Object.entries(VEHICLES)) {
+    const realm = start('PER', { extra: { [kind]: 100 } });
+    const strong = me(war(realm, 'ECU'));
+    assert.equal(strong.counts.tanks, plain.counts.tanks + (branch === 'land' ? 100 : 0), kind);
+    assert.equal(strong.counts.drones, branch === 'drones' ? 100 : 0, kind);
+    near(strong.ground.initial - base, 100 * worth * R.perTank * strong.quality, 1e-6);
+    assert.ok(rank(worldOf(data, realm), 'PER').strength > rank(worldOf(data, start('PER')), 'PER').strength);
+  }
+  // The ones that fly are on the map.
+  assert.equal(worldOf(data, start('PER', { extra: { uav: 12 } })).air.PER.kinds.drone, 12 + (data.air.PER.kinds.drone ?? 0));
+});
+
+test('anybody can buy a combat drone, and only who has researched them the rest', () => {
+  const realm = start('PER', { chest: 1e6 });
+  assert.equal(missing(realm, 'uav', data), null);
+  near(capacity(realm, data).drones.own, 0);
+  near(capacity(realm, data).drones.abroad, R.importDrones);
+  near(capacity(start('PER', { tech: { drones: 1 } }), data).drones.own, R.droneYear);
+  const done = wait(act(realm, { do: 'buy', kind: 'uav', n: 24 }, data), 53, data);
+  assert.equal(row(done).uav, 24);
+  assert.ok(checkedRealm(JSON.parse(JSON.stringify(done)), data));
+  // Its own plant makes more of them, and it is paid like any other.
+  const plant = wait(act(realm, { do: 'plant', kind: 'drones', n: 30 }, data), 53, data);
+  near(capacity(plant, data).drones.own, 30);
+});
+
+test('the drones that are lost in a war do not come back', () => {
+  const realm = start('PER', { extra: { uav: 200, tank2: 100 } });
+  let state = war(realm, 'ECU');
+  for (let i = 0; i < 8 && !state.over; i++) state = playWeek(state, { attacker: { ...ORDERS, posture: 'ofensiva' } });
+  const { toll, counts } = me(state);
+  assert.ok(toll.drones > 0 && toll.drones < 200);
+  near(toll.drones / 200, toll.soldiers / (toll.soldiers + (counts.soldiers + me(state).recruits - toll.soldiers)), 0.5);
+  Object.assign(state, { over: { result: 'alto_el_fuego', cause: 'x', reason: 'Fin.' } });
+  const after = settle(realm, state, data);
+  near(after.extra.uav, 200 * (1 - toll.drones / counts.drones));
+  assert.ok(after.extra.tank2 < 100);
 });
 
 test('a fighter of a generation to come is worth several of today', () => {
@@ -122,7 +165,7 @@ test('missiles go from the land, the sea and the air, each against one arm of th
   const kinds = { land: 'soldiers', sea: 'ships', air: 'aircraft' };
   const plain = playWeek(before, { attacker: ORDERS });
   for (const [from, key] of Object.entries(kinds)) {
-    const n = useful(before, 'attacker', from, 'hyper');
+    const n = useful(before, 'attacker', aimOf(from), 'hyper');
     const after = playWeek(before, { attacker: { ...ORDERS, salvo: { [from]: { kind: 'hyper', n } } } });
     const [salvo] = after.history.at(-1).salvos;
     assert.equal(salvo.from, from);
@@ -132,6 +175,63 @@ test('missiles go from the land, the sea and the air, each against one arm of th
   }
   // The war before the order is as it was.
   assert.equal(stock(before, 'attacker').hyper, 40);
+});
+
+test('the player says what they hit and where on the map, from anywhere', () => {
+  const before = playWeek(war(armed(), 'ECU'), { attacker: ORDERS });
+  const plain = playWeek(before, { attacker: ORDERS });
+  const key = { ground: 'soldiers', navy: 'ships', air: 'aircraft' };
+  for (const from of ['land', 'sea', 'air']) {
+    for (const what of Object.keys(key)) {
+      const after = playWeek(before, { attacker: { ...ORDERS, salvo: { [from]: { kind: 'hyper', n: 40, what, who: 'ECU', at: [-79.9, -2.2], name: 'x' } } } });
+      const [salvo] = after.history.at(-1).salvos;
+      assert.deepEqual([salvo.from, salvo.what, salvo.at], [from, what, [-79.9, -2.2]]);
+      assert.ok(losses(after, 'defender')[key[what]] > losses(plain, 'defender')[key[what]], `${from} ${what}`);
+    }
+  }
+  // Nonsense goes to what there would be without it.
+  for (const wrong of [{ what: 'constructor' }, { what: 7 }, { at: 'x' }, { at: [1, NaN] }, { who: 'XXX' }]) {
+    const [salvo] = playWeek(before, { attacker: { ...ORDERS, salvo: { air: { kind: 'hyper', n: 5, ...wrong } } } }).history.at(-1).salvos;
+    assert.equal(salvo.what, 'air');
+    assert.equal(salvo.at, undefined);
+  }
+});
+
+test('those that go to one country of the other side only hurt that one', () => {
+  const realm = start('CHN', { tech: { missiles: 3 }, extra: { hyper: 5000 } });
+  let state = war(realm, 'JPN');
+  for (let i = 0; i < 3; i++) state = playWeek(state, { attacker: ORDERS });
+  const allies = state.sides.defender.members.filter((m) => m.airNow > 0).map((m) => m.id);
+  assert.ok(allies.length > 1);
+  for (const who of allies) {
+    const after = playWeek(state, { attacker: { ...ORDERS, salvo: { land: { kind: 'hyper', n: 50, what: 'air', who } } } });
+    assert.deepEqual(Object.keys(after.history.at(-1).salvos[0].hurt), [who]);
+  }
+});
+
+test('missiles against the arms factories: the enemy makes less, civilians die and the world rejects it', () => {
+  const realm = start('CHN', { tech: { missiles: 3 }, extra: { hyper: 1e5 } });
+  const before = playWeek(war(realm, 'KOR'), { attacker: ORDERS });
+  const enemy = (state) => state.sides.defender.members[0];
+  const n = useful(before, 'attacker', { what: 'works' }, 'hyper');
+  const after = playWeek(before, { attacker: { ...ORDERS, salvo: { land: { kind: 'hyper', n: 1e5, what: 'works' } } } });
+  const [salvo] = after.history.at(-1).salvos;
+  assert.equal(salvo.n, n);
+  near(salvo.hurt.KOR, R.salvoMost);
+  for (const kind of ['tanks', 'aircraft', 'ships']) near(enemy(after).rates[kind].perYear, enemy(before).rates[kind].perYear * (1 - R.salvoMost));
+  near(works(enemy(after)), works(enemy(before)) * (1 - R.salvoMost));
+  const plain = playWeek(before, { attacker: ORDERS });
+  assert.ok(enemy(after).toll.civilians - enemy(plain).toll.civilians > 0.9 * R.salvoCivil * R.salvoMost * works(enemy(before)));
+  assert.match(briefing(after).map((line) => line.text).join(' '), /pierde el 15 % de sus fábricas de armas/);
+  // The war before the order keeps its factories.
+  assert.notEqual(enemy(before).rates, enemy(after).rates);
+  assert.equal(blame(plain), 0);
+  assert.equal(blame(after), R.salvoAlarm);
+  const ended = (state) => ({ ...structuredClone(state), over: { result: 'alto_el_fuego', cause: 'x', reason: 'Fin.' } });
+  near(settle(realm, ended(after), data).alarm - settle(realm, ended(plain), data).alarm, R.salvoAlarm);
+  // Against who makes no arms there is nothing to launch.
+  assert.equal(useful(playWeek(war(armed(), 'ECU'), { attacker: ORDERS }), 'attacker', { what: 'works' }, 'cruise'), 0);
+  assert.equal(Object.keys(AIMS).length, 4);
 });
 
 test('there is a limit to what a week of missiles destroys', () => {
@@ -235,7 +335,7 @@ test('against a nuclear power everybody loses, unless the shield holds', () => {
     return settle(realm, state, data);
   };
   assert.equal(launch(nuclear('IND', 0, 0)).over, 'nuclear');
-  const held = launch(nuclear('IND', 0, 0, { tech: { shield: 3 } }));
+  const held = launch(nuclear('IND', 0, 0, { tech: { shield: 5 } }));
   assert.equal(held.over, null);
   assert.ok(held.gone.IND > 0 && held.gone.PAK > held.gone.IND);
   // Those that it had at the start are spent too.

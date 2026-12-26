@@ -4,10 +4,10 @@
 import { act, ARMS, begun, budget, capacity, delay, fears, limits, mindPrice, missing, plantPrice, price, prize, warConfig, watch } from '../engine/realm.js';
 import { R } from '../engine/params.js';
 import { scout } from '../engine/scout.js';
-import { BRANCHES, FIELDS, STOPS } from '../engine/arsenal.js';
+import { BRANCHES, DRONES, FIELDS, FLEET } from '../engine/arsenal.js';
 import { emissions } from '../engine/planet.js';
 import { scientists } from '../engine/atom.js';
-import { arsenalOf, caught, indexed, isWhole, rank, soldiers, soldierCost, yieldOf } from '../engine/world.js';
+import { arsenalOf, caught, indexed, isWhole, rank, shieldOf, soldiers, soldierCost, yieldOf } from '../engine/world.js';
 import { createTabs } from './tabs.js';
 import { iconUrl } from './sprites.js';
 import { big, decimal, dollars, escapeHtml, list, num, pct, pct1, span, withNames } from './format.js';
@@ -26,7 +26,7 @@ const TABS = [
 const YEAR = 52;
 const RUNS = 40; // quick wars for each target
 const NEAR = 10; // targets on the list
-const MADE = { tanks: 'Tanques', aircraft: 'Cazas', ships: 'Buques', missiles: 'Misiles' };
+const MADE = { tanks: 'Tanques', aircraft: 'Cazas', ships: 'Buques', missiles: 'Misiles', drones: 'Drones', space: 'Satélites' };
 const FULL_BAR = 100;
 const EARTH = 6371; // km from its centre to the ground
 
@@ -146,7 +146,7 @@ export function createRealmPanel(root, { data, act: decide, pass, aim, attack, a
     const { realm } = game;
     const NAMES = { civil: (n) => `Industria civil: +${dollars(n)} de producción al año`, soldiers: (n) => `${num(n)} soldados en formación`, minds: (n) => `${num(n)} científicos en formación`,
       tanks: (n) => `Fábrica: +${num(n)} tanques al año`, aircraft: (n) => `Fábrica: +${num(n)} cazas al año`, ships: (n) => `Astillero: +${num(n)} buques al año`,
-      missiles: (n) => `Fábrica: +${num(n)} misiles al año` };
+      missiles: (n) => `Fábrica: +${num(n)} misiles al año`, drones: (n) => `Fábrica: +${num(n)} drones al año`, space: (n) => `Industria espacial: +${num(n)} satélites al año` };
     const works = realm.works.filter(({ kind }) => kinds.includes(kind)).sort((a, b) => a.ready - b.ready)
       .map(({ kind, gain, ready }) => row(NAMES[kind](gain), span((ready - realm.week) / YEAR)));
     const coming = orders ? Object.keys(ARMORY).filter((kind) => realm.orders[kind] > 0)
@@ -235,7 +235,7 @@ export function createRealmPanel(root, { data, act: decide, pass, aim, attack, a
         ${lever({ id: 'civil', label: 'Invertir', most: realm.chest >= 1 ? FULL_BAR : 0, button: 'Invertir', none: 'No hay dinero en la caja.' })}
         ${hint(`Lo que inviertes vuelve en unos ${decimal(R.icor / R.civilTake)} años y después sigue dando dinero. Las fábricas nuevas sustituyen a las viejas, que contaminan más. El dibujo es orientativo.`)}
         <h3>Industria militar</h3>
-        ${Object.entries(MADE).map(([kind, name]) => lever({ id: `plant-${kind}`, most: most.plant[kind], button: 'Ampliar',
+        ${Object.entries(MADE).filter(([kind]) => kind !== 'space' || arsenalOf(realm, data).shield >= FLEET.interceptors.level).map(([kind, name]) => lever({ id: `plant-${kind}`, most: most.plant[kind], button: 'Ampliar',
     label: `${name}: haces ${made[kind].own >= 1 || !made[kind].own ? num(made[kind].own) : decimal(made[kind].own)} al año`,
     none: realm.chest < plantPrice(realm, kind, data) ? `Hacer uno más al año cuesta ${dollars(plantPrice(realm, kind, data))}.` : 'Este año ya no puede crecer más.' })).join('')}
         ${hint('Con fábrica propia las armas salen más baratas y llegan antes, y en la guerra repones lo que pierdes.')}
@@ -247,23 +247,24 @@ export function createRealmPanel(root, { data, act: decide, pass, aim, attack, a
       const most = limits(realm, data);
       const { posted } = watch(realm, data);
       const ships = ['carriers', 'amphib', 'cruisers', 'destroyers', 'frigates', 'corvettes', 'subsNuclear', 'subsConv'].reduce((sum, type) => sum + (me[type] ?? 0), 0);
+      const drones = DRONES.reduce((sum, type) => sum + (me[type] ?? 0), 0);
+      const orbiting = Object.keys(FLEET).reduce((sum, type) => sum + Math.floor(realm.extra[type]), 0);
       return `<h3>Tus fuerzas</h3>
         <dl class="rows">${row('Soldados para la guerra', num(me.active))}${posted >= 1 ? row('Vigilan lo conquistado', num(posted)) : ''}
           ${row('Reservistas', num(me.reserve))}${row('Tanques', num(me.tanks))}${row('Aviones de combate', num(me.aircraft))}${row('Buques y submarinos', num(ships))}
           ${row('Desembarcan por semana', `${num(R.liftPerAmphib * (me.amphib ?? 0))} soldados`, `con ${num(me.amphib ?? 0)} ${me.amphib === 1 ? 'buque anfibio' : 'buques anfibios'}`)}
-          ${me.nukes > 0 ? row('Ojivas nucleares', num(me.nukes)) : ''}</dl>
+          ${drones ? row('Drones y robots', num(drones)) : ''}${me.nukes > 0 ? row('Ojivas nucleares', num(me.nukes)) : ''}
+          ${orbiting ? row('Naves y satélites de defensa', num(orbiting), 'en órbita') : ''}</dl>
         <h3>Soldados</h3>
         ${lever({ id: 'recruit', label: 'Reclutar', most: most.recruit, button: 'Reclutar', none: realm.chest < 1 ? 'No hay dinero en la caja.' : 'Ya hay tanta gente en formación o en filas como el país puede dar.' })}
         ${most.dismiss > 0 ? lever({ id: 'dismiss', label: 'Licenciar a los nuevos', most: most.dismiss, button: 'Licenciar', none: '' }) : ''}
         ${pending(['soldiers'], { orders: true, title: 'h3' })}
         ${caught(realm) ? '<p class="error">Nadie te vende armas: tus armas nucleares están sancionadas. Solo llega lo que hacen tus fábricas.</p>' : ''}
-        <h3>Tanques</h3>
-        ${buying('tanks')}
         ${Object.keys(GROUPS).map(shop).join('')}
         <h3>Armas nucleares</h3>
         <p>${ARMORY.warheads.worth}</p>
         ${buying('warheads')}
-        ${hint(`Los precios de los tanques, los cazas de hoy, los buques, los misiles y las ojivas salen de compras reales. Importar cuesta ${decimal(R.importFactor)} veces más que fabricar; nadie vende misiles ni ojivas.`)}`;
+        ${hint(`Los precios de los tanques, los cazas de hoy, los buques, los misiles, los drones de combate, los satélites y las ojivas salen de compras o presupuestos reales; los de lo que aún no existe son reglas del juego. Importar cuesta ${decimal(R.importFactor)} veces más que fabricar; nadie vende misiles, ojivas ni satélites.`)}`;
     },
 
     lab: ({ realm }) => labPage(realm, data, iconUrl, field, `${lever({ id: 'train', label: 'Formar científicos', most: limits(realm, data).train, button: 'Formar',
@@ -335,7 +336,7 @@ export function createRealmPanel(root, { data, act: decide, pass, aim, attack, a
     return `${meter('Probabilidad de ganar', pct(found.win), found.win)}
       ${found.stuck > 0.5 ? `<p class="error">En ${pct(found.stuck)} de las guerras no llegas a desembarcar: está lejos de tu aviación o te faltan buques de asalto anfibio.</p>` : ''}
       ${hint(`En ${found.runs} guerras rápidas: unas ${num(found.weeks)} semanas y ${num(found.soldiers)} bajas de tu bando. Si ganas, te lo anexionas entero sin que tenga que firmar${
-    found.nuclear > 0 ? `. Acaba en guerra nuclear en ${pct(found.nuclear)}${STOPS[arsenalOf(game.realm, data).shield] >= R.shieldHolds ? ', que tu escudo aguanta' : ''}` : ''}.`)}`;
+    found.nuclear > 0 ? `. Acaba en guerra nuclear en ${pct(found.nuclear)}${shieldOf(game.realm, data) >= R.shieldHolds ? ', que tu escudo aguanta' : ''}` : ''}.`)}`;
   }
 
   // Quick wars against the target and then the others on the list, a few at a time.

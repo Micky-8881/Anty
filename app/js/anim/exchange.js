@@ -13,6 +13,8 @@ const LIFT = 0.12; // how high they fly, by the angle they cover, with the radiu
 // Parts of the time on the screen: when each attack begins, how long its missiles fly and between the first and the last.
 const [STARTS, FLIGHT, SPREAD] = [[0.05, 0.5], 0.24, 0.13];
 const STOPPED = 0.72; // part of its way where a shield stops a missile
+const ORBIT = { high: 0.1, most: 18, wide: 1500 }; // of the fleet in space: height, satellites drawn and km around its country
+const GOLDEN = Math.PI * (3 - Math.sqrt(5));
 
 // Any point on the land of a country, all with the same chance.
 function anywhere(id, { land, countries }, rng) {
@@ -30,11 +32,25 @@ function anywhere(id, { land, countries }, rng) {
   return patches[0]?.at ?? [lng, lat];
 }
 
+// The fleet that a country has in space, over it: more satellites when there are more, but not one for each.
+function guard(state, { countries }) {
+  const { shield } = state.over;
+  const member = shield?.hit && Object.values(state.sides).flatMap(({ members }) => members).find(({ id }) => id === shield.id);
+  const { interceptors = 0, defenders = 0 } = member?.orbit ?? {};
+  const n = interceptors + defenders < 1 ? 0 : Math.min(ORBIT.most, 2 + Math.round(4 * Math.log10(interceptors + 10 * defenders)));
+  const { lng, lat } = countries.find((c) => c.id === shield?.id) ?? {};
+  return Array.from({ length: n }, (_, i) => {
+    const far = ORBIT.wide * Math.sqrt((i + 0.5) / n);
+    return { at: shifted([lng, lat], far * Math.cos(i * GOLDEN), far * Math.sin(i * GOLDEN)), high: ORBIT.high, ship: i < Math.min(4, defenders) };
+  });
+}
+
 /**
- * What the map shows, or null if the war did not end this way: { waves, flights, places, shield, from }. A flight
+ * What the map shows, or null if the war did not end this way: { waves, flights, places, shield, from, fleet }. A flight
  * { by, to, side, from, at, start, end, stopped } goes from one point to another between two moments, 0 to 1;
  * one that a shield stops goes only a part of its way, `stopped`. In a campaign the first attack leaves
  * `from` 'land', 'sea' or 'air', as it was ordered: `pads` are the points of the map where its ships or aircraft are.
+ * `fleet` is what the country with a shield has in space: [{ at, high, ship }].
  */
 export function exchange(state, data, pads = []) {
   const waves = attacks(state);
@@ -50,7 +66,7 @@ export function exchange(state, data, pads = []) {
       return n < caught(id) ? { ...flight, end: start + STOPPED * FLIGHT, stopped: STOPPED } : flight;
     }));
   });
-  return { waves, shield: shield?.hit ? shield : null, from: launch.from ?? null, flights, places: flights.flatMap((f) => [f.from, flightAt(f, 0.5).at, f.at]) };
+  return { waves, shield: shield?.hit ? shield : null, from: launch.from ?? null, flights, fleet: guard(state, data), places: flights.flatMap((f) => [f.from, flightAt(f, 0.5).at, f.at]) };
 }
 
 const vector = ([lng, lat]) => [Math.cos(lat * RAD) * Math.cos(lng * RAD), Math.cos(lat * RAD) * Math.sin(lng * RAD), Math.sin(lat * RAD)];

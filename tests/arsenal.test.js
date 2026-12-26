@@ -2,15 +2,16 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createWar, playWeek, stepWeek, losses } from '../app/js/engine/campaign.js';
-import { BRANCHES, FIELDS, edgeOf, mastered, stageOf, topOf } from '../app/js/engine/arsenal.js';
-import { act, budget, checkedRealm, createRealm, project, settle, wait, warConfig } from '../app/js/engine/realm.js';
-import { arsenalOf, rank, worldOf } from '../app/js/engine/world.js';
+import { BRANCHES, FIELDS, edgeOf, mastered, stageOf, stopsOf, topOf } from '../app/js/engine/arsenal.js';
+import { act, budget, checkedRealm, createRealm, delay, limits, mindPrice, missing, price, project, settle, wait, warConfig } from '../app/js/engine/realm.js';
+import { arsenalOf, capacity, rank, worldOf } from '../app/js/engine/world.js';
 import { scout } from '../app/js/engine/scout.js';
 import { exchange } from '../app/js/anim/exchange.js';
 import { createLand } from '../app/js/anim/land.js';
 import { epilogue, briefing } from '../app/js/ui/briefing.js';
 import { pack, unpack } from '../app/js/ui/store.js';
 import * as topojson from 'topojson-client';
+import { scientists } from '../app/js/engine/atom.js';
 import { R } from '../app/js/engine/params.js';
 
 const load = (name) => JSON.parse(readFileSync(new URL(`../app/data/${name}.json`, import.meta.url), 'utf8'));
@@ -27,15 +28,18 @@ const me = (state) => state.sides.attacker.members[0];
 
 // -------------------------------------------------------------- research
 
-test('any country can research the eleven branches, one level after another, if it has what they ask for', () => {
-  assert.equal(NAMES.length, 11);
+test('any country can research the sixteen branches, one level after another, if it has what they ask for', () => {
+  assert.equal(NAMES.length, 16);
+  const longer = { fighters: 4, land: 4, drones: 4, shield: 5 };
   for (const [branch, { levels, costs, field }] of Object.entries(BRANCHES)) {
-    assert.equal(levels.length, branch === 'fighters' ? 4 : 3);
+    assert.equal(levels.length, longer[branch] ?? 3);
     assert.ok(costs.length >= 2 && costs.every((cost) => cost > 0));
     assert.ok(FIELDS.includes(field));
     assert.equal(stageOf(branch, levels.length), 'futurista');
   }
   assert.equal(stageOf('nuclear', 2), 'existe hoy');
+  assert.deepEqual([1, 2, 3, 4, 5].map((level) => stageOf('shield', level)), ['existe hoy', 'en desarrollo', 'futurista', 'futurista', 'futurista']);
+  assert.deepEqual([1, 2, 3, 4].map((level) => stageOf('drones', level)), ['existe hoy', 'en desarrollo', 'en desarrollo', 'futurista']);
   for (const { id } of data.countries) {
     const realm = { ...createRealm({ you: id }, data), chest: 1e9, minds: 1e6 };
     for (const branch of NAMES) {
@@ -52,10 +56,15 @@ test('any country can research the eleven branches, one level after another, if 
 });
 
 test('what a country already makes counts as mastered', () => {
-  assert.deepEqual(mastered('USA', data), { fighters: 1, bombers: 1, ships: 1, land: 1, missiles: 2, shield: 1, bombs: 1, nuclear: 2, industry: 1, clean: 0, medicine: 0 });
+  assert.deepEqual(mastered('USA', data), { fighters: 1, bombers: 1, ships: 1, land: 1, drones: 1, missiles: 2, shield: 1, bombs: 1, nuclear: 2, industry: 1, clean: 0, medicine: 0,
+    thinking: 1, education: 0, transport: 1, space: 1 });
   assert.deepEqual(mastered('PER', data), all(0));
   assert.equal(mastered('FRA', data).ships, 1);
   assert.equal(mastered('ISR', data).shield, 1);
+  assert.equal(mastered('KOR', data).land, 1);
+  assert.equal(mastered('TUR', data).drones, 1);
+  assert.deepEqual(['DEU', 'JPN', 'BRA'].map((id) => mastered(id, data).thinking), [1, 0, 0]);
+  assert.deepEqual(['ESP', 'JPN', 'BRA'].map((id) => mastered(id, data).transport), [1, 1, 0]);
   // Everybody with nuclear weapons in the data has mastered them, and nobody else.
   for (const { id, nukes } of data.countries) assert.equal(mastered(id, data).nuclear > 0, nukes > 0, id);
 });
@@ -82,7 +91,7 @@ test('a programme is paid at the start, takes years and only one runs in each br
 test('nobody researches without the money, beyond the last level or in an unknown branch', () => {
   const realm = start('PER', { chest: 10 });
   assert.equal(act(realm, { do: 'research', branch: 'fighters' }, data), realm);
-  const top = start('PER', { chest: 1e9, tech: all(4) });
+  const top = start('PER', { chest: 1e9, tech: all(5) });
   for (const branch of [...NAMES, 'constructor', 'otra', undefined]) assert.equal(act(top, { do: 'research', branch }, data), top);
   assert.equal(project(top, 'fighters', data).next, null);
 });
@@ -91,6 +100,32 @@ test('a more advanced country researches faster', () => {
   const weeks = (you) => project(start(you), 'land', data).weeks;
   assert.ok(project(start('KOR'), 'fighters', data).weeks < project(start('PER'), 'fighters', data).weeks);
   assert.equal(weeks('PRK') % 1, 0); // without data
+});
+
+test('the civil branches help the rest: research, scientists, conquered land and space', () => {
+  const realm = (tech) => start('PER', { chest: 1e7, minds: 1e5, tech: { ...all(0), ...tech } });
+  const weeks = (tech) => project(realm(tech), 'fighters', data).weeks;
+  near(weeks({ thinking: 3 }), weeks({}) * (1 - 3 * R.thinkFast), 0.01);
+  near(mindPrice(realm({ education: 2 }), data), mindPrice(realm({}), data) * (1 - 2 * R.teachCheap));
+  assert.ok(limits(realm({ education: 2 }), data).train >= 1.99 * limits(realm({}), data).train);
+  const grown = (tech) => wait({ ...realm(tech), lands: { ECU: whole } }, 52, data).lands.ECU.grown;
+  near(grown({ transport: 2 }), grown({}) * (1 + 2 * R.roadsFast), 0.01);
+  const [none, two] = [realm({ shield: 2 }), realm({ shield: 2, space: 2 })];
+  near(price(two, 'interceptors', data), price(none, 'interceptors', data) * (1 - 2 * R.spaceCheap));
+  near(capacity(two, data).space.own, capacity(none, data).space.own * (1 + 2 * R.spaceMore));
+  // The other arms cost the same.
+  near(price(two, 'tanks', data), price(none, 'tanks', data));
+  assert.ok(scientists(none, data).total >= 1e5);
+});
+
+test('a campaign of the version before goes on with the drones and the shield that it had', () => {
+  const { drones, thinking, education, transport, space, ...tech } = { ...all(0), land: 3, shield: 3 };
+  const work = { kind: 'tech', branch: 'shield', gain: 3, ready: 99 };
+  const kept = checkedRealm(JSON.parse(JSON.stringify(start('PER', { tech, works: [work] }))), data);
+  assert.deepEqual(kept.tech, { ...all(0), land: 3, drones: 2, shield: 5 });
+  assert.equal(kept.works[0].gain, 5);
+  const now = start('PER', { tech: { ...all(0), shield: 3 } });
+  assert.equal(checkedRealm(JSON.parse(JSON.stringify(now)), data).tech.shield, 3);
 });
 
 test('a country taken whole teaches what it masters', () => {
@@ -129,10 +164,10 @@ test('without research nothing changes in a war', () => {
 
 test('each branch makes its part of the forces stronger', () => {
   const plain = me(war(start('PER'), 'ECU'));
-  const strong = me(war(start('PER', { tech: { ...all(0), fighters: 2, ships: 1, land: 3 } }), 'ECU'));
+  const strong = me(war(start('PER', { tech: { ...all(0), fighters: 2, ships: 1, land: 3, drones: 2 } }), 'ECU'));
   near(strong.air.initial, plain.air.initial * (1 + 2 * R.techEdge));
   near(strong.navy.initial, plain.navy.initial * (1 + R.techEdge));
-  near(strong.ground.initial, plain.ground.initial * (1 + 3 * R.techEdge));
+  near(strong.ground.initial, plain.ground.initial * (1 + 3 * R.techEdge + 2 * R.techDrone));
   assert.deepEqual(strong.counts, plain.counts); // the same people and machines
   assert.equal(strong.quality, plain.quality);
 });
@@ -258,10 +293,44 @@ test('with a good shield the campaign goes on after a nuclear attack, hurt by wh
 });
 
 test('the best shield stops almost everything', () => {
-  const realm = start('IND', { tech: { ...all(0), shield: 3 } });
+  const realm = start('IND', { tech: { ...all(0), shield: 5 } });
   const after = settle(realm, nuclear(realm, 'PAK', 'PAK'), data);
-  near(after.ruin, 1 - R.shield3);
+  near(after.ruin, 1 - R.shield5);
   assert.ok(budget(after, data).own > 0.94 * budget(realm, data).own);
+});
+
+test('each level of the shield stops more than the one before, and none of them everything', () => {
+  const stops = [0, 1, 2, 3, 4, 5].map((level) => stopsOf(level));
+  assert.deepEqual(stops, [0, R.shield1, R.shield2, R.shield3, R.shield4, R.shield5]);
+  assert.deepEqual(stops, [...stops].sort((a, b) => a - b));
+  assert.ok(stopsOf(5, { interceptors: 1e9, defenders: 1e9 }) < 1);
+});
+
+test('the fleet in space stops a part of what gets past the shield, each satellite less than the one before', () => {
+  near(stopsOf(2, { interceptors: R.fleetHalf }), R.shield2 + (1 - R.shield2) * R.fleetMost * 0.5);
+  near(stopsOf(4, { defenders: 2 }), stopsOf(4, { interceptors: 2 * R.perDefender }));
+  const gains = [0, 1000, 2000, 3000].map((n) => stopsOf(2, { interceptors: n + 1000 }) - stopsOf(2, { interceptors: n }));
+  assert.ok(gains.every((gain, i) => gain > 0 && (!i || gain < gains[i - 1])));
+});
+
+test('satellites and space ships are built at home, go to war with the country and are spent stopping an attack', () => {
+  const realm = start('IND', { tech: { ...all(0), shield: 2 }, chest: 1e7, minds: 1e6 });
+  assert.equal(capacity(realm, data).space.abroad, 0); // nobody sells them
+  near(capacity(realm, data).space.own, R.spaceYear);
+  assert.deepEqual(missing(realm, 'defenders', data), ['shield', 4]);
+  const paid = act(realm, { do: 'buy', kind: 'interceptors', n: 200 }, data);
+  near(realm.chest - paid.chest, 200 * price(realm, 'interceptors', data));
+  assert.equal(me(war(paid, 'PAK')).orbit.interceptors, 0); // still on the ground
+  const done = wait(paid, 52 * Math.ceil(delay(realm, 'interceptors', 200, data)) + 1, data);
+  assert.equal(done.extra.interceptors, 200);
+  assert.equal(me(war(done, 'PAK')).orbit.interceptors, 200);
+  near(me(war(done, 'PAK')).shield, stopsOf(2, { interceptors: 200 }));
+  const after = settle(done, nuclear(done, 'PAK', 'PAK'), data);
+  near(after.extra.interceptors, 200 * (1 - R.fleetSpent));
+  // In a war without nuclear weapons they stay up there.
+  const calm = structuredClone(war(done, 'PAK'));
+  Object.assign(calm, { week: 9, over: { result: 'alto_el_fuego', cause: 'x', reason: 'Fin.' } });
+  assert.equal(settle(done, calm, data).extra.interceptors, 200);
 });
 
 test('with the shields of today, or none, everybody loses as before', () => {
@@ -295,6 +364,13 @@ test('the ending says what the shield stopped and the map shows it', () => {
   const mine = flights.filter(({ to }) => to === 'IND');
   assert.equal(mine.filter(({ stopped }) => stopped).length, Math.round(R.shield2 * mine.length));
   assert.ok(flights.filter(({ to }) => to === 'PAK').every(({ stopped }) => !stopped));
+  // Its fleet in space is over it, if it has one.
+  assert.deepEqual(exchange(state, world).fleet, []);
+  const fleet = start('IND', { tech: { ...all(0), shield: 4 } });
+  Object.assign(fleet.extra, { interceptors: 500, defenders: 2 });
+  const over = exchange(nuclear(fleet, 'PAK', 'PAK'), world).fleet;
+  assert.ok(over.length > 5 && over.length <= 18 && over.every(({ at, high }) => at.every(Number.isFinite) && high > 0));
+  assert.equal(over.filter(({ ship }) => ship).length, 2);
 });
 
 test('a campaign with research is kept and played again', () => {

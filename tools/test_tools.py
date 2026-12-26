@@ -619,6 +619,11 @@ class ScienceTests(unittest.TestCase):
             self.assertNotIn(cid, found)
         self.assertIn("wb-scientists", sources)
         self.assertIn("20.000 M US$ de 1996", sources["tech-nuclear-us"]["name"])
+        # The first two levels of the newest branches say where their price comes from.
+        for branch in ("think", "teach", "roads", "space"):
+            for level in "12":
+                self.assertIn(f"tech-{branch}-{level}", sources)
+        self.assertIn("Altay", sources["tech-land-1"]["name"])
 
 
 class TechnologyTests(unittest.TestCase):

@@ -1,7 +1,7 @@
 // What a loss of the week looks like on the map: the shot, the explosion, what
 // keeps burning and how much was lost. The scene says where and when
 // (anim/hits.js), and the explosions themselves are in blast.js.
-import { num } from './format.js';
+import { num, pct1 } from './format.js';
 import { TINTS } from './sprites.js';
 import { write, BODY } from './still.js';
 import { topOf } from '../engine/arsenal.js';
@@ -10,7 +10,7 @@ const FULL = 2 * Math.PI;
 const FLIGHT = 0.13; // part of the week a missile takes
 const FAR = 0.24; // the same in the first strike, that comes from farther away
 const TRAIL = 14; // puffs of smoke behind a missile
-const RADIUS = { ground: 29, air: 23, sea: 28 };
+const RADIUS = { ground: 29, air: 23, sea: 28, works: 30 };
 const FIGURE = { after: 0.03, long: 0.46, rise: 26 }; // of the week, and px
 // The missiles of a campaign: how high they climb, the part of the week they take, the px between those that fly together and their colours.
 const PLAIN = { climbs: 1, flight: null, apart: [0], smoke: '#e8e4dc', flame: 'rgba(255, 150, 50, 0.55)', core: '#fff3cf' };
@@ -20,6 +20,7 @@ const MISSILES = {
   swarm: { ...PLAIN, climbs: 0.7, flight: 0.16, apart: [-9, -3, 4, 10], smoke: '#d9ccff', flame: 'rgba(170, 120, 255, 0.7)', core: '#f6efff' },
 };
 const LOST = { ground: ['soldado', 'soldados'], air: ['avión', 'aviones'], sea: ['buque', 'buques'] };
+const AIMED = '#ff5a4a';
 
 // Where a missile is at a part of its way: it climbs and falls on its target.
 function arc(from, to, part, climbs = 1) {
@@ -79,7 +80,7 @@ export function drawHit(c, blasts, { kind, start, sub, size, first, bomb, missil
     return;
   }
   const r = RADIUS[kind] * size * scale;
-  blasts.draw(c, bomb === topOf('bombs') ? 'plasma' : kind, ...at, r, age, start * 97 % 1 < 0.5);
+  blasts.draw(c, bomb === topOf('bombs') ? 'plasma' : kind === 'works' ? 'ground' : kind, ...at, r, age, start * 97 % 1 < 0.5);
   blasts.glow(c, ...at, r, age);
 }
 
@@ -90,8 +91,8 @@ export function drawHit(c, blasts, { kind, start, sub, size, first, bomb, missil
 export function drawFigure(c, { kind, start, lost }, { at: [x, y], t, scale = 1 }, taken) {
   const part = (t - start - FIGURE.after) / FIGURE.long;
   const n = Math.round(lost);
-  if (part <= 0 || part >= 1 || n < 1) return;
-  const text = `−${num(n)} ${LOST[kind][n === 1 ? 0 : 1]}`;
+  const text = kind === 'works' ? `−${pct1(lost)} de sus fábricas` : `−${num(n)} ${LOST[kind][n === 1 ? 0 : 1]}`;
+  if (part <= 0 || part >= 1 || (n < 1 && kind !== 'works')) return;
   const top = y - RADIUS[kind] * scale * 1.5 - FIGURE.rise * (1 - (1 - part) ** 3);
   const half = 4.2 * text.length;
   const box = { x0: x - half, x1: x + half, y0: top - 15, y1: top + 5 };
@@ -127,6 +128,40 @@ export function drawContact(c, x, y, scale = 1) {
     c.globalAlpha = alpha;
     c.beginPath();
     c.arc(x, y, r * scale, 0, FULL);
+    c.stroke();
+  }
+  c.restore();
+}
+
+/** Something that the missiles can be told to hit; `near` is the one that is pointed at. */
+export function drawMark(c, x, y, what, near, scale = 1) {
+  const r = (near ? 13 : what === 'works' ? 8 : 6) * scale;
+  c.save();
+  c.lineWidth = near ? 2.6 : 1.8;
+  c.strokeStyle = near ? '#ffffff' : AIMED;
+  c.fillStyle = near ? 'rgba(255, 90, 74, 0.75)' : 'rgba(255, 90, 74, 0.35)';
+  c.beginPath();
+  // The factories are squares: the game draws them where there is no data.
+  if (what === 'works') c.rect(x - r, y - r, 2 * r, 2 * r);
+  else c.arc(x, y, r, 0, FULL);
+  c.fill();
+  c.stroke();
+  c.restore();
+}
+
+/** The place where the missiles of the coming week have been told to fall. */
+export function drawAim(c, x, y, scale = 1) {
+  const r = 15 * scale;
+  c.save();
+  for (const [width, color] of [[5, 'rgba(0, 0, 0, 0.55)'], [2.2, AIMED]]) {
+    c.lineWidth = width;
+    c.strokeStyle = color;
+    c.beginPath();
+    c.arc(x, y, r, 0, FULL);
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      c.moveTo(x + 0.5 * r * dx, y + 0.5 * r * dy);
+      c.lineTo(x + 1.5 * r * dx, y + 1.5 * r * dy);
+    }
     c.stroke();
   }
   c.restore();

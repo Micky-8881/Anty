@@ -10,8 +10,9 @@ const SIZE = { least: 0.8, most: 1.5, grows: 0.3 }; // of an explosion, with wha
 const STRIKE = { from: 0.14, to: 0.4 };
 const ANSWER = 0.5;
 const BOMB = { start: 0.3, least: 1.6, grows: 2 }; // moment of the week, and size with its power
-// The missiles of a campaign: what those from each place go to, when they arrive, one after another, and how large they look.
-const SALVO = { land: ['ground', 'soldiers'], sea: ['sea', 'ships'], air: ['air', 'aircraft'] };
+// The missiles of a campaign: how what they hit shows and is counted, when they arrive, one after another, and how large they look.
+const SALVO = { ground: ['ground', 'soldiers'], navy: ['sea', 'ships'], air: ['air', 'aircraft'], works: ['works', null] };
+const PLACES = ['land', 'sea', 'air'];
 const VOLLEY = { from: 0.24, to: 0.62, most: 6, size: 1.1 };
 
 // What each member has lost in the last week, from the running totals.
@@ -20,7 +21,7 @@ function lastWeek(state, key) {
   // Those of a bomb without radiation have an explosion of their own.
   const { bomb, salvos = [] } = state.history.at(-1) ?? {};
   // And so do the missiles.
-  const apart = [...(key === 'soldiers' && bomb ? [bomb.hurt] : []), ...salvos.filter(({ from }) => SALVO[from][1] === key).map(({ hurt }) => hurt)];
+  const apart = [...(key === 'soldiers' && bomb ? [bomb.hurt] : []), ...salvos.filter(({ what }) => SALVO[what][1] === key).map(({ hurt }) => hurt)];
   return (id) => (last?.[id]?.[key] ?? 0) - (before?.[id]?.[key] ?? 0) - apart.reduce((sum, hurt) => sum + (hurt[id] ?? 0), 0);
 }
 
@@ -39,16 +40,17 @@ const nearest = (list, at) => list.reduce((best, x) => (!best || dist(x.at, at) 
 
 /**
  * [{ side, member, kind, lost, at, from, start, size, says, first, sub }] for a
- * scene that already has its icons: who lost, 'ground' | 'air' | 'sea', how much
+ * scene that already has its icons: who lost, 'ground' | 'air' | 'sea' | 'works' (the part of its arms factories), how much
  * in the week, where, where the shot came from (or null), at what moment and how
  * large it looks. One explosion for each country and kind `says` how much was
  * lost. Of the ships lost, the enemy's submarines take the part they are of its
  * vessels; `sub` is the one that closes in to do it. In the week of the `first`
  * strike the defender is hit before it answers, and its aircraft at their bases.
  * `bomb` is the level of the bomb without radiation (engine/bomb.js) that caused it, if one did,
- * and `missile` the type of the missiles of a campaign (engine/salvo.js), that come from where they were launched.
+ * and `missile` the type of the missiles of a campaign (engine/salvo.js), that come from where they were launched and
+ * fall where they were told to. `zones` gives the industrial areas drawn for a country.
  */
-export function hitsOf(state, scene, teams, stations, gap, { dry = () => false, home = null } = {}) {
+export function hitsOf(state, scene, teams, stations, gap, { dry = () => false, home = null, zones = () => [] } = {}) {
   const hits = [];
   const over = (flight) => fract(0.5 - flight.offset + flight.lag); // when it is over its target
   const opening = state.week > 0 && state.struck === state.week;
@@ -115,24 +117,25 @@ export function hitsOf(state, scene, teams, stations, gap, { dry = () => false, 
     });
   }
   const { bomb, salvos = [] } = state.history.at(-1) ?? {};
-  for (const { by, from, kind: missile, n, hurt } of salvos) {
+  for (const { by, from, what, at: told, kind: missile, n, hurt } of salvos) {
     const side = by === 'attacker' ? 'defender' : 'attacker';
-    const [kind, unit] = SALVO[from];
+    const [kind, unit] = SALVO[what];
     const struck = Object.entries(hurt).filter(([, lost]) => lost > 0).sort((a, b) => b[1] - a[1]);
     if (!struck.length) continue;
     const pads = padsOf(scene, by, from);
     const has = { ground: scene.troops, sea: scene.fleets,
-       air: scene.bases.map((b) => ({ side: b.side, member: b.member, at: [b.lng, b.lat] })) }[kind].filter((icon) => icon.side === side);
+      air: scene.bases.map((b) => ({ side: b.side, member: b.member, at: [b.lng, b.lat] })),
+      works: struck.flatMap(([member]) => zones(member).map((at) => ({ side, member, at }))) }[kind].filter((icon) => icon.side === side);
     const drawn = Math.min(VOLLEY.most, Math.max(2, Math.round(1.5 * Math.log2(1 + n)))); // more missiles, more explosions, but not one for each
     const total = struck.reduce((sum, [, lost]) => sum + lost, 0);
     for (let i = 0; i < drawn; i++) {
       const [member, lost] = struck[i % struck.length];
       const own = has.filter((icon) => icon.member === member);
-      const spot = pickOf(own.length ? own : has, i)?.at ?? scene.front[i % scene.front.length] ?? stations.get(member);
+      const spot = told ?? pickOf(own.length ? own : has, i)?.at ?? scene.front[i % scene.front.length] ?? stations.get(member);
       if (!spot) break;
       hits.push({ side, member, kind, lost, at: shifted(spot, gap * (0.7 * fract(i * GOLDEN) - 0.35), gap * (0.7 * fract((i + 3) * GOLDEN) - 0.35)),
-        from: pickOf(pads, i) ?? stations.get(state[by]) ?? home, start: VOLLEY.from + ((VOLLEY.to - VOLLEY.from) * (i + 0.3 * Object.keys(SALVO).indexOf(from))) / drawn,
-        size: Math.max(SIZE.least, Math.min(SIZE.most, VOLLEY.size * (total / scene.unit[unit]) ** SIZE.grows)), says: i < struck.length, first: false, missile });
+        from: pickOf(pads, i) ?? stations.get(state[by]) ?? home, start: VOLLEY.from + ((VOLLEY.to - VOLLEY.from) * (i + 0.3 * PLACES.indexOf(from))) / drawn,
+        size: Math.max(SIZE.least, Math.min(SIZE.most, VOLLEY.size * (unit ? (total / scene.unit[unit]) ** SIZE.grows : 1))), says: i < struck.length, first: false, missile });
     }
   }
   if (bomb) {

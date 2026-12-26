@@ -7,7 +7,8 @@ import { dist } from './paths.js';
 
 const [FEW, MANY] = [3, 9]; // civil factories, by the size of the industry of the country
 const RISING = 2; // being built at the same time, of each sort
-const PLANTS = ['tanks', 'aircraft', 'ships', 'missiles'];
+const PLANTS = ['tanks', 'aircraft', 'ships', 'missiles', 'drones', 'space'];
+const BOUGHT = ['missiles', 'drones', 'space']; // those that no country has before it pays for one
 const LANDS = 8; // conquered countries with a factory on the map
 
 /**
@@ -24,14 +25,14 @@ export function park(realm, data) {
   const under = (kind) => works.filter((work) => work.kind === kind).length;
   const levels = arsenalOf(realm, data);
   return { old: all - fresh, fresh, rising: Math.min(RISING, under('civil')),
-    arms: PLANTS.filter((kind) => (kind === 'missiles' ? realm.plants.missiles > 0 : made[kind].own >= 1) || under(kind))
+    arms: PLANTS.filter((kind) => (BOUGHT.includes(kind) ? realm.plants[kind] > 0 : made[kind].own >= 1) || under(kind))
       .map((kind) => ({ kind, rising: under(kind) > 0 })),
     clean: levels.clean, robots: levels.industry, smog: Math.min(1, known && before > 0 ? own / before : 1 - cut) };
 }
 
-// Points of a country far from each other, always in the same order: the first ones do not move when there are more.
 const chosen = new WeakMap();
-function spots(id, n, { land, countries }) {
+/** Points of a country far from each other, always in the same order: the first ones do not move when there are more. */
+export function spots(id, n, { land, countries }) {
   if (!chosen.has(land)) chosen.set(land, new Map());
   const known = chosen.get(land);
   if (!known.has(id)) known.set(id, []);

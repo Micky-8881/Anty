@@ -99,6 +99,7 @@ progress { accent-color: var(--defender); }
 .map { position: absolute; inset: 0; overflow: hidden; border-radius: 12px; background: var(--night); }
 .map canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 #globe { touch-action: pan-y; cursor: grab; }
+#globe.aiming { cursor: crosshair; }
 #globe:focus-visible { outline-offset: -3px; }
 .map .glass, .theater > .glass { position: absolute; }
 .map-tip {
@@ -218,6 +219,9 @@ progress { accent-color: var(--defender); }
 .exchange p { display: flex; flex-direction: column; }
 .exchange strong { font: 700 24px/1.1 var(--display); }
 .exchange small { margin-top: 3px; color: var(--muted); }
+.aiming.exchange { border-color: var(--attacker); }
+.aim { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.aim button { flex: 1 1 auto; }
 /* A nuclear war: one flash and the map goes dark. */
 .map.lost::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: rgba(14, 10, 8, 0.68); animation: lost 3.2s ease-out; }
 @keyframes lost {

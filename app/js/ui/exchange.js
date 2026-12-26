@@ -10,6 +10,7 @@ const FULL = 2 * Math.PI;
 const LONG = 15000; // ms
 const STEPS = 30; // points of the line of a flight
 const BLAST = 0.3; // part of the time that an explosion lasts
+const BEAM = 0.05; // and a shot of the fleet in space
 const RADIUS = 11; // px
 const QUIET = 0.02; // part of the time between two explosions that are heard
 const [CATCH, CAUGHT] = ['#9ff3ff', 15]; // colour and size, in px, of a missile that a shield stops
@@ -44,8 +45,39 @@ function caught(c, place, age, scale) {
   c.restore();
 }
 
+// The fleet in space over its country; one satellite fires at each missile that is stopped.
+function guard(c, { flights, fleet }, spot, t, scale) {
+  const places = fleet.map((one) => ({ ...one, place: spot(one) })).filter(({ place }) => place);
+  c.save();
+  c.lineCap = 'round';
+  for (const flight of flights.filter(({ stopped, end }) => stopped && t >= end && t - end < BEAM)) {
+    const target = spot(flightAt(flight, flight.stopped));
+    if (!target || !places.length) continue;
+    const { place } = places.reduce((best, one) => (Math.hypot(one.place[0] - target[0], one.place[1] - target[1])
+      < Math.hypot(best.place[0] - target[0], best.place[1] - target[1]) ? one : best));
+    for (const [width, color] of [[5, 'rgba(111, 240, 255, 0.35)'], [1.6, '#eaffff']]) {
+      c.globalAlpha = 1 - (t - flight.end) / BEAM;
+      c.lineWidth = width * scale;
+      c.strokeStyle = color;
+      c.beginPath();
+      c.moveTo(...place);
+      c.lineTo(...target);
+      c.stroke();
+    }
+  }
+  c.globalAlpha = 1;
+  for (const { place: [x, y], ship } of places) {
+    const s = scale * (ship ? 1.5 : 1);
+    c.fillStyle = ship ? '#c9b6ff' : '#5aa2ee';
+    c.fillRect(x - 7 * s, y - 1.8 * s, 14 * s, 3.6 * s);
+    c.fillStyle = '#ffffff';
+    c.fillRect(x - 2 * s, y - 2.8 * s, 4 * s, 5.6 * s);
+  }
+  c.restore();
+}
+
 /** Draws the attack at moment `t` (0 to 1); at 1, the lines of the flights and what burns stay. */
-export function drawExchange(c, camera, { flights }, t, { blasts, scale = 1 }) {
+export function drawExchange(c, camera, { flights, fleet }, t, { blasts, scale = 1 }) {
   const spot = ({ at, high }) => camera.above(at, high);
   c.save();
   c.lineCap = 'round';
@@ -93,6 +125,7 @@ export function drawExchange(c, camera, { flights }, t, { blasts, scale = 1 }) {
     blasts.draw(c, 'ground', ...place, RADIUS * scale, age, end * 97 % 1 < 0.5);
     blasts.glow(c, ...place, 2.4 * RADIUS * scale, age / 2);
   }
+  guard(c, { flights, fleet }, spot, t, scale);
 }
 
 /** globe.launch(t) draws a moment of it; `room` is called when the caption comes, and `done` once it is over. */

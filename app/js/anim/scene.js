@@ -12,6 +12,7 @@ import { columnsOf, depots, MARCHES } from './roads.js';
 import { aircraftOf, shipsOf, deal, flights, patrolsOf } from './squadrons.js';
 import { postsOf } from './posts.js';
 import { hitsOf } from './hits.js';
+import { zones } from './aim.js';
 
 // The free part of the map and the room of an icon on it, in px, on a computer
 // and on a phone; how many icons it takes per side and, so that the types with
@@ -351,7 +352,7 @@ export function buildScene(war, data, orders = {}, { viewer = null, small = fals
 
   for (const ship of [...scene.fleets, ...scene.subs]) ship.at = sail(ship, 0.5).at;
   scene.hits = hitsOf(state, scene, { attacker: fighting(state.sides.attacker), defender: fighting(state.sides.defender) },
-    new Map(members.filter((m) => m.fleet).map((m) => [m.member.id, m.fleet.station])), gap, { dry: data.land?.dry, home: geo.at(state.attacker) });
+    new Map(members.filter((m) => m.fleet).map((m) => [m.member.id, m.fleet.station])), gap, { dry: data.land?.dry, home: geo.at(state.attacker), zones: (id) => zones(id, data) });
   scene.subs = scene.subs.map((sub) => {
     const hit = scene.hits.find((h) => h.sub === sub);
     const known = !viewer || sub.side === viewer;

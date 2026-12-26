@@ -44,7 +44,7 @@ export function dollars(millions) {
   if (Math.abs(millions) < 0.01) return '0 US$';
   // From a thousand millions on, without decimals.
   const text = big((Math.abs(millions) >= 1000 && Math.abs(millions) < 1e6 ? Math.round(millions) : millions) * 1e6);
-  return `${text} ${/mill/.test(text) ? 'de ' : ''}US$`;
+  return `${text} ${/ill[oó]n/.test(text) ? 'de ' : ''}US$`;
 }
 
 export const escapeHtml = (text) => String(text).replace(/[&<>"']/g,

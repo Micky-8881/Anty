@@ -1,15 +1,18 @@
 // The research of a campaign: for each branch of a field, its levels, what it is
 // worth now and what the next one costs. engine/arsenal.js has the rules.
-import { BRANCHES, CLEANS, FIELDS, NAMES, POWER, STOPS, deadly, mastered, stageOf } from '../engine/arsenal.js';
+import { BRANCHES, CLEANS, FIELDS, NAMES, POWER, deadly, mastered, stageOf, stopsOf } from '../engine/arsenal.js';
 import { able, needed, programme, scientists } from '../engine/atom.js';
 import { budget, project } from '../engine/realm.js';
 import { R } from '../engine/params.js';
+import { arsenalOf, shieldOf } from '../engine/world.js';
 import { opened } from './arms.js';
-import { decimal, dollars, list, num, pct, span } from './format.js';
+import { orbit } from './orbit.js';
+import { decimal, dollars, list, num, pct, pct1, span } from './format.js';
 
-const ICONS = { fighters: 'stealth', bombers: 'wing', ships: 'destroyer', land: 'tank', missiles: 'missile', bombs: 'burst',
-  nuclear: 'nuclear', shield: 'shield', industry: 'factory', clean: 'leaf', medicine: 'medicine' };
+const ICONS = { fighters: 'stealth', bombers: 'wing', ships: 'destroyer', land: 'tank', drones: 'drone', missiles: 'missile', bombs: 'burst',
+  nuclear: 'nuclear', shield: 'shield', industry: 'factory', clean: 'leaf', medicine: 'medicine', thinking: 'chip', education: 'book', transport: 'train', space: 'rocket' };
 const YEAR = 52;
+const MOST = 4; // levels in a row
 
 // What a level is worth; `steps` are those above what the country mastered at the start.
 const WORTH = {
@@ -17,19 +20,26 @@ const WORTH = {
   bombers: (level, steps) => `+${pct(R.techBombing * steps)} de daño de tus bombardeos`,
   ships: (level, steps) => `+${pct(R.techEdge * steps)} de fuerza naval`,
   land: (level, steps) => `+${pct(R.techEdge * steps)} de fuerza en tierra`,
+  drones: (level, steps) => `+${pct(R.techDrone * steps)} de fuerza en tierra`,
   missiles: (level, steps) => `+${pct(R.techFire * steps)} de bajas que causa tu bando`,
   bombs: (level) => `${R.bombsPerWar} por guerra, y cada una elimina el ${pct(R.bombTroops * POWER[level])} de las tropas enemigas del teatro y ${
     decimal(R.bombMorale * POWER[level])} puntos de moral`,
   nuclear: (level) => `un ataque tuyo mata al ${pct(deadly({ id: '', nuclear: level }))} de la gente del país alcanzado`,
-  shield: (level) => `detiene el ${pct(STOPS[level])} de los misiles nucleares`,
+  shield: (level) => `detiene el ${pct(stopsOf(level))} de los misiles nucleares`,
   industry: (level, steps) => `tus fábricas de armas hacen un ${pct(R.techMore * steps)} más y un ${pct(R.techCheap * steps)} más barato, y tu industria civil nueva rinde un ${pct(R.techCivil * steps)} más`,
   clean: (level) => `tu contaminación baja un ${pct(CLEANS[level])} y tu industria civil nueva rinde un ${pct(R.cleanCivil * level)} más`,
   medicine: (level) => `en la guerra muere un ${pct(R.techCure * level)} menos de los tuyos`,
+  thinking: (level, steps) => `tus investigaciones duran un ${pct(R.thinkFast * steps)} menos`,
+  education: (level, steps) => `formar científicos cuesta un ${pct(R.teachCheap * steps)} menos y puedes formar a un ${pct(R.teachMore * steps)} más a la vez`,
+  transport: (level, steps) => `la tierra que conquistas se integra un ${pct(R.roadsFast * steps)} más deprisa`,
+  space: (level, steps) => `tu flota espacial cuesta un ${pct(R.spaceCheap * steps)} menos y haces un ${pct(R.spaceMore * steps)} más al año`,
 };
 const ABSOLUTE = ['shield', 'bombs', 'nuclear', 'clean', 'medicine']; // their worth is that of the level, whoever reached it
 const NOTES = {
+  land: 'Desde el segundo nivel, cada uno abre un tanque nuevo, que se compra en «Ejército».',
+  drones: 'Cada nivel abre un tipo de dron o de robot, que se compra en «Ejército».',
   missiles: 'Cada nivel abre un tipo de misil, que se compra en «Ejército».',
-  shield: `Si detiene el ${pct(R.shieldHolds)} o más, tu campaña sigue después de un ataque nuclear.`,
+  shield: `Si detiene el ${pct(R.shieldHolds)} o más, tu campaña sigue después de un ataque nuclear. Se refuerza con satélites y naves en el espacio, que se compran en «Ejército».`,
   bombs: 'Se lanzan en la guerra, desde la estación Aire.',
   nuclear: `Las ojivas se compran en «Ejército» y se lanzan en la guerra, desde la estación Nuclear.`,
   clean: `Los demás países copian el ${pct(R.cleanSpread)} de lo que bajas tú: mejora el aire de todo el planeta.`,
@@ -37,7 +47,7 @@ const NOTES = {
 const ABOUT = {
   Armas: 'La tecnología multiplica las fuerzas que tienes: si son pocas, te rinde más comprar armas.',
   Nuclear: 'La bomba atómica pide dinero y científicos, y trae sanciones. El escudo solo pide dinero.',
-  Civil: 'Más producción, menos contaminación y menos muertos.',
+  Civil: 'Más producción y ciencia, menos contaminación y menos muertos.',
 };
 
 // What the next level of nuclear weapons asks for, and what the world does about it.
@@ -61,6 +71,18 @@ function atom(realm, { next, price, minds, ready }, data) {
   return { wants, risk, quit, going, lacks: total < minds };
 }
 
+// The shield as it is today, drawn.
+function defence(realm, data) {
+  const { shield: level } = arsenalOf(realm, data);
+  const { interceptors, defenders } = realm.extra;
+  const stops = shieldOf(realm, data);
+  const fleet = [[interceptors, 'satélite interceptor', 'satélites interceptores'], [defenders, 'nave de defensa', 'naves de defensa']]
+    .filter(([n]) => n >= 1).map(([n, one, many]) => `${num(Math.floor(n))} ${Math.floor(n) === 1 ? one : many}`);
+  return `<h3>Tu defensa contra un ataque nuclear</h3>
+    ${orbit({ level, interceptors, defenders })}
+    <p class="counted" id="stops">${level || fleet.length ? `Hoy detiene el <strong>${pct1(stops)}</strong> de los misiles${fleet.length ? `, con ${list(fleet)} en órbita` : ''}.` : 'Hoy no detiene ningún misil.'}</p>`;
+}
+
 function card(realm, branch, data, icon, school) {
   const { name, levels } = BRANCHES[branch];
   const plan = project(realm, branch, data);
@@ -78,7 +100,7 @@ function card(realm, branch, data, icon, school) {
         <p class="hint">${dollars(price)} · ${span(weeks / YEAR)} · ${WORTH[branch](next, next - base)}.${opens.length ? ` Permite comprar ${list(opens)}.` : ''}${
   short ? ` <strong>Te faltan ${dollars(price - realm.chest)}.</strong>` : ''}</p>`;
   return `<h3 class="branch"><img src="${icon(ICONS[branch])}" width="30" height="24" alt="">${name}</h3>
-    <ol class="levels" style="--levels:${levels.length}">${steps}</ol><p>${now}${NOTES[branch] ? ` ${NOTES[branch]}` : ''}</p>${
+    <ol class="levels" style="--levels:${levels.length > MOST ? Math.ceil(levels.length / 2) : levels.length}">${steps}</ol><p>${now}${NOTES[branch] ? ` ${NOTES[branch]}` : ''}</p>${
   !special ? '' : special.going ? `${special.risk}${special.wants}${next ? school : ''}` : `${special.wants}${next ? school : ''}${special.risk}`}${ask}${special?.quit ?? ''}`;
 }
 
@@ -88,5 +110,6 @@ export const labPage = (realm, data, icon, field = FIELDS[0], school = '') => `<
   <div class="fields" role="group" aria-label="Campo de investigación">${FIELDS.map((one) => (
     `<button type="button" id="field-${one}" data-field="${one}" aria-pressed="${one === field}">${one}</button>`)).join('')}</div>
   <p class="hint">${ABOUT[field]} Cada programa se paga entero al empezar. Los precios salen de programas reales, ajustados a lo que cuestan las cosas en tu país; lo «futurista» no existe: su precio y su efecto son reglas del juego.</p>
+  ${field === 'Nuclear' ? defence(realm, data) : ''}
   ${NAMES.filter((branch) => BRANCHES[branch].field === field).map((branch) => card(realm, branch, data, icon, school)).join('')}${field === 'Nuclear' ? `<p class="hint">Hoy ${able(data).size} de los ${
     data.countries.length} países tienen los ${num(needed(1))} científicos que pide la bomba atómica. Conquistar un país te da también los suyos.</p>` : ''}`;

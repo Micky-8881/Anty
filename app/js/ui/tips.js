@@ -1,5 +1,5 @@
 // What the map says of what you point at: a title and a few lines. Pure.
-import { num } from './format.js';
+import { num, pct1 } from './format.js';
 import { UNITS, BRANCHES } from './units.js';
 
 const MODELS = 4; // aircraft named before "y N más"
@@ -63,6 +63,7 @@ export function describe(icon, { scene, byId, air }) {
       return icon.capital ? [`${icon.place} · ${name}`, 'Puesto de mando en la capital: no hay dato de su cuartel general.']
         : [`${icon.name} · ${name}`, `${BRANCHES[icon.branch]}, en ${icon.place}.`];
     case 'hit': {
+      if (icon.what === 'works') return [`Misiles contra las fábricas de ${name}`, `Le destruyen el ${pct1(icon.lost)} de sus fábricas de armas. El lugar lo dibuja el juego: no es una fábrica real.`];
       const what = { ground: ['soldado', 'soldados'], air: ['avión', 'aviones'], sea: ['buque', 'buques'] }[icon.what][Math.round(icon.lost) <= 1 ? 0 : 1];
       if (icon.missile) return [`Misiles contra ${name}`, `Le destruyen ${icon.lost < 1 ? 'menos de 1' : num(icon.lost)} ${what}.`];
       if (icon.bomb) return ['Bomba sin radiación', `${name} pierde ${num(icon.lost)} soldados.`];

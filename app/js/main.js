@@ -5,10 +5,12 @@ import { play } from './engine/replay.js';
 import { act as rule, begun, createRealm, settle, wait, warConfig, withdraw } from './engine/realm.js';
 import { rank, worldOf } from './engine/world.js';
 import { survives } from './engine/escalation.js';
+import { PLACES } from './engine/salvo.js';
 import { blocOf, membersOf } from './engine/blocs.js';
 import { createLand } from './anim/land.js';
 import { buildScene } from './anim/scene.js';
 import { exchange } from './anim/exchange.js';
+import { marks } from './anim/aim.js';
 import { padsOf } from './anim/hits.js';
 import { sites } from './anim/park.js';
 import { holdings } from './anim/empire.js';
@@ -134,8 +136,8 @@ async function main() {
   function week() {
     const move = { do: 'week', orders: { ...orders } };
     for (const once of ['bomb', 'nuke']) delete orders[once]; // they are ordered for one week
-    // So are the missiles, but the type that was chosen stays.
-    if (orders.salvo) orders.salvo = Object.fromEntries(Object.entries(orders.salvo).map(([from, { kind }]) => [from, { kind, n: 0 }]));
+    // So are the missiles, but the type and the place that were chosen stay.
+    if (orders.salvo) orders.salvo = Object.fromEntries(Object.entries(orders.salvo).map(([from, order]) => [from, { ...order, n: 0 }]));
     decide(move);
   }
 
@@ -184,7 +186,11 @@ async function main() {
     byId,
     data: world,
     restart,
-    ordered: save,
+    ordered() {
+      save();
+      pin();
+    },
+    aim: choose,
     call: () => call(),
     talk: () => peace.focus(),
     advance(weeks) {
@@ -205,6 +211,29 @@ async function main() {
       renderDiplomacy($('#allies'), config(), shown(), { byId, treaties: world.treaties, fixed: conquering() });
     },
   });
+  // The player touches on the map where the missiles launched from a place fall.
+  function choose(from) {
+    player.stop();
+    renderMap();
+    const list = marks(war, scene, world, mySide());
+    const back = window.scrollY;
+    $('#aiming-text').textContent = `Toca una marca roja: ahí caen los misiles que lances desde ${PLACES[from].name}. Puedes mover y acercar el mapa.`;
+    $('#aiming').hidden = false;
+    globe.aim(list, ({ mark: { what, who, name }, at }) => {
+      chosen();
+      post.aimed(from, { what, who, name, at });
+      window.scrollTo({ top: back });
+    });
+    globe.look(list.filter(({ who }) => who === war[mySide() === 'attacker' ? 'defender' : 'attacker']).map(({ at }) => at));
+    reveal();
+    $('#aim-cancel').focus({ preventScroll: true });
+  }
+  function chosen() {
+    $('#aiming').hidden = true;
+    globe.aim(null);
+  }
+  const pin = () => globe.pin(commanding() && !governing() && !war.over
+    ? Object.values(orders.salvo ?? {}).map(({ at }) => at).filter((at) => at?.length === 2 && at.every(Number.isFinite)) : []);
   // A diplomatic move of the player.
   function act(move) {
     player.stop();
@@ -373,6 +402,7 @@ async function main() {
 
   function render({ recentre = false } = {}) {
     if (oneCountry()) return;
+    chosen();
     const seen = shown();
     settleBoard();
     renderLineup(seen);
@@ -438,6 +468,7 @@ async function main() {
       factories: governing() ? sites(realm, data) : [],
       exchange: launched.plan,
     }, { recentre });
+    pin();
     renderPresent($('#present'), scene, iconUrl);
     explain(border());
     player.offer({
@@ -592,7 +623,15 @@ async function main() {
     $('#legend-toggle').setAttribute('aria-expanded', open);
   }
   $('#legend-toggle').addEventListener('click', () => legend($('#legend').hidden));
+  $('#aim-cancel').addEventListener('click', () => {
+    chosen();
+    $('#advance').focus({ preventScroll: true });
+  });
   $('.map').addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && !$('#aiming').hidden) {
+      $('#aim-cancel').click();
+      return;
+    }
     if (event.key !== 'Escape' || $('#legend').hidden) return;
     legend(false);
     $('#legend-toggle').focus();

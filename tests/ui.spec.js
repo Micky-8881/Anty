@@ -1449,23 +1449,23 @@ test('in a campaign any country can research, and what it learns makes it strong
   const { page, errors } = await campaign(1280, 'PER', 'ECU');
   await page.click('#realm-lab');
   let branches = 0;
-  for (const [field, says] of [['Nuclear', /Bomba atómica\s*existe hoy[\s\S]*Escudo antinuclear[\s\S]*Defensa antimisiles\s*existe hoy[\s\S]*Escudo láser\s*futurista/],
-    ['Civil', /Fábrica robotizada[\s\S]*Energía de fusión\s*futurista/], ['Armas', /Caza de 6\.ª generación\s*en desarrollo\s*Caza de 7\.ª generación\s*futurista/]]) {
+  for (const [field, says] of [['Nuclear', /Bomba atómica\s*existe hoy[\s\S]*Escudo antinuclear[\s\S]*Defensa antimisiles\s*existe hoy[\s\S]*Escudo láser\s*futurista\s*Flota espacial de defensa\s*futurista\s*Escudo total\s*futurista/],
+    ['Civil', /Fábrica robotizada[\s\S]*Energía de fusión\s*futurista[\s\S]*Inteligencia artificial[\s\S]*Educación[\s\S]*Transporte[\s\S]*Espacio/], ['Armas', /Caza de 6\.ª generación\s*en desarrollo\s*Caza de 7\.ª generación\s*futurista/]]) {
     await page.click(`#field-${field}`);
     assert.equal(await page.getAttribute(`#field-${field}`, 'aria-pressed'), 'true');
     assert.match(await text(page, '#realm-body'), says);
     branches += await page.locator('.levels').count();
   }
-  assert.equal(branches, 11);
+  assert.equal(branches, 16);
   assert.equal(await page.isDisabled('#research-land'), false);
   const chest = await text(page, '#bar-chest');
   await page.click('#research-land');
   assert.notEqual(await text(page, '#bar-chest'), chest);
   assert.equal(await page.locator('#research-land').count(), 0); // one at a time
-  assert.match(await text(page, '#realm-body'), /Investigando «Dron de combate»: listo en/);
+  assert.match(await text(page, '#realm-body'), /Investigando «Tanque propio»: listo en/);
   await page.click('#pass-year');
   await page.click('#pass-year');
-  assert.match(await text(page, '#news'), /Terminas de investigar «Dron de combate»/);
+  assert.match(await text(page, '#news'), /Terminas de investigar «Tanque propio»/);
   assert.match(await text(page, '#realm-body'), /Ahora: \+25\s% de fuerza en tierra/);
   assert.match(await text(page, '#research-land'), /Tanque de nueva generación/);
   await page.reload();
@@ -1572,6 +1572,49 @@ test('in a campaign each type of ship and fighter is bought on its own, and what
   await page.close();
 });
 
+test('in a campaign drones are bought by any country and a fleet in space makes its shield better', async () => {
+  const { page, errors } = await campaign(1280, 'BRA', 'URY');
+  await page.click('#realm-army');
+  await lever(page, 'buy-uav', 0.5);
+  assert.match(await text(page, '#realm-body'), /Pedido: Drones de combate\s+listo en/);
+  await page.check('#pick-tank2', { force: true });
+  assert.match(await text(page, '#realm-body'), /Antes tienes que investigar «Tanque de nueva generación»/);
+  await page.check('#pick-interceptors', { force: true });
+  await page.click('#learn-interceptors');
+  assert.match(await text(page, '#stops'), /Hoy no detiene ningún misil/);
+  assert.deepEqual(errors, []);
+  await page.close();
+
+  const realm = { ...createRealm({ you: 'BRA', seed: 1 }, data), week: 1, chest: 400000 };
+  Object.assign(realm.tech, { shield: 2, drones: 2 });
+  Object.assign(realm.extra, { interceptors: 1200, uav: 80 });
+  const war = createWar(warConfig(realm, 'URY', data), worldOf(data, realm));
+  const setup = { ...newSetup(), me: 'BRA', rival: 'URY', mode: 'conquest' };
+  const { page: far, errors: wrong } = await open(1280, { game: pack({ setup, moves: [], orders: ALL, war, realm, fighting: false }), reducedMotion: 'reduce' });
+  await far.click('#realm-money');
+  assert.match(await text(far, '#realm-body'), /Drones: haces 60 al año[\s\S]*Satélites: haces 400 al año/);
+  await lever(far, 'plant-space', 0.2);
+  assert.match(await text(far, '#realm-body'), /Industria espacial: \+[\d.]+ satélites al año/);
+  await far.click('#realm-army');
+  assert.match(await text(far, '#realm-body'), /Drones y robots\s+80[\s\S]*Naves y satélites de defensa\s+en órbita\s+1\.200/);
+  await far.check('#pick-interceptors', { force: true });
+  await lever(far, 'buy-interceptors', 0.3);
+  assert.match(await text(far, '#realm-body'), /Pedido: Satélites interceptores\s+listo en/);
+  await far.click('#realm-lab');
+  await far.click('#field-Nuclear');
+  assert.match(await text(far, '#stops'), /Hoy detiene el 7\d,\d\s% de los misiles, con 1\.200 satélites interceptores en órbita/);
+  assert.match(await far.getAttribute('.orbit', 'aria-label'), /nivel 2 de 5/);
+  // Five levels are two rows, and none of their names runs over the next one.
+  assert.equal(await far.$$eval('.levels small', (all) => all.every((one) => one.parentElement.scrollWidth <= one.parentElement.clientWidth)), true);
+  await far.reload();
+  await far.waitForSelector('html[data-ready]');
+  await far.click('#realm-lab');
+  await far.click('#field-Nuclear');
+  assert.match(await text(far, '#stops'), /1\.200 satélites/);
+  assert.deepEqual(wrong, []);
+  await far.close();
+});
+
 test('in a campaign the factories, the people and the planet are in sight', async () => {
   const { page, errors } = await campaign(1280, 'PER', 'ECU');
   const before = await text(page, '.counted');
@@ -1608,7 +1651,7 @@ test('in a campaign missiles are launched from the land, the sea and the air, as
   await launch('sea', 'hyper', 5);
   assert.equal(await page.isChecked('#salvo-sea-hyper'), true);
   await page.click('#advance');
-  assert.match(await text(page, '#news'), /Brasil lanza 100 misiles de crucero desde tierra: el bando de Argentina pierde [\d.]+ soldados/);
+  assert.match(await text(page, '#news'), /Brasil lanza 100 misiles de crucero desde tierra: Argentina pierde [\d.]+ soldados/);
   assert.match(await text(page, '#news'), /Brasil lanza 5 misiles hipersónicos desde el mar/);
   await page.click('#tab-land');
   assert.match(await text(page, '#sheet'), /De crucero: 200/);
@@ -1618,6 +1661,53 @@ test('in a campaign missiles are launched from the land, the sea and the air, as
   assert.deepEqual(errors, []);
   await page.close();
 });
+
+for (const width of [1280, 390]) {
+  test(`in a campaign one chooses on the map where the missiles fall (${width} px)`, async () => {
+    const game = conquest('CHN', 'JPN', { missiles: 2 }, { weeks: 2, extra: { cruise: 2000 } });
+    const { page, errors } = await open(width, { game, reducedMotion: 'reduce' });
+    await page.click('#tab-air');
+    assert.equal(await page.isChecked('#salvo-air-at-air'), true); // the usual one of where they leave from
+    await page.click('#aim-air');
+    assert.match(await text(page, '#aiming'), /¿Dónde caen\?[\s\S]*desde el aire/);
+    await page.keyboard.press('Escape');
+    assert.equal(await page.isVisible('#aiming'), false);
+    await page.click('#aim-air');
+    await page.click('#aim-cancel');
+    assert.equal(await page.isVisible('#aiming'), false);
+    assert.equal(await page.locator('#loose-air').count(), 0);
+    // Touching around the middle of the map until a mark is found.
+    await page.click('#aim-air');
+    const map = await page.locator('#globe').boundingBox();
+    for (let i = 0; i < 120 && await page.isVisible('#aiming'); i++) {
+      await page.mouse.click(map.x + map.width * (0.3 + 0.04 * (i % 10)), map.y + map.height * (0.35 + 0.03 * Math.floor(i / 10)));
+    }
+    assert.equal(await page.isVisible('#aiming'), false);
+    const place = /Caen en el lugar que marcaste: .+, de (Japón|Estados Unidos)\./;
+    assert.match(await text(page, '#sheet'), place);
+    // It is kept with the orders.
+    const { page: again, errors: wrong } = await open(width, { game: await page.evaluate(() => JSON.parse(JSON.stringify(window.snapshot()))), reducedMotion: 'reduce' });
+    await again.click('#tab-air');
+    assert.match(await text(again, '#sheet'), place);
+    assert.deepEqual(wrong, []);
+    await again.close();
+    await page.click('#loose-air');
+    assert.doesNotMatch(await text(page, '#sheet'), place);
+    // Against its arms factories.
+    await page.check('#salvo-air-at-works', { force: true });
+    await page.$eval('#salvo-air', (slider) => {
+      slider.value = 200;
+      slider.dispatchEvent(new Event('input', { bubbles: true }));
+      slider.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    assert.match(await text(page, '#sheet'), /Destruyen cerca del [\d,]+\s% de las fábricas de armas de Japón\. Fabricará menos el resto de la guerra/);
+    await page.click('#advance');
+    assert.match(await text(page, '#news'), /China lanza 200 misiles de crucero desde el aire: Japón pierde el [\d,]+\s% de sus fábricas de armas/);
+    assert.equal(await page.isChecked('#salvo-air-at-works'), true); // what they go against stays for the next week
+    assert.deepEqual(errors, []);
+    await page.close();
+  });
+}
 
 test('in a campaign a nuclear attack is only launched with a second touch, and the campaign goes on if nobody can answer', async () => {
   const game = conquest('BRA', 'ARG', { nuclear: 1 }, { weeks: 1, extra: { warheads: 12 } });
