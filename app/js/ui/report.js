@@ -9,7 +9,7 @@ import { LOSSES, num, decimal, big, pct, pct1, exact, span, escapeHtml, NO_DATA 
 const TOLD = { troops: 'Bajas militares', civilians: 'Civiles muertos o heridos', tanks: 'Tanques perdidos', aircraft: 'Aviones perdidos',
   ships: 'Buques perdidos' };
 const MAKES = [['tanks', 'Tanques'], ['aircraft', 'Aviones'], ['ships', 'Buques'], ['shells', 'Obuses (miles)']];
-const SHIP_NAMES = { carriers: 'portaaviones', amphib: 'de desembarco', cruisers: 'cruceros', destroyers: 'destructores',
+const SHIP_NAMES = { carriers: 'portaaviones', amphib: 'de asalto anfibio', cruisers: 'cruceros', destroyers: 'destructores',
   frigates: 'fragatas', corvettes: 'corbetas', subsNuclear: 'submarinos nucleares', subsConv: 'submarinos convencionales',
   subsBallistic: 'submarinos con misiles nucleares' };
 const MOST_CHARTS = 6;

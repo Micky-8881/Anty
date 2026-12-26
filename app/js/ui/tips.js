@@ -17,6 +17,12 @@ function models(id, shape, air) {
 export function describe(icon, { scene, byId, air }) {
   const country = byId[icon.member];
   const { name } = country;
+  if (icon.kind === 'factory') {
+    const energy = ['', ' con energía solar', ' con energía limpia', ' con energía de fusión'][icon.clean] ?? '';
+    return [`${name} · ${icon.rising ? 'fábrica en obras' : { old: 'fábrica vieja', civil: 'fábrica nueva', arms: 'fábrica de armas' }[icon.sort]}`,
+      icon.rising ? 'Produce cuando esté terminada.' : { old: 'Echa humo: las nuevas ocupan su lugar.', civil: `Da dinero${energy} y contamina menos.`, arms: 'Hace lo que compras en «Ejército».' }[icon.sort],
+      'Dibujo orientativo: no es un lugar real.'];
+  }
   const each = (kind) => `Cada icono = ${num(scene.unit[kind])}.`;
   const title = `${name} · ${UNITS[icon.shape]?.[0].toLowerCase()}`;
   const n = num(icon.count);
@@ -57,7 +63,8 @@ export function describe(icon, { scene, byId, air }) {
       return icon.capital ? [`${icon.place} · ${name}`, 'Puesto de mando en la capital: no hay dato de su cuartel general.']
         : [`${icon.name} · ${name}`, `${BRANCHES[icon.branch]}, en ${icon.place}.`];
     case 'hit': {
-      const what = { ground: 'soldados', air: 'aviones', sea: 'buques' }[icon.what];
+      const what = { ground: ['soldado', 'soldados'], air: ['avión', 'aviones'], sea: ['buque', 'buques'] }[icon.what][Math.round(icon.lost) <= 1 ? 0 : 1];
+      if (icon.missile) return [`Misiles contra ${name}`, `Le destruyen ${icon.lost < 1 ? 'menos de 1' : num(icon.lost)} ${what}.`];
       if (icon.bomb) return ['Bomba sin radiación', `${name} pierde ${num(icon.lost)} soldados.`];
       return [`Bajas de ${name}`, `Esta semana: ${num(icon.lost)} ${what}.`];
     }

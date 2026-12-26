@@ -9,7 +9,7 @@ import { settlement } from './settlement.js';
 import { TELLING, UNITS } from './units.js';
 
 // The word that opens each line of the report.
-const LEADS = { strike: 'Primer golpe', bomb: 'Bomba', civil: 'Civiles', start: 'Inicio', allies: 'Alianzas', support: 'Apoyo', nuclear: 'Nuclear',
+const LEADS = { strike: 'Primer golpe', bomb: 'Bomba', missile: 'Misiles', civil: 'Civiles', start: 'Inicio', allies: 'Alianzas', support: 'Apoyo', nuclear: 'Nuclear',
   hotline: 'Teléfono rojo', land: 'Tierra', muster: 'Movilización', blockade: 'Bloqueo',
   diplomacy: 'Diplomacia', air: 'Aire', sea: 'Mar', morale: 'Moral', arrival: 'Refuerzos', quiet: 'Frente' };
 
@@ -35,13 +35,13 @@ export function renderPresent(root, scene, icon) {
 
 // What one icon stands for: silhouettes, unit of the scene, how it is said.
 const WORTH = [
-  [['stealth', 'heavy', 'light', 'delta', 'attack', 'bomber', 'wing'], 'aircraft', 'Cada caza, avión de ataque o bombardero', ['avión de combate', 'aviones de combate']],
+  [['stealth', 'sixth', 'seventh', 'eighth', 'heavy', 'light', 'delta', 'attack', 'bomber', 'wing'], 'aircraft', 'Cada caza, avión de ataque o bombardero', ['avión de combate', 'aviones de combate']],
   [['destroyer', 'frigate', 'amphib', 'sub'], 'ships', 'Cada buque o submarino', ['buque', 'buques']],
   [['cargo', 'tank', 'truck'], 'soldiers', 'Cada icono de tropas', ['soldado', 'soldados']],
 ];
 
 /** What the icons and the colours of the map mean; `usa` when the bases of the United States are on it, `deal` the land that changes hands, `lands` when a campaign holds some. */
-export function renderLegend(root, scene, { icon, usa, deal = null, lands = false }) {
+export function renderLegend(root, scene, { icon, usa, deal = null, lands = false, factories = false }) {
   const shapes = present(scene);
   const worth = WORTH.filter(([some]) => some.some((shape) => shapes.includes(shape)))
     .map(([, unit, what, [one, many]]) => `<li>${what} = ${num(scene.unit[unit])} ${scene.unit[unit] === 1 ? one : many}</li>`);
@@ -58,6 +58,7 @@ export function renderLegend(root, scene, { icon, usa, deal = null, lands = fals
       ${scene.subs.some((sub) => sub.contact === undefined) ? '<li><i class="sonar"></i>Submarino que solo ve su bando</li>' : ''}
       <li><img src="${icon('post-chief')}" width="30" height="24" alt="">Puesto de mando</li>
       <li><img src="${icon('runway')}" width="30" height="24" alt="">Base aérea en uso</li>
+      ${factories ? `<li><img src="${icon('factory')}" width="30" height="24" alt="">Fábricas: las viejas echan humo</li>` : ''}
       ${usa ? '<li id="legend-usa"><i class="base"></i>Bases de EE. UU.</li>' : ''}
       <li><i class="fire"></i>Bajas de la semana</li>
     </ul>`;

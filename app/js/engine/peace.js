@@ -8,7 +8,7 @@ import { SIDES, clamp, other } from './roster.js';
 const WINNERS = { agresor: 'attacker', defensor: 'defender' };
 const DISTANT = ['paz_impuesta', 'renuncia']; // won in the air and at sea, without setting foot in the other country
 const TRUCES = ['alto_el_fuego', 'estancada'];
-const FALLEN = ['territorio', 'defensor_rendido', 'defensor_sin_fuerzas']; // its government gives up
+const FALLEN = ['territorio', 'defensor_rendido', 'defensor_sin_fuerzas', 'defensor_sin_gente']; // its government gives up
 const STEP = 0.005; // between the demands that the computer compares
 const SHARE = new Intl.NumberFormat('es-ES', { maximumFractionDigits: 1 });
 

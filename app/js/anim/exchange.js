@@ -31,25 +31,26 @@ function anywhere(id, { land, countries }, rng) {
 }
 
 /**
- * What the map shows, or null if the war did not end this way: { waves, flights, places, shield }. A flight
+ * What the map shows, or null if the war did not end this way: { waves, flights, places, shield, from }. A flight
  * { by, to, side, from, at, start, end, stopped } goes from one point to another between two moments, 0 to 1;
- * one that a shield stops goes only a part of its way, `stopped`.
+ * one that a shield stops goes only a part of its way, `stopped`. In a campaign the first attack leaves
+ * `from` 'land', 'sea' or 'air', as it was ordered: `pads` are the points of the map where its ships or aircraft are.
  */
-export function exchange(state, data) {
+export function exchange(state, data, pads = []) {
   const waves = attacks(state);
   if (!waves.length) return null;
-  const { shield } = state.over;
+  const { shield, launch } = state.over;
   const rng = makeRng(7919 * state.seed + state.week);
   const flights = waves.flatMap(({ by, side, to }, i) => {
     const each = Math.min(MANY, Math.max(FEW, Math.round(SHOWN / to.length)));
     const caught = (id) => (id === shield?.id ? Math.round(shield.stops * each) : 0);
     return to.flatMap((id) => Array.from({ length: each }, (_, n) => {
       const start = STARTS[i] + SPREAD * rng();
-      const flight = { by, to: id, side, from: anywhere(by, data, rng), at: anywhere(id, data, rng), start, end: start + FLIGHT };
+      const flight = { by, to: id, side, from: !i && pads.length ? pads[Math.floor(rng() * pads.length)] : anywhere(by, data, rng), at: anywhere(id, data, rng), start, end: start + FLIGHT };
       return n < caught(id) ? { ...flight, end: start + STOPPED * FLIGHT, stopped: STOPPED } : flight;
     }));
   });
-  return { waves, shield: shield?.hit ? shield : null, flights, places: flights.flatMap((f) => [f.from, flightAt(f, 0.5).at, f.at]) };
+  return { waves, shield: shield?.hit ? shield : null, from: launch.from ?? null, flights, places: flights.flatMap((f) => [f.from, flightAt(f, 0.5).at, f.at]) };
 }
 
 const vector = ([lng, lat]) => [Math.cos(lat * RAD) * Math.cos(lng * RAD), Math.cos(lat * RAD) * Math.sin(lng * RAD), Math.sin(lat * RAD)];

@@ -32,7 +32,9 @@ export function forcePool(country, median, boost = 1) {
   const ground = R.perActive * n(c.active) + R.perParamilitary * n(c.paramilitary)
     + R.perTank * n(c.tanks) + R.perAttackHeli * n(c.attackHelis);
   const reserve = R.perReserve * n(c.reserve);
-  const air = R.perAircraft * n(c.aircraft);
+  // The fighters of the generations to come are among the aircraft, and each one is worth several (arsenal.js).
+  const ahead = n(c.gen6) * (R.perGen6 - 1) + n(c.gen7) * (R.perGen7 - 1) + n(c.gen8) * (R.perGen8 - 1);
+  const air = R.perAircraft * (n(c.aircraft) + ahead);
   const navy = R.perCarrier * n(c.carriers) + R.perCruiser * n(c.cruisers)
     + R.perDestroyer * n(c.destroyers) + R.perFrigate * n(c.frigates)
     // Those with ballistic missiles stay hidden and do not fight.

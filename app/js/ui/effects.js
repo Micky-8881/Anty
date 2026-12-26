@@ -4,7 +4,7 @@
 import { num } from './format.js';
 import { TINTS } from './sprites.js';
 import { write, BODY } from './still.js';
-import { TOP } from '../engine/arsenal.js';
+import { topOf } from '../engine/arsenal.js';
 
 const FULL = 2 * Math.PI;
 const FLIGHT = 0.13; // part of the week a missile takes
@@ -12,20 +12,27 @@ const FAR = 0.24; // the same in the first strike, that comes from farther away
 const TRAIL = 14; // puffs of smoke behind a missile
 const RADIUS = { ground: 29, air: 23, sea: 28 };
 const FIGURE = { after: 0.03, long: 0.46, rise: 26 }; // of the week, and px
+// The missiles of a campaign: how high they climb, the part of the week they take, the px between those that fly together and their colours.
+const PLAIN = { climbs: 1, flight: null, apart: [0], smoke: '#e8e4dc', flame: 'rgba(255, 150, 50, 0.55)', core: '#fff3cf' };
+const MISSILES = {
+  cruise: { ...PLAIN, climbs: 0.35, flight: 0.2 },
+  hyper: { ...PLAIN, climbs: 1.5, flight: 0.09, smoke: '#bfe6ff', flame: 'rgba(90, 190, 255, 0.75)', core: '#ffffff' },
+  swarm: { ...PLAIN, climbs: 0.7, flight: 0.16, apart: [-9, -3, 4, 10], smoke: '#d9ccff', flame: 'rgba(170, 120, 255, 0.7)', core: '#f6efff' },
+};
 const LOST = { ground: ['soldado', 'soldados'], air: ['avión', 'aviones'], sea: ['buque', 'buques'] };
 
 // Where a missile is at a part of its way: it climbs and falls on its target.
-function arc(from, to, part) {
+function arc(from, to, part, climbs = 1) {
   const far = Math.hypot(to[0] - from[0], to[1] - from[1]);
-  const lift = Math.min(90, 0.22 * far) * 4 * part * (1 - part);
+  const lift = climbs * Math.min(90, 0.22 * far) * 4 * part * (1 - part);
   return [from[0] + (to[0] - from[0]) * part, from[1] + (to[1] - from[1]) * part - lift];
 }
 
 // The shot on its way: a point of fire with its smoke; a torpedo leaves only bubbles.
-function shot(c, from, to, part, torpedo, scale) {
-  const spot = torpedo ? (t) => [from[0] + (to[0] - from[0]) * t, from[1] + (to[1] - from[1]) * t] : (t) => arc(from, to, t);
+function shot(c, from, to, part, torpedo, scale, look = PLAIN) {
+  const spot = torpedo ? (t) => [from[0] + (to[0] - from[0]) * t, from[1] + (to[1] - from[1]) * t] : (t) => arc(from, to, t, look.climbs);
   c.save();
-  c.fillStyle = torpedo ? '#d2ebff' : '#e8e4dc';
+  c.fillStyle = torpedo ? '#d2ebff' : look.smoke;
   for (let i = TRAIL; i > 0; i--) {
     const t = part - (0.42 * i) / TRAIL;
     if (t < 0) continue;
@@ -41,7 +48,7 @@ function shot(c, from, to, part, torpedo, scale) {
     const [dx, dy] = [(x - bx) / far, (y - by) / far];
     c.globalAlpha = 1;
     c.lineCap = 'round';
-    for (const [width, color, back] of [[4.6, 'rgba(255, 150, 50, 0.55)', 8], [2.4, '#fff3cf', 5]]) {
+    for (const [width, color, back] of [[4.6, look.flame, 8], [2.4, look.core, 5]]) {
       c.lineWidth = width * scale;
       c.strokeStyle = color;
       c.beginPath();
@@ -57,15 +64,22 @@ function shot(c, from, to, part, torpedo, scale) {
  * A loss at moment `t` (0 to 1) of the week: `at` and `from` are points of the
  * screen. When the map stands still, `t` is null and what is left of every loss shows.
  */
-export function drawHit(c, blasts, { kind, start, sub, size, first, bomb }, { at, from, t, scale = 1 }) {
+export function drawHit(c, blasts, { kind, start, sub, size, first, bomb, missile }, { at, from, t, scale = 1 }) {
   const age = t === null ? 1 : t - start;
   if (age < 0) {
-    const flight = Math.min(start, first ? FAR : FLIGHT);
-    if (from && age > -flight) shot(c, from, at, 1 + age / flight, Boolean(sub), scale);
+    const look = MISSILES[missile] ?? PLAIN;
+    const flight = Math.min(start, first ? FAR : look.flight ?? FLIGHT);
+    if (!from || age <= -flight) return;
+    // Those of a swarm fly side by side.
+    const far = Math.hypot(at[0] - from[0], at[1] - from[1]) || 1;
+    for (const away of look.apart) {
+      const [dx, dy] = [(-(at[1] - from[1]) / far) * away * scale, ((at[0] - from[0]) / far) * away * scale];
+      shot(c, [from[0] + dx, from[1] + dy], [at[0] + dx, at[1] + dy], 1 + age / flight, Boolean(sub), scale, look);
+    }
     return;
   }
   const r = RADIUS[kind] * size * scale;
-  blasts.draw(c, bomb === TOP ? 'plasma' : kind, ...at, r, age, start * 97 % 1 < 0.5);
+  blasts.draw(c, bomb === topOf('bombs') ? 'plasma' : kind, ...at, r, age, start * 97 % 1 < 0.5);
   blasts.glow(c, ...at, r, age);
 }
 

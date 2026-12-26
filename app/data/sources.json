@@ -656,5 +656,95 @@
   "name": "Wikipedia: la mayor bomba convencional rusa, probada en 2007",
   "year": 2026,
   "url": "https://en.wikipedia.org/wiki/Father_of_All_Bombs"
+ },
+ "wb-co2": {
+  "name": "Banco Mundial: emisiones de CO2 sin bosques ni usos del suelo (millones de toneladas)",
+  "year": 2024,
+  "url": "https://data.worldbank.org/indicator/EN.GHG.CO2.MT.CE.AR5",
+  "license": "CC BY 4.0"
+ },
+ "wb-popgrowth": {
+  "name": "Banco Mundial: crecimiento anual de la población del mundo (%)",
+  "year": 2025,
+  "url": "https://data.worldbank.org/indicator/SP.POP.GROW",
+  "license": "CC BY 4.0"
+ },
+ "price-carrier": {
+  "name": "National Audit Office: dos portaaviones Queen Elizabeth (6.400 M de libras)",
+  "year": 2020,
+  "url": "https://www.nao.org.uk/wp-content/uploads/2020/06/007678-001-Carrier-Strike-preparing-for-deployment.pdf",
+  "license": "Open Government Licence"
+ },
+ "price-destroyer": {
+  "name": "Servicio de Investigación del Congreso: destructores DDG-51 (5.410,8 M US$ por dos en 2026)",
+  "year": 2025,
+  "url": "https://www.everycrsreport.com/files/2025-12-05_RL32109_6621cc81ef26f13a96a96019be1dad8d063c37b6.html",
+  "license": "dominio público"
+ },
+ "price-submarine": {
+  "name": "Shephard Media: seis submarinos Type 212CD (5.500 M €)",
+  "year": 2021,
+  "url": "https://www.shephardmedia.com/news/naval-warfare/germany-norway-order-six-type-212cd-submarines/",
+  "license": "según prensa"
+ },
+ "price-fighter-6": {
+  "name": "Servicio de Investigación del Congreso: caza de sexta generación (hasta 300 M US$ cada uno según la CBO)",
+  "year": 2018,
+  "url": "https://www.everycrsreport.com/reports/IF12805.html",
+  "license": "dominio público"
+ },
+ "price-cruise": {
+  "name": "NAVAIR: misil Tomahawk (3,64 M US$ de 2026)",
+  "year": 2026,
+  "url": "https://www.navair.navy.mil/product/Tomahawk",
+  "license": "según prensa"
+ },
+ "price-hypersonic": {
+  "name": "CBO: misiles hipersónicos (41 M US$ cada uno si se compran 300)",
+  "year": 2023,
+  "url": "https://www.cbo.gov/publication/58255",
+  "license": "dominio público"
+ },
+ "price-warhead": {
+  "name": "Military Times: programa de la bomba B61-12 (8.250 M US$; Stimson cuenta unas 480)",
+  "year": 2016,
+  "url": "https://www.militarytimes.com/news/2016/10/19/updated-b61-nuclear-bomb-to-cost-8-25-billion/",
+  "license": "según prensa"
+ },
+ "tech-nuclear-1": {
+  "name": "CNBC: programa nuclear de Corea del Norte (de 1.000 a 3.000 M US$ según Corea del Sur)",
+  "year": 2017,
+  "url": "https://www.cnbc.com/2017/07/20/less-than-one-aircraft-carrier-the-cost-of-north-koreas-nukes.html",
+  "license": "según prensa"
+ },
+ "tech-industry-1": {
+  "name": "TrendForce: fábrica sin luces de Xiaomi en Changping (2.400 M de yuanes, unos 330 M US$)",
+  "year": 2024,
+  "url": "https://www.trendforce.com/news/2024/07/09/news-featuring-mix-fold-4-xiaomis-smart-factory-opens-with-10-million-annual-flagship-smartphone-capacity/",
+  "license": "según prensa"
+ },
+ "tech-clean-1": {
+  "name": "Banco Mundial: segunda y tercera fase del complejo solar Noor, en Marruecos (2.677 M US$)",
+  "year": 2014,
+  "url": "https://projects.worldbank.org/en/projects-operations/project-detail/P131256",
+  "license": "CC BY 4.0"
+ },
+ "tech-clean-2": {
+  "name": "PV Tech: planta de hidrógeno verde de NEOM (8.400 M US$)",
+  "year": 2023,
+  "url": "https://www.pv-tech.org/saudi-4gw-green-hydrogen-project-secures-us8-4-billion-in-financial-close/",
+  "license": "según prensa"
+ },
+ "tech-clean-3": {
+  "name": "Physics World: reactor de fusión ITER (5.000 M € más en 2024, sobre los 18.000 a 22.000 M previstos)",
+  "year": 2024,
+  "url": "https://physicsworld.com/a/iter-fusion-reactor-hit-by-massive-decade-long-delay-and-e5bn-price-hike/",
+  "license": "según prensa"
+ },
+ "tech-nuclear-us": {
+  "name": "Brookings: Proyecto Manhattan (1.890 M US$ de 1945)",
+  "year": 1998,
+  "url": "https://www.brookings.edu/the-costs-of-the-manhattan-project/",
+  "license": "según el autor"
  }
 }

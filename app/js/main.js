@@ -4,10 +4,13 @@ import { aiOrders } from './engine/ai.js';
 import { play } from './engine/replay.js';
 import { act as rule, begun, createRealm, settle, wait, warConfig, withdraw } from './engine/realm.js';
 import { rank, worldOf } from './engine/world.js';
+import { survives } from './engine/escalation.js';
 import { blocOf, membersOf } from './engine/blocs.js';
 import { createLand } from './anim/land.js';
 import { buildScene } from './anim/scene.js';
 import { exchange } from './anim/exchange.js';
+import { padsOf } from './anim/hits.js';
+import { sites } from './anim/park.js';
 import { holdings } from './anim/empire.js';
 import { frontier } from './anim/frontier.js';
 import { createGlobe } from './ui/globe.js';
@@ -34,8 +37,8 @@ import { createStore, pack, unpack } from './ui/store.js';
 import { escapeHtml, withIndustry, withNames } from './ui/format.js';
 
 const FILES = ['countries', 'bases', 'points', 'treaties', 'context', 'sources', 'world',
-  'industry', 'sea', 'airbases', 'air', 'posts', 'tech'];
-const BYTES = 1_730_000; // of all of them, more or less: to show how much has arrived
+  'industry', 'sea', 'airbases', 'air', 'posts', 'tech', 'climate'];
+const BYTES = 1_735_000; // of all of them, more or less: to show how much has arrived
 const PHONE = 700; // px of a map that takes fewer icons
 const $ = (selector) => document.querySelector(selector);
 
@@ -129,7 +132,9 @@ async function main() {
   }
   function week() {
     const move = { do: 'week', orders: { ...orders } };
-    delete orders.bomb; // it is ordered for one week
+    for (const once of ['bomb', 'nuke']) delete orders[once]; // they are ordered for one week
+    // So are the missiles, but the type that was chosen stays.
+    if (orders.salvo) orders.salvo = Object.fromEntries(Object.entries(orders.salvo).map(([from, { kind }]) => [from, { kind, n: 0 }]));
     decide(move);
   }
 
@@ -405,17 +410,21 @@ async function main() {
   }
 
   function explain(deal) {
-    renderLegend($('#legend'), scene, { icon: iconUrl, deal, lands: empire.length > 0, usa: Object.values(shown().sides)
+    renderLegend($('#legend'), scene, { icon: iconUrl, deal, lands: empire.length > 0, factories: governing(), usa: Object.values(shown().sides)
       .some((side) => side.members.some((m) => m.id === 'USA' && m.role !== 'socio')) });
   }
 
   function renderMap({ recentre = false } = {}) {
     const seen = shown();
     const mine = commanding();
-    if (launched.war !== seen) launched = { war: seen, plan: exchange(seen, world) };
-    attack.keep(launched.plan);
     scene = buildScene(seen, world, mine ? { [mySide()]: orders } : {},
       { viewer: mine ? mySide() : null, small: $('.map').clientWidth < PHONE, free: globe.free() });
+    if (launched.war !== seen) {
+      const { by, from } = seen.over?.launch ?? {};
+      const side = by === seen.attacker ? 'attacker' : 'defender';
+      launched = { war: seen, plan: exchange(seen, world, ['sea', 'air'].includes(from) ? padsOf(scene, side, from) : []) };
+    }
+    attack.keep(launched.plan);
     globe.show({
       attackerId: seen.attacker,
       defenderId: seen.defender,
@@ -425,6 +434,7 @@ async function main() {
       scene,
       deal: border(),
       lands: empire,
+      factories: governing() ? sites(realm, data) : [],
       exchange: launched.plan,
     }, { recentre });
     renderPresent($('#present'), scene, iconUrl);
@@ -451,7 +461,7 @@ async function main() {
     const seen = shown();
     ring.render(commanding() && !player.busy() ? hotline(war, mySide()) : null, war);
     const still = !player.busy() && !attack.busy();
-    $('#map').classList.toggle('lost', seen.over?.result === 'nuclear' && !seen.over.shield?.holds && still && !closed);
+    $('#map').classList.toggle('lost', seen.over?.result === 'nuclear' && !survives(seen.over) && still && !closed);
     const talks = commanding() && !player.busy() && Boolean(seen.peace && !seen.peace.closed);
     peace.render(talks ? seen : null, mySide());
     $('#news').hidden = talks;

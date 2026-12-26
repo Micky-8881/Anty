@@ -85,7 +85,7 @@ export const METRICS = [
   { key: 'frigates', label: 'Fragatas' },
   { key: 'corvettes', label: 'Corbetas' },
   { key: 'cruisers', label: 'Cruceros' },
-  { key: 'amphib', label: 'Buques de desembarco' },
+  { key: 'amphib', label: 'Buques de asalto anfibio' },
   { key: 'subsNuclear', label: 'Submarinos nucleares' },
   { key: 'subsBallistic', label: 'De ellos, con misiles nucleares' },
   { key: 'subsConv', label: 'Submarinos convencionales' },

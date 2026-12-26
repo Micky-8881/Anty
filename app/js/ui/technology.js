@@ -9,6 +9,7 @@ const MAKES = [['aircraft', 'Aviones de combate'], ['tanks', 'Tanques'], ['ship'
   ['missile', 'Misiles'], ['defence', 'Defensa aérea'], ['drone', 'Drones'], ['space', 'Cohetes al espacio'],
   ['stealth', 'Cazas de quinta generación'], ['bomber', 'Bombarderos estratégicos'], ['nuclearSub', 'Submarinos nucleares'],
   ['hypersonic', 'Misiles hipersónicos'], ['satnav', 'Navegación por satélite']];
+const MODERN = ['stealth', 'sixth', 'seventh', 'eighth'];
 const SIDES = ['attacker', 'defender'];
 const link = (url, name) => `<a href="${url}" target="_blank" rel="noopener">${escapeHtml(name)}</a>`;
 
@@ -35,7 +36,7 @@ export function technologyHtml(ids, { byId, data }) {
     row[key] ? `<strong>${say(row[key][0])}</strong><small>${row[key][1]}</small>` : NO_DATA))));
   const stealth = ids.map((id) => {
     const { [id]: air } = data.air;
-    return air ? `<strong>${num(air.kinds.stealth ?? 0)}</strong>` : byId[id].aircraft === 0 ? '<strong>0</strong>' : NO_DATA;
+    return air ? `<strong>${num(MODERN.reduce((sum, kind) => sum + (air.kinds[kind] ?? 0), 0))}</strong>` : byId[id].aircraft === 0 ? '<strong>0</strong>' : NO_DATA;
   });
   // What the war industry already knows of its tanks and aircraft goes first.
   const made = ids.map((id) => ({ ...data.industry[id]?.makes, ...data.tech?.[id]?.makes }));
@@ -45,7 +46,7 @@ export function technologyHtml(ids, { byId, data }) {
   const notes = ids.map((id) => data.air[id]?.note).filter((note) => note?.kind === 'stealth');
 
   return `<table class="butterfly tech"><thead><tr><th class="attacker">${flagged(byId[ids[0]])}</th><th></th><th class="defender">${flagged(byId[ids[1]])}</th></tr></thead>
-      <tbody>${line('Nivel tecnológico, de 0 a 100', index)}${line('Armamento propio, por tipos', arms)}${line('Ciencia e industria civil, de 0 a 100', civil)}${figures.join('')}${line('Cazas de quinta generación en servicio', stealth)}</tbody>
+      <tbody>${line('Nivel tecnológico, de 0 a 100', index)}${line('Armamento propio, por tipos', arms)}${line('Ciencia e industria civil, de 0 a 100', civil)}${figures.join('')}${line('Cazas de quinta generación o más en servicio', stealth)}</tbody>
       ${known.length ? `<tbody class="makes"><tr><th colspan="3" scope="colgroup">Lo que fabrica</th></tr>${makes.join('')}</tbody>` : ''}</table>
     ${known.length ? '' : '<p class="hint">No consta que ninguno de los dos fabrique armamento pesado propio.</p>'}
     ${notes.map(({ text, links }) => `<p class="hint">${escapeHtml(text)} ${links.map(([name, url]) => link(url, name)).join(' · ')}</p>`).join('')}

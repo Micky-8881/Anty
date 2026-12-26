@@ -3,7 +3,7 @@
 import { place } from '../anim/scene.js';
 import { dist, ease } from '../anim/paths.js';
 import { ring, stroke, pack, circle } from './outlines.js';
-import { drawPost, drawRunway, TINTS } from './sprites.js';
+import { drawFactory, drawPost, drawRunway, TINTS } from './sprites.js';
 import { placeNames, spread, over, around } from './labels.js';
 import { num, pct, pct1 } from './format.js';
 
@@ -17,6 +17,7 @@ const LONG = 18; // letters of a place that is written up to its comma
 const FRONT_STEPS = 24; // places the front goes through in a week
 const EARTH_KM = 6371;
 const LANE_STEP = 3; // degrees between the points of a sea lane
+const FACTORY = { apart: 34, smog: 54 }; // px between two of a campaign, and of the dirty air around an old one
 export const DISPLAY = '"Barlow Condensed", "Arial Narrow", sans-serif';
 export const BODY = '"IBM Plex Sans", system-ui, sans-serif';
 
@@ -300,12 +301,26 @@ export function createStill({ byId, land, outlines, bases }) {
           c.stroke();
         }
       }
+      // The factories of a campaign, where there is room for them.
+      const works = [];
+      for (const place of (view.factories ?? []).map(({ at: [lng, lat], ...f }) => at({ ...f, lng, lat })).filter(Boolean)) {
+        if ([...works, ...posts.map((p) => ({ x: p.px, y: p.py }))].every((other) => Math.hypot(other.x - place.x, other.y - place.y) > FACTORY.apart * (small ? 0.85 : 1))) works.push(place);
+      }
+      for (const { x, y } of works.filter((f) => f.kind === 'old' && !f.rising)) {
+        const smog = c.createRadialGradient(x, y - 8, 0, x, y - 8, FACTORY.smog);
+        smog.addColorStop(0, 'rgba(92, 70, 48, 0.5)');
+        smog.addColorStop(1, 'rgba(92, 70, 48, 0)');
+        c.fillStyle = smog;
+        c.fillRect(x - FACTORY.smog, y - 8 - FACTORY.smog, 2 * FACTORY.smog, 2 * FACTORY.smog);
+      }
+      for (const f of works) drawFactory(c, f.x, f.y, { ...f, scale: small ? 0.95 : 1.35 });
       for (const post of posts) drawPost(c, post.branch, post.px, post.py, post.side, r);
       const spots = [...strips.map((s) => ({ x: s.x, y: s.y, icon: { ...s, kind: 'base' } })),
-        ...posts.map((p) => ({ x: p.px, y: p.py, icon: { ...p, kind: 'post' } }))];
+        ...posts.map((p) => ({ x: p.px, y: p.py, icon: { ...p, kind: 'post' } })),
+        ...works.map((f) => ({ x: f.x, y: f.y, icon: { ...f, kind: 'factory', sort: f.kind, member: f.id } }))];
       const shields = posts.map((p) => around(p.px, p.py, r));
       const icons = place(scene, 1, true).map(at).filter(Boolean).map(({ x, y }) => around(x, y, 10));
-      const names = countryNames(c, camera, view, free, [...strips.map((s) => around(s.x, s.y, 6)), ...icons], shields);
+      const names = countryNames(c, camera, view, free, [...strips.map((s) => around(s.x, s.y, 6)), ...works.map((f) => around(f.x, f.y, 14)), ...icons], shields);
       const covers = (box) => {
         const covered = (boxes) => boxes.filter((other) => over(box, other)).length;
         return covered(icons) + 5 * covered(shields) + 9 * covered(names.map((n) => n.box));
@@ -316,7 +331,7 @@ export function createStill({ byId, land, outlines, bases }) {
       if (plain) return { spots, names, held };
 
       // The names of the headquarters and, where there is room left, of the bases.
-      const taken = [...free.boxes, ...names.map((n) => n.box), ...(held ? [held.box] : []), ...shields, ...strips.map((s) => around(s.x, s.y, 5))];
+      const taken = [...free.boxes, ...names.map((n) => n.box), ...(held ? [held.box] : []), ...shields, ...strips.map((s) => around(s.x, s.y, 5)), ...works.map((f) => around(f.x, f.y, 13))];
       const [bold, thin, deep] = [`600 15px ${DISPLAY}`, `500 12px ${BODY}`, `600 12px ${BODY}`];
       const measured = (text, font) => {
         c.font = font;

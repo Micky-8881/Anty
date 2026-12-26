@@ -2,6 +2,7 @@
 // before the card of the ending, with a caption that says who launches and which
 // countries are reached.
 import { flightAt } from '../anim/exchange.js';
+import { PLACES } from '../engine/salvo.js';
 import { TINTS } from './sprites.js';
 import { escapeHtml, list, pct } from './format.js';
 
@@ -105,7 +106,7 @@ export function createExchange(root, { byId, globe, sound, room, done }) {
     if (stage === i) return;
     stage = i;
     const { by, to } = plan.waves[i];
-    root.innerHTML = `<p role="status"><strong>${TITLES[i]}</strong><span>${flag(by)} alcanza a ${list(to.map(flag))}.${plan.shield && to.includes(plan.shield.id)
+    root.innerHTML = `<p role="status"><strong>${TITLES[i]}${!i && plan.from ? `, desde ${PLACES[plan.from].name}` : ''}</strong><span>${flag(by)} alcanza a ${list(to.map(flag))}.${plan.shield && to.includes(plan.shield.id)
       ? ` El escudo detiene el ${pct(plan.shield.stops)} de los misiles.` : ''}</span>
         <small>Los puntos salen al azar dentro de cada país: no son objetivos reales.</small></p>
       <button type="button">Saltar</button>`;

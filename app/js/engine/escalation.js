@@ -3,6 +3,8 @@
 import { R } from './params.js';
 import { makeRng } from './rng.js';
 import { SIDES, clamp, fighting, other } from './roster.js';
+import { deadly } from './arsenal.js';
+import { living } from './people.js';
 
 /** The levels of the alert, from none to the most danger; each covers a quarter of it. */
 export const LEVELS = ['calma', 'vigilancia', 'tensión', 'crisis', 'al borde'];
@@ -12,14 +14,25 @@ const LINE = ['USA', 'RUS'];
 /**
  * From 0 to 1, how close the country at war on `side` is to the limit where the
  * model lets it use nuclear weapons: the land it has lost and its morale. 0
- * without them.
+ * without them. In a campaign the country of the player only launches if told to.
  */
 export function danger(state, side) {
-  if (!state.nuclear || state.over || !state.sides[side].members[0].nukes) return 0;
+  if (!state.nuclear || state.over || !state.sides[side].members[0].nukes || (state.conquest && side === 'attacker')) return 0;
   const despair = (100 - state.sides[side].morale) / (100 - R.existentialMorale);
   const lost = side === 'defender' ? state.control / R.existentialControl : 0;
   return clamp(Math.max(despair, lost), 0, 1);
 }
+
+/** From where the player of a campaign can launch a nuclear attack: { land, sea, air }, all false if it cannot. */
+export function silos(state, side) {
+  const [{ nukes, counts, built, toll }] = state.sides[side].members;
+  const able = Boolean(state.conquest && state.nuclear && !state.over && side === 'attacker' && nukes >= 1);
+  const left = (kind) => counts[kind] + built[kind] - toll[kind] >= 1;
+  return { land: able, sea: able && left('ships'), air: able && left('aircraft') };
+}
+
+/** Whether the campaign of the player goes on after a nuclear attack: nobody could answer or its shield held. */
+export const survives = (over) => Boolean(over?.spared || over?.shield?.holds);
 
 /** Who would answer a nuclear attack of `side`: of those it is fighting, the country with the most weapons. */
 export const answerer = (state, side) => fighting(state.sides[other(side)])
@@ -36,6 +49,14 @@ export function attacks(state) {
   const reached = (s) => fighting(state.sides[s]).filter((m) => m.id === state[s] || m.nukes > 0).map((m) => m.id);
   return [{ by: launch.by, side, to: reached(other(side)) },
     ...(launch.answer ? [{ by: launch.answer, side: other(side), to: reached(side) }] : [])];
+}
+
+/** The people that the attacks of the end kill in a campaign, as its rules estimate: [{ by, id, n }]. */
+export function victims(state) {
+  const { shield } = state.over ?? {};
+  const members = Object.fromEntries(SIDES.flatMap((side) => state.sides[side].members).map((m) => [m.id, m]));
+  return attacks(state).flatMap(({ by, to }) => to.map((id) => (
+    { by, id, n: Math.round(deadly(members[by]) * (id === shield?.id ? 1 - shield.stops : 1) * living(members[id])) })));
 }
 
 /**

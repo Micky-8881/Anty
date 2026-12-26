@@ -2,6 +2,7 @@
 // branch and the orders it gives. The panel around them is post.js.
 import { aiOrders } from '../engine/ai.js';
 import { BRANCHES, POWER } from '../engine/arsenal.js';
+import { killed, living } from '../engine/people.js';
 import { blockaded, shellWeeks } from '../engine/industry.js';
 import { LEVELS } from '../engine/escalation.js';
 import { garrison } from '../engine/occupation.js';
@@ -12,6 +13,7 @@ import { shield } from './briefing.js';
 import { aircraftTypes, alert, arrivals, deployed, drafted, hold, hotline, submarines, warships } from './facts.js';
 import { big, chance, decimal, escapeHtml, list, num, pct, pct1 } from './format.js';
 import { UNITS } from './units.js';
+import { missiles, strike } from './launch.js';
 
 const MOST = 6; // allies named one by one
 const POSTURES = [
@@ -20,7 +22,7 @@ const POSTURES = [
   { id: 'defensiva', name: 'Defensiva', own: R.defenseOwn, exposed: R.defenseExposed, pace: R.defenseAdvance },
 ];
 const CLASSES = [['carriers', 'Portaaviones'], ['large', 'Cruceros y destructores'], ['small', 'Fragatas y corbetas'],
-  ['amphib', 'Buques anfibios'], ['submarines', 'Submarinos que combaten']];
+  ['amphib', 'Buques de asalto anfibio'], ['submarines', 'Submarinos que combaten']];
 const DIVES = [['conventional', 'convencionales'], ['attack', 'nucleares de ataque'], ['cruise', 'nucleares con misiles de crucero']];
 
 const change = (x) => `${pct(Math.abs(x - 1))} ${x > 1 ? 'más' : 'menos'}`;
@@ -54,6 +56,15 @@ function alliances(war, name, campaign) {
     ${campaign ? '' : '<button type="button" id="alliances">Elegir quién apoya a cada bando</button>'}</div>`;
 }
 
+// Those who live in the two countries at war, less the dead.
+function people(war, name) {
+  return `<dl class="rows people">${SIDES.map((side) => {
+    const [member] = war.sides[side].members;
+    const lost = killed(member);
+    return `<div><dt>Habitantes de ${name(member.id)}<small>${lost ? `${num(lost)} ${lost === 1 ? 'muerto' : 'muertos'} en esta guerra` : 'sin muertos todavía'}</small></dt><dd>${big(living(member))}</dd></div>`;
+  }).join('')}</dl>`;
+}
+
 function general({ war, orders, side, rival, me, foe, name, kept, campaign }) {
   const advice = aiOrders(war, side);
   const same = ['land', 'air', 'sea', 'posture'].every((key) => advice[key] === orders[key]);
@@ -66,7 +77,8 @@ function general({ war, orders, side, rival, me, foe, name, kept, campaign }) {
   return `${war.week || war.over ? '' : alliances(war, name, campaign)}<h3>Cómo ${war.over ? 'terminó' : 'va'} la guerra</h3>
     ${land}
     ${morale(me, side)}${morale(foe, rival)}
-    ${hint(`Pierde quien se queda sin moral. El atacante también gana si ocupa el ${pct(R.objective)} del territorio.`)}
+    ${people(war, name)}
+    ${hint(`Pierde quien se queda sin moral o sin el ${pct(R.peopleLimit)} de su gente. El atacante también gana si ocupa el ${pct(R.objective)} del territorio.`)}
     <fieldset class="orders postures" ${war.over ? 'disabled' : ''}><legend>Postura de tus fuerzas</legend>
       ${POSTURES.map(({ id, name: called, own, exposed, pace }) => `<label class="option"><input type="radio" name="posture" id="posture-${id}" value="${id}" ${
     orders.posture === id ? 'checked' : ''}><strong>${called}</strong><small>${own ? `Golpea ${change(own)}, recibe ${change(exposed)} y avanza ${change(pace)}`
@@ -109,6 +121,7 @@ function air(b) {
   const held = hold(war, side, 'air');
   return `<h3>Aviación</h3>
     ${slider('air', 'Aviación en combate', b)}
+    ${missiles(b, 'air')}
     ${bombs(b)}
     ${rows([['En el teatro ahora', some(mine.aircraft, mine.allAircraft)], ['Aviones perdidos', num(mine.lost.aircraft)],
     ['Tu parte del aire', held === null ? 'sin combates' : pct(held)]])}
@@ -131,6 +144,7 @@ function sea(b) {
       : `${d} depende del mar: si ${a} domina el ${pct(R.blockadeThreshold)}, lo bloquea y le quita moral y producción.`;
   return `<h3>Flota</h3>
     ${slider('sea', 'Flota y submarinos en combate', b)}
+    ${missiles(b, 'sea')}
     ${rows([['En el teatro ahora', some(mine.ships, mine.allShips)], ['Tu parte del mar', held === null ? 'sin combates' : pct(held)]])}
     <table class="fleet"><thead><tr><th>Al empezar</th><th class="${side}">Tu bando</th><th class="${rival}">Rival</th></tr></thead><tbody>
       ${CLASSES.map(([key, label]) => `<tr><th scope="row">${label}</th><td>${num(own[key])}</td><td>${num(enemy[key])}</td></tr>`).join('')}
@@ -186,6 +200,7 @@ function land(b) {
   if (supply < 0.995) notes.push(`Faltan obuses: tus tropas pelean al ${pct(supply)}.`);
   return `<h3>Ejército</h3>
     ${slider('land', 'Ejército en el frente', b)}
+    ${missiles(b, 'land')}
     ${rows([['Soldados en el frente', num(mine.front)], ['En camino', num(mine.coming)], ['En casa y en reserva', num(mine.home)],
     ...(war.week ? [['Llamados a filas esta semana', num(called)], ['Enviados al frente esta semana', num(sent)]] : []),
     ['Tanques en el frente', num(mine.tanksFront)], ['Tanques en camino', num(mine.tanksComing)], ['Tanques en casa', num(mine.tanksHome)],
@@ -230,19 +245,21 @@ function nuclear(b) {
   const enemy = heads(rival);
   const block = (title, arms, s) => `<h4>${title}</h4>${arms.length ? rows([...arms.map(([who, n]) => [`Ojivas de ${who}`, n]),
     ['Submarinos con misiles nucleares', num(hidden(s))]]) : hint('Sin armas nucleares.')}`;
+  const mine = war.conquest && side === 'attacker'; // in a campaign one only launches if one says so
   const why = level === 'off' ? 'En esta guerra las armas nucleares están desactivadas. Puedes permitirlas en las opciones de la partida.'
     : `En el modelo solo puede usarlas uno de los dos países en guerra. El peligro crece con la moral que pierde, hasta el máximo con ${
       R.existentialMorale}, y con el territorio que le ocupan al defensor, hasta el máximo con el ${pct(R.existentialControl)}. Desde ahí, cada semana seguida sin hablar suma un ${pct(R.brinkGrowth)} a ese riesgo: tarde o temprano, alguien lanza el primer ataque. Si el otro bando también las tiene, el riesgo baja al ${pct(R.deterrence)}.`;
   return `<h3>Armas nucleares</h3>
-    ${used ? `<p class="ringing">${name(war.over.launch.by)} lanzó el primer ataque${war.over.launch.answer ? ` y ${name(war.over.launch.answer)} respondió` : ''}. El riesgo se cumplió.</p>` : level === 'on' ? ladder(step) : ''}${edge}
-    ${level === 'off' || used ? '' : rows([[`Riesgo de que ${me} las use esta semana`, chance(risk[side])], [`Riesgo de que ${foe} las use esta semana`, chance(risk[rival])],
+    ${used ? `<p class="ringing">${name(war.over.launch.by)} lanzó el primer ataque${war.over.launch.answer ? ` y ${name(war.over.launch.answer)} respondió` : ''}. ${war.over.launch.from ? 'Tú diste la orden.' : 'El riesgo se cumplió.'}</p>` : level === 'on' ? ladder(step) : ''}${edge}
+    ${level === 'off' || used ? '' : rows([...(mine ? [] : [[`Riesgo de que ${me} las use esta semana`, chance(risk[side])]]), [`Riesgo de que ${foe} las use esta semana`, chance(risk[rival])],
     ['En 10 semanas así, de que las use alguno', chance(soon)]])}
+    ${mine ? strike(b) : ''}
     ${level === 'off' ? '' : telephone(b)}
     ${hint(why)}
-    ${stops && level !== 'off' ? hint(`Tu escudo detendría el ${pct(stops)} de un ataque nuclear: ${holds ? 'tu campaña seguiría, con daños' : 'no basta y tu campaña terminaría'}.`) : ''}
+    ${stops && enemy.length && level !== 'off' && !war.over ? hint(`Tu escudo detendría el ${pct(stops)} de un ataque nuclear: ${holds ? 'tu campaña seguiría, con daños' : 'no basta y tu campaña terminaría'}.`) : ''}
     ${guard ? hint(`${guard.text.replace(/\{(\w+)\}/g, (_, id) => name(id))} <a href="${guard.url}" target="_blank" rel="noopener">Fuente</a>`) : ''}
-    ${block('Tu bando', own, side)}${block('El rival', enemy, rival)}
-    ${level === 'off' ? '' : hint(`No hay una orden para usarlas: ${holds ? 'lo decide el modelo' : 'si alguien las usa, pierden todos'}.`)}`;
+    ${used && mine ? '' : `${block('Tu bando', own, side)}${block('El rival', enemy, rival)}`}
+    ${level === 'off' || mine ? '' : hint(`No hay una orden para usarlas: ${holds ? 'lo decide el modelo' : 'si alguien las usa, pierden todos'}.`)}`;
 }
 
 function intel({ war, rival, theirs, foe, name }) {

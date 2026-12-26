@@ -6,10 +6,11 @@ import { R } from './params.js';
 import { makeRng } from './rng.js';
 import { SIDES } from './roster.js';
 import { outcome } from './peace.js';
-import { attacks } from './escalation.js';
+import { survives, victims } from './escalation.js';
 import { outcry } from './bomb.js';
-import { BRANCHES, NAMES, NONE, TOP, costOf, weeksOf } from './arsenal.js';
-import { arsenalOf, indexed, isWhole, leftOf, capacity, overLands, soldiers, soldierCost, watch, worldOf } from './world.js';
+import { BRANCHES, FIGHTERS, MISSILES, NAMES, NONE, costOf, topOf, weeksOf } from './arsenal.js';
+import { grow, killed, miss, peopled } from './people.js';
+import { arsenalOf, cheaper, civilWorth, indexed, isWhole, landsOf, leftOf, capacity, overLands, soldiers, soldierCost, watch, worldOf } from './world.js';
 
 export { capacity, watch };
 
@@ -19,19 +20,33 @@ export const REALM_VERSION = 1;
 const YEAR = 52;
 const STEP = 13; // weeks: the time goes by in quarters
 const POWERS = ['USA', 'CHN', 'RUS', 'GBR', 'FRA'];
-/** What can be bought: its price and the factories that make it. */
+const table = (rows, f) => Object.fromEntries(Object.entries(rows).map(([kind, row]) => [kind, f(row)]));
+/** What can be bought: its price, the factories that make it and, if it has to be researched before, `needs`: the branch and its level. */
 export const ARMS = {
   tanks: { price: R.priceTank, plant: 'tanks' },
   aircraft: { price: R.priceAircraft, plant: 'aircraft' },
-  frigates: { price: R.priceFrigate, plant: 'ships' },
+  ...table(FIGHTERS, ({ price, level }) => ({ price, plant: 'aircraft', needs: ['fighters', level] })),
+  carriers: { price: R.priceCarrier, plant: 'ships' },
   amphib: { price: R.priceAmphib, plant: 'ships' },
+  destroyers: { price: R.priceDestroyer, plant: 'ships' },
+  frigates: { price: R.priceFrigate, plant: 'ships' },
+  subsNuclear: { price: R.priceSubNuclear, plant: 'ships', needs: ['ships', 1] },
+  subsConv: { price: R.priceSubConv, plant: 'ships' },
+  ...table(MISSILES, ({ price, level }) => ({ price, plant: 'missiles', needs: ['missiles', level] })),
+  warheads: { price: R.priceWarhead, plant: 'warheads', needs: ['nuclear', 1] },
 };
+const KINDS = Object.keys(ARMS);
+const NOTHING = Object.fromEntries(KINDS.map((kind) => [kind, 0]));
 // What each kind of factory makes, to know what it costs, and how small it can be to start with.
 const PLANTS = {
   tanks: { price: R.priceTank, least: R.importTanks },
   aircraft: { price: R.priceAircraft, least: R.importAircraft },
   ships: { price: R.priceFrigate, least: R.importShips },
+  missiles: { price: R.priceCruise, least: R.missileYear / 2 },
 };
+const NO_PLANTS = Object.fromEntries(Object.keys(PLANTS).map((kind) => [kind, 0]));
+// What each unit takes of the time of its factory, in units of what the factory makes.
+const effort = (kind) => ARMS[kind].price / (PLANTS[ARMS[kind].plant]?.price ?? ARMS[kind].price);
 
 // What the annals say when a work is done.
 const DONE = {
@@ -40,6 +55,7 @@ const DONE = {
   tanks: (n) => `Tus fábricas hacen ${n} tanques más al año.`,
   aircraft: (n) => `Tus fábricas hacen ${n} cazas más al año.`,
   ships: (n) => `Tus astilleros hacen ${n} buques más al año.`,
+  missiles: (n) => `Tus fábricas hacen ${n} misiles más al año.`,
 };
 
 const clamp = (x, low, high) => Math.min(high, Math.max(low, x));
@@ -53,7 +69,7 @@ function draw(...words) {
   return makeRng(seed)();
 }
 
-/** A campaign that starts: { you, week, chest (M$), lands, lost (part of the home country), ruin and dead (of its economy and people, by nuclear attacks), left, tech, extra, plants, civil (M$ of output a year), works, orders, alarm, wars, log, over }. */
+/** A campaign that starts: { you, week, chest (M$), lands, lost (part of the home country), ruin (of its economy, by nuclear attacks), gone, spent, left, tech, extra, plants, civil (M$ of output a year), works, orders, alarm, wars, log, over }. */
 export function createRealm({ you, seed = 1, nuclear = true }, data) {
   const realm = {
     version: REALM_VERSION,
@@ -65,14 +81,15 @@ export function createRealm({ you, seed = 1, nuclear = true }, data) {
     lands: {}, // id → { share of the country, loose (the part without a treaty), grown (how far it is integrated, 0 to 1) }
     lost: 0,
     ruin: 0, // it is built again with the years
-    dead: 0,
+    gone: {}, // id → the people it is missing, killed in the wars of the campaign (people.js)
+    spent: 0, // warheads that it had at the start and has used
     tech: { ...NONE }, // the level researched in each branch (arsenal.js)
     left: {}, // id → the part of its people in arms, tanks, aircraft and ships that it still has, if it is not all of it
-    extra: { soldiers: 0, tanks: 0, aircraft: 0, frigates: 0, amphib: 0 },
-    plants: { tanks: 0, aircraft: 0, ships: 0 }, // units a year more than the data tells
+    extra: { soldiers: 0, ...NOTHING },
+    plants: { ...NO_PLANTS }, // units a year more than the data tells
     civil: 0,
     works: [], // { kind: 'civil' | 'soldiers' | a plant | 'tech', branch (of 'tech'), gain (its level, for 'tech'), ready (week) }
-    orders: { tanks: 0, aircraft: 0, frigates: 0, amphib: 0 }, // paid and not arrived
+    orders: { ...NOTHING }, // paid and not arrived
     alarm: 0, // how much the world rejects it, 0 to 100
     wars: [],
     log: [],
@@ -90,19 +107,25 @@ const numbers = (table, keys, high) => keys.every((key) => number(table?.[key], 
 /** A realm that was kept, if it is whole and of these rules; null if not. */
 export function checkedRealm(kept, data) {
   const { byId } = indexed(data);
-  // Those kept before there was research have none.
-  const { tech = NONE, ruin = 0, dead = 0 } = kept ?? {};
+  // Those kept before there was something have none of it.
+  const { ruin = 0, dead = 0, spent = 0 } = kept ?? {};
+  const filled = { tech: { ...NONE, ...kept?.tech }, extra: { ...NOTHING, ...kept?.extra }, orders: { ...NOTHING, ...kept?.orders },
+    plants: { ...NO_PLANTS, ...kept?.plants }, ruin, spent,
+    // They kept only the part of its own people that was dead.
+    gone: kept?.gone ?? (dead > 0 && byId[kept.you] ? { [kept.you]: Math.min(1, dead) * byId[kept.you].pop } : {}) };
   const known = (table, valid) => Object.entries(table).every(([id, entry]) => byId[id] && id !== kept.you && valid(entry));
   try {
     const fine = kept.version === REALM_VERSION && byId[kept.you] && numbers(kept, ['week', 'chest', 'civil'])
-      && numbers(kept, ['lost'], 1) && numbers({ ruin, dead }, ['ruin', 'dead'], 1) && numbers(tech, NAMES, TOP) && numbers(kept, ['alarm'], 100) && number(kept.seed)
+      && numbers(kept, ['lost'], 1) && numbers({ ruin, dead }, ['ruin', 'dead'], 1) && number(spent) && NAMES.every((branch) => number(filled.tech[branch], 0, topOf(branch)))
+      && Object.entries(filled.gone).every(([id, n]) => byId[id] && number(n, 0, byId[id].pop)) && numbers(kept, ['alarm'], 100) && number(kept.seed)
       && known(kept.lands, (land) => numbers(land, ['share', 'loose', 'grown'], 1))
       && Object.keys(kept.left).every((id) => byId[id] && numbers(kept.left[id], ['people', 'tanks', 'aircraft', 'ships'], 1))
-      && numbers(kept.extra, ['soldiers', ...Object.keys(ARMS)]) && numbers(kept.orders, Object.keys(ARMS)) && numbers(kept.plants, Object.keys(PLANTS))
-      && kept.works.every((work) => numbers(work, ['gain', 'ready']) && (work.kind === 'tech' ? NAMES.includes(work.branch) && number(work.gain, 1, TOP)
+      && kept.extra && kept.orders && kept.plants && numbers(filled.extra, ['soldiers', ...KINDS]) && numbers(filled.orders, KINDS) && numbers(filled.plants, Object.keys(PLANTS))
+      && kept.works.every((work) => numbers(work, ['gain', 'ready']) && (work.kind === 'tech' ? NAMES.includes(work.branch) && number(work.gain, 1, topOf(work.branch))
         : ['civil', 'soldiers', ...Object.keys(PLANTS)].includes(work.kind)))
       && kept.wars.every((war) => byId[war.against]) && Array.isArray(kept.log);
-    return fine ? { ...kept, tech, ruin, dead } : null;
+    const { dead: _, ...rest } = kept;
+    return fine ? { ...rest, ...filled } : null;
   } catch {
     return null;
   }
@@ -113,9 +136,9 @@ export function checkedRealm(kept, data) {
 /** The money of a year in millions of dollars: { own, lands, civil, upkeep, sanctions, total }. */
 export function budget(realm, data) {
   const { byId } = indexed(data);
-  const own = (R.chestShare * (byId[realm.you].gdp ?? 0) * (1 - realm.lost) * (1 - (realm.ruin ?? 0))) / 1e6;
+  const own = (R.chestShare * (peopled(realm, byId[realm.you]).gdp ?? 0) * (1 - realm.lost) * (1 - (realm.ruin ?? 0))) / 1e6;
   const lands = (R.tributeShare * overLands(realm, data, (c, share, worth) => share * worth * (c.gdp ?? 0))) / 1e6;
-  const civil = R.civilTake * realm.civil;
+  const civil = R.civilTake * realm.civil * civilWorth(realm, data);
   const upkeep = realm.extra.soldiers * soldierCost(byId[realm.you], data);
   const sanctions = (R.alarmIncome * realm.alarm * (own + lands + civil)) / 100;
   return { own, lands, civil, upkeep, sanctions, total: own + lands + civil - upkeep - sanctions };
@@ -125,11 +148,19 @@ export function budget(realm, data) {
 export function price(realm, kind, data) {
   const { own, abroad } = capacity(realm, data)[ARMS[kind].plant];
   const home = own + abroad > 0 ? own / (own + abroad) : 0;
-  return ARMS[kind].price * (home * levelOf(realm, data) + (1 - home) * R.importFactor);
+  return ARMS[kind].price * (home * levelOf(realm, data) * cheaper(realm, data) + (1 - home) * R.importFactor);
 }
 
 /** What it costs to be able to make one more a year. */
 export const plantPrice = (realm, kind, data) => R.icor * PLANTS[kind].price * levelOf(realm, data);
+
+/** What keeps a kind of arms from being bought: `needs` (the branch and level to research), 'mar' (without a coast) or null. */
+export function missing(realm, kind, data) {
+  const { needs, plant } = ARMS[kind];
+  if (needs && arsenalOf(realm, data)[needs[0]] < needs[1]) return needs;
+  const { byId } = indexed(data);
+  return plant === 'ships' && [realm.you, ...landsOf(realm)].every((id) => byId[id].landlocked) ? 'mar' : null;
+}
 
 const waiting = (realm, kind) => realm.works.reduce((sum, work) => sum + (work.kind === kind ? work.gain : 0), 0);
 
@@ -139,13 +170,13 @@ export function limits(realm, data) {
   const made = capacity(realm, data);
   const afford = (each) => (each > 0 ? Math.floor(realm.chest / each + 1e-9) : 0);
   const training = waiting(realm, 'soldiers');
-  const pop = byId[realm.you].pop * (1 - realm.lost) + overLands(realm, data, (c, share, worth) => share * worth * (c.pop ?? 0));
+  const pop = peopled(realm, byId[realm.you]).pop * (1 - realm.lost) + overLands(realm, data, (c, share, worth) => share * worth * (c.pop ?? 0));
   const each = (soldierCost(byId[realm.you], data) * R.recruitWeeks) / YEAR;
   return {
     civil: Math.max(0, realm.chest),
     plant: Object.fromEntries(Object.entries(PLANTS).map(([kind, { least }]) => [kind, Math.max(0, Math.min(afford(plantPrice(realm, kind, data)),
       Math.floor(Math.max(least, R.plantGrowth * made[kind].own) - waiting(realm, kind) + 1e-9)))])),
-    buy: Object.fromEntries(Object.keys(ARMS).map((kind) => [kind, afford(price(realm, kind, data))])),
+    buy: Object.fromEntries(KINDS.map((kind) => [kind, missing(realm, kind, data) ? 0 : afford(price(realm, kind, data))])),
     recruit: Math.max(0, Math.floor(Math.min(realm.chest / each, R.recruitYear * pop - training, R.recruitMost * pop - training - soldiers(realm, data)))),
     dismiss: Math.floor(realm.extra.soldiers),
   };
@@ -158,7 +189,7 @@ export function limits(realm, data) {
 export function project(realm, branch, data) {
   const level = arsenalOf(realm, data)[branch];
   const ready = realm.works.find((work) => work.kind === 'tech' && work.branch === branch)?.ready ?? null;
-  if (level >= TOP) return { level, next: null, price: 0, weeks: 0, ready };
+  if (level >= topOf(branch)) return { level, next: null, price: 0, weeks: 0, ready };
   const next = level + 1;
   return { level, next, price: costOf(branch, next) * levelOf(realm, data), weeks: weeksOf(realm.you, next, data), ready };
 }
@@ -214,12 +245,20 @@ export function act(realm, move, data) {
 
 // ------------------------------------------------------------------- time
 
+/** The years that it takes for what is ordered to a kind of factory to arrive, with `n` of `kind` more; null if it never does. */
+export function delay(realm, kind, n, data) {
+  const { plant } = ARMS[kind];
+  const { own, abroad } = capacity(realm, data)[plant];
+  const pending = KINDS.reduce((sum, other) => sum + (ARMS[other].plant === plant ? realm.orders[other] * effort(other) : 0), n * effort(kind));
+  return own + abroad > 0 ? pending / (own + abroad) : null;
+}
+
 // What was ordered and arrives in `years`: from its own factories and from abroad.
 function deliver(realm, years, data) {
   const made = capacity(realm, data);
-  for (const plant of Object.keys(PLANTS)) {
-    const kinds = Object.keys(ARMS).filter((kind) => ARMS[kind].plant === plant && realm.orders[kind] > 0);
-    const pending = kinds.reduce((sum, kind) => sum + realm.orders[kind], 0);
+  for (const plant of Object.keys(made)) {
+    const kinds = KINDS.filter((kind) => ARMS[kind].plant === plant && realm.orders[kind] > 0);
+    const pending = kinds.reduce((sum, kind) => sum + realm.orders[kind] * effort(kind), 0);
     const come = Math.min(1, ((made[plant].own + made[plant].abroad) * years) / pending);
     for (const kind of kinds) {
       realm.extra[kind] += come * realm.orders[kind];
@@ -286,12 +325,17 @@ function run(realm, weeks, data, { war = false } = {}) {
     recover(realm, years, data);
     hold(realm, years, data);
     realm.alarm = Math.max(0, realm.alarm - R.alarmFade * years);
+    grow(realm, years, indexed(data).byId);
     if (realm.ruin) realm.ruin = realm.ruin < years / R.rebuildYears + 1e-9 ? 0 : realm.ruin - years / R.rebuildYears;
     const done = new Map();
     for (const { kind, branch, gain } of realm.works.filter(({ ready }) => ready <= realm.week)) {
       if (kind === 'tech') {
         realm.tech = { ...NONE, ...realm.tech, [branch]: Math.max(gain, realm.tech?.[branch] ?? 0) };
         say(realm, `Terminas de investigar «${BRANCHES[branch].levels[gain - 1]}».`);
+        if (branch === 'nuclear' && gain === 1) {
+          realm.alarm = Math.min(100, realm.alarm + R.nuclearAlarm);
+          say(realm, `Tu país ya sabe hacer armas nucleares: el rechazo mundial sube ${R.nuclearAlarm}.`);
+        }
         continue;
       }
       if (kind === 'civil') realm.civil += gain;
@@ -312,7 +356,7 @@ export const wait = (realm, weeks, data) => (realm.over ? realm : run(copy(realm
 
 /** What taking the rest of `target` would add: { now, later (M$ a year, just taken and once integrated), people, km2, soldiers (to watch it without a treaty) }. */
 export function prize(realm, target, data) {
-  const { gdp, pop, areaKm2 } = indexed(data).byId[target];
+  const { gdp, pop, areaKm2 } = peopled(realm, indexed(data).byId[target]);
   const rest = 1 - (realm.lands[target]?.share ?? 0);
   const later = (R.tributeShare * rest * (gdp ?? 0)) / 1e6;
   return { now: R.landYield * later, later, people: rest * (pop ?? 0), km2: rest * (areaKm2 ?? 0), soldiers: (rest * (pop ?? 0) * R.garrisonPer1000) / 1000 };
@@ -348,23 +392,25 @@ function bleed(realm, member, row, data) {
   const { id, toll, built, counts, recruits } = member;
   const left = leftOf(realm, id);
   const you = id === realm.you;
-  const part = (lost, had) => (had > 0 ? clamp(1 - lost / had, 0, 1) : 1);
+  const kept = (lost, had) => (had > 0 ? clamp(1 - lost / had, 0, 1) : 1);
   // Those who watched the conquered land were not at the front.
   const there = you ? row.active / Math.max(1, soldiers(realm, data)) : 1;
-  const people = 1 - there * (1 - part(toll.soldiers - recruits, counts.soldiers));
+  const people = 1 - there * (1 - kept(toll.soldiers - recruits, counts.soldiers));
   left.people *= people;
   if (you) realm.extra.soldiers *= people;
   for (const kind of ['tanks', 'aircraft', 'ships']) {
     const lost = toll[kind] - built[kind];
-    const rest = part(lost, counts[kind]);
+    const rest = kept(lost, counts[kind]);
     left[kind] *= rest;
     if (!you) continue;
-    for (const type of kind === 'ships' ? ['frigates', 'amphib'] : [kind]) realm.extra[type] *= rest;
+    for (const type of KINDS.filter((one) => ARMS[one].plant === kind)) realm.extra[type] *= rest;
     // It built more than it lost.
     if (lost < 0) realm.extra[kind === 'ships' ? 'frigates' : kind] -= lost;
   }
+  if (you) for (const type of Object.keys(MISSILES)) realm.extra[type] -= (member.first[type] ?? 0) - (member.missiles[type] ?? 0);
   if (Object.values(left).some((x) => x < 1)) realm.left[id] = left;
   else delete realm.left[id];
+  miss(realm, indexed(data).byId[id], killed(member));
 }
 
 /** A war under way that the player leaves: it ends there, with no land for anybody. */
@@ -381,7 +427,9 @@ export function settle(realm, war, data) {
     for (const member of war.sides[side].members) if (member.role !== 'socio') bleed(next, member, world[member.id], data);
   }
   next.alarm = Math.min(100, next.alarm + R.alarmWar + outcry(war));
-  if (war.over.result === 'nuclear' && war.over.shield?.holds) return endure(next, war);
+  if (war.over.launch?.from) spend(next, data);
+  if (war.over.launch) next.wars.at(-1).launch = war.over.launch.by;
+  if (survives(war.over)) return endure(next, war, data);
   if (war.over.result === 'nuclear') {
     next.over = 'nuclear';
     say(next, 'La guerra acaba con un ataque nuclear: la campaña termina.');
@@ -394,14 +442,23 @@ export function settle(realm, war, data) {
   return next;
 }
 
-// A nuclear attack that the shield of the player holds: what got through takes its part of everything,
-// the countries that were hit lose most of their forces, and no land changes hands.
-function endure(realm, war) {
+// The warheads of an attack of the player: first those that it has made.
+function spend(realm, data) {
+  const made = Math.min(R.nuclearSpent, Math.floor(realm.extra.warheads));
+  realm.extra.warheads -= made;
+  realm.spent = Math.min(indexed(data).byId[realm.you].nukes ?? 0, realm.spent + R.nuclearSpent - made);
+}
+
+// A nuclear attack that the player outlives, behind its shield or because nobody answers: what got through
+// takes its part of everything, the countries that were hit lose people and most of their forces, and no land changes hands.
+function endure(realm, war, data) {
+  const { byId } = indexed(data);
   const { launch, shield } = war.over;
-  const through = shield.hit ? 1 - shield.stops : 0;
+  const through = shield?.hit ? 1 - shield.stops : 0;
+  const hit = victims(war);
+  for (const { id, n } of hit) miss(realm, byId[id], n);
   const less = (table) => { for (const key of Object.keys(table)) table[key] *= 1 - through; };
   realm.ruin = 1 - (1 - (realm.ruin ?? 0)) * (1 - through);
-  realm.dead = 1 - (1 - (realm.dead ?? 0)) * (1 - R.nuclearPeople * through);
   realm.civil *= 1 - through;
   less(realm.plants);
   less(realm.extra);
@@ -411,13 +468,17 @@ function endure(realm, war) {
     realm.left[id] = left;
   };
   if (through) hurt(realm.you, 1 - through);
-  const hit = new Set(attacks(war).flatMap(({ to }) => to).filter((id) => id !== realm.you));
-  for (const id of hit) hurt(id, R.nuclearLeft);
+  for (const { id } of hit) if (id !== realm.you) hurt(id, R.nuclearLeft);
   if (launch.by === realm.you) realm.alarm = 100;
-  say(realm, through ? `Tu escudo detiene el ${Math.round(100 * shield.stops)} % de un ataque nuclear. El resto destruye esa parte de tu economía, tus fábricas y tus fuerzas.`
-    : 'Tu país usa armas nucleares y el mundo entero te rechaza.');
+  if (through) say(realm, `Tu escudo detiene el ${Math.round(100 * shield.stops)} % de un ataque nuclear. El resto destruye esa parte de tu economía, tus fábricas y tus fuerzas.`);
+  if (launch.by === realm.you) say(realm, 'Tu país usa armas nucleares y el mundo entero te rechaza.');
+  for (const { id, n } of hit) say(realm, `El ataque nuclear mata ${around(n)} personas en {${id}}.`);
   return realm;
 }
+
+// An estimate has two figures that mean something: "a unos 13,8 millones de", "a unas 420.000".
+const around = (n) => (n >= 1e6 ? `a unos ${(n / 1e6).toLocaleString('es-ES', { maximumFractionDigits: 1 })} millones de`
+  : `a unas ${Number(n.toPrecision(2)).toLocaleString('es-ES', { useGrouping: 'always' })}`);
 
 // The land that the peace leaves on one side or the other.
 function take(realm, war, { winner, land, signed }, data) {

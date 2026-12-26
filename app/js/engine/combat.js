@@ -16,7 +16,7 @@ function airShareOf(state, side, member) {
   if (way.land || (side === 'defender' && way.sea)) return R.hostBaseShare;
   const carriers = way.sea && member.air.initial
     ? Math.min(R.carrierAirCap,
-      (member.counts.carriers * R.carrierWing * member.quality * member.edge.air) / member.air.initial)
+      (member.counts.carriers * R.carrierWing * member.quality * member.edge.air * member.apiece) / member.air.initial)
     : 0;
   return Math.max(forward, carriers);
 }

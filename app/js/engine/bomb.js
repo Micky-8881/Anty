@@ -32,7 +32,7 @@ export function drop(state, side) {
     hurt[m.id] = m.toll.soldiers - before;
   }
   const [target] = state.sides[rival].members;
-  target.toll.civilians += R.bombCivilians * power;
+  target.toll.civilians = Math.min(target.pop, target.toll.civilians + R.bombCivilians * power);
   state.log.push({ week: state.week, text: `{${member.id}} lanza una bomba sin radiación («${BRANCHES.bombs.levels[member.bombs - 1]}»): el bando de {${
     target.id}} pierde ${WHOLE.format(Math.round(sum(Object.values(hurt), (n) => n)))} soldados.` });
   return { by: side, level: member.bombs, power, hurt };

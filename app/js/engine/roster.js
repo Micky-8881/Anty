@@ -34,10 +34,10 @@ function fleet(country) {
   return { ships, crew: ships ? crew / ships : R.crewFrigate };
 }
 
-const PLAIN = { edge: { air: 1, navy: 1, ground: 1, bombing: 1, fire: 1 }, shield: 0, bombs: 0 };
+const PLAIN = { edge: { air: 1, navy: 1, ground: 1, bombing: 1, fire: 1 }, shield: 0, bombs: 0, missiles: {}, nuclear: 0, cure: 0 };
 
 /** `row` is its industry, `tech` its entry in tech.json and `kit` what its research is worth (arsenal.js); any can be missing. */
-export function makeMember(entry, country, median, way, row, tech, { edge, shield, bombs } = PLAIN) {
+export function makeMember(entry, country, median, way, row, tech, { edge, shield, bombs, missiles, nuclear, cure } = PLAIN) {
   const pool = forcePool(country, median, techFactor(tech, row?.makes));
   for (const [part, by] of [['ground', 'ground'], ['reserve', 'ground'], ['air', 'air'], ['navy', 'navy']]) pool[part] *= edge[by];
   const { ships, crew } = fleet(country);
@@ -61,6 +61,10 @@ export function makeMember(entry, country, median, way, row, tech, { edge, shiel
     shield, // the part of a nuclear attack that it stops
     bombs, // the level of its bombs without radiation, and how many are left for this war
     bombsLeft: bombs ? R.bombsPerWar : 0,
+    missiles: { ...missiles }, // of each type (salvo.js), those that are left and those of the first day
+    first: { ...missiles },
+    nuclear, // the level of the nuclear weapons that it has researched
+    cure, // the part of its dead that its medicine saves
     milex: c.milex ?? 0,
     gdp: c.gdp ?? 0,
     output: (c.gdp ?? 0) / (c.prices ?? R.pricesUnknown), // at the prices of the United States
@@ -73,6 +77,8 @@ export function makeMember(entry, country, median, way, row, tech, { edge, shiel
       // Of the last week: called up, sent to the front and there when it started.
       called: 0, sent: 0, before: 0 },
     air: { pts: pool.air, initial: pool.air },
+    // What each of its aircraft is worth, more than 1 with fighters of the generations to come.
+    apiece: c.aircraft > 0 ? pool.air / (R.perAircraft * c.aircraft * pool.quality * edge.air) : 1,
     navy: { pts: pool.navy, initial: pool.navy },
     airNow: 0,
     seaNow: 0,

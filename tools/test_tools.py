@@ -568,6 +568,30 @@ class IndustryTests(unittest.TestCase):
         self.assertNotIn("tanks", self.rows.get("BOL", {}).get("makes", {}))
 
 
+class ClimateTests(unittest.TestCase):
+    def test_only_the_countries_of_the_game_with_a_figure_of_the_same_year(self):
+        import climate
+
+        def row(cid, date, value):
+            return {"countryiso3code": cid, "date": date, "value": value}
+
+        rows = [row("WLD", "2024", 39632.71), row("PER", "2024", 69.268), row("OLD", "2023", 5.0),
+                row("NUL", "2024", None), row("ARB", "2024", 2000.0)]
+        self.assertEqual(climate.build(rows, {"PER", "OLD", "NUL", "XXX"}),
+                         {"year": 2024, "world": 39632.7, "co2": {"PER": 69.27}})
+
+    def test_the_figures_are_those_of_the_world_bank(self):
+        with open(os.path.join(DATA, "climate.json"), encoding="utf-8") as handle:
+            found = json.load(handle)
+        with open(os.path.join(DATA, "sources.json"), encoding="utf-8") as handle:
+            sources = json.load(handle)
+        self.assertEqual((found["year"], found["world"], found["co2"]["PER"]), (2024, 39632.7, 69.27))
+        self.assertEqual(sources["wb-co2"]["year"], found["year"])
+        self.assertNotIn("TWN", found["co2"])  # the World Bank has no figure of it, and none is filled in
+        self.assertLess(sum(found["co2"].values()), found["world"])
+        self.assertGreater(sum(found["co2"].values()), 0.9 * found["world"])
+
+
 class TechnologyTests(unittest.TestCase):
     def setUp(self):
         with open(os.path.join(DATA, "tech.json"), encoding="utf-8") as handle:

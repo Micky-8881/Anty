@@ -11,9 +11,11 @@ import { weeklyOutput, blockaded, sanctionWeight } from './industry.js';
 import { SIDES, other, sum, clamp, fighting, makeMember, losses, military } from './roster.js';
 import { commitment, present, fight, settled } from './combat.js';
 import { harm } from './civilians.js';
-import { answerer, nuclearRisk, hangUp, closeWeek } from './escalation.js';
+import { answerer, nuclearRisk, hangUp, closeWeek, silos } from './escalation.js';
 import { convene } from './peace.js';
 import { drop } from './bomb.js';
+import { fire } from './salvo.js';
+import { emptied } from './people.js';
 
 export { losses };
 
@@ -428,22 +430,30 @@ function shielded(state, by, answer) {
   return { id, stops: shield, hit: state[side] !== by || answer !== null, holds: shield >= R.shieldHolds };
 }
 
-function attackNuclear(state, side) {
+// `from`: 'land', 'sea' or 'air', if the player ordered it.
+function attackNuclear(state, side, from) {
   const by = state[side];
   const answer = answerer(state, side);
   const shield = shielded(state, by, answer);
+  // In a campaign, who launches against somebody that cannot answer goes on.
+  const spared = Boolean(from) && !answer;
   const stops = shield && `el escudo de {${shield.id}} ${shield.holds ? '' : 'solo '}detiene el ${Math.round(100 * shield.stops)} % de los misiles`;
-  const end = !shield?.hit ? shield?.holds ? 'el mundo entero lo rechaza' : 'pierden todos' : shield.holds ? stops : `${stops} y pierden todos`;
+  const end = spared ? 'nadie puede responder y el mundo entero lo rechaza' : !shield?.hit ? shield?.holds ? 'el mundo entero lo rechaza' : 'pierden todos' : shield.holds ? stops : `${stops} y pierden todos`;
   finish(state, 'nuclear', 'nuclear', `{${by}} lanza el primer ataque nuclear${answer ? ` y {${answer}} responde` : ''}: ${end}.`,
-    { launch: { by, answer }, ...(shield && { shield }) });
+    { launch: { by, answer, ...(from && { from }) }, ...(shield && { shield }), ...(spared && { spared }) });
 }
 
-function judge(state, rng, teams) {
+function judge(state, rng, teams, orders) {
   const a = state.sides.attacker;
   const d = state.sides.defender;
   for (const side of SIDES) {
+    if (orders[side].nuke && silos(state, side)[orders[side].nuke] === true) return attackNuclear(state, side, orders[side].nuke);
+  }
+  for (const side of SIDES) {
     if (rng() < nuclearRisk(state, side)) return attackNuclear(state, side);
   }
+  if (emptied(d.members[0])) return finish(state, 'agresor', 'defensor_sin_gente', `{${state.defender}} pierde a tanta gente que no puede seguir: gana el atacante.`);
+  if (emptied(a.members[0])) return finish(state, 'defensor', 'atacante_sin_gente', `{${state.attacker}} pierde a tanta gente que no puede seguir: gana el defensor.`);
   if (a.morale <= 0 && d.morale <= 0) return finish(state, 'estancada', 'ambos_derrumbe', 'Los dos bandos se derrumban a la vez.');
   if (d.morale <= 0) return finish(state, 'agresor', 'defensor_rendido', 'El defensor se derrumba: gana el atacante.');
   if (a.morale <= 0) return finish(state, 'defensor', 'ofensiva_rota', 'La ofensiva se derrumba: gana el defensor.');
@@ -496,6 +506,7 @@ function cleanOrder(state, side, wanted, seen) {
   const order = { ...aiOrders(state, side, seen), ...wanted };
   for (const key of ['land', 'air', 'sea']) order[key] = clamp(Number(order[key]) || 0, 0, 1);
   if (!POSTURES.includes(order.posture)) order.posture = 'equilibrada';
+  if (!wanted) order.salvo = 'auto';
   return order;
 }
 
@@ -549,6 +560,7 @@ export function stepWeek(state, wanted = {}) {
   const lostBefore = { attacker: lostSoFar(teams.attacker), defender: lostSoFar(teams.defender) };
   const fallenBefore = fallen(state);
   const airBefore = state.airShare;
+  const salvos = SIDES.flatMap((side) => fire(state, side, orders[side].salvo));
   const combat = fight(state, orders, rng, teams);
   harm(state, fallen(state) - fallenBefore);
   if (state.struck === state.week) state.log.push({ week: state.week, text: firstStrike(state, bomb) });
@@ -563,11 +575,11 @@ export function stepWeek(state, wanted = {}) {
     state.log.push({ week: state.week, text: `{${state.attacker}} bloquea a {${state.defender}} por mar.` });
   }
   const why = morale(state, orders, lostBefore, gained, teams, bomb);
-  judge(state, rng, teams);
+  judge(state, rng, teams, orders);
   const machine = { attacker: !wanted.attacker, defender: !wanted.defender };
   closeWeek(state, machine);
   if (state.over) convene(state, machine);
-  record(state, { why, edge, ...(bomb && { bomb }) });
+  record(state, { why, edge, ...(bomb && { bomb }), ...(salvos.length && { salvos }) });
   return state;
 }
 
@@ -581,6 +593,7 @@ export function cloneState(state) {
     built: { ...m.built },
     added: { ...m.added },
     toll: { ...m.toll },
+    missiles: { ...m.missiles },
   })) });
   return {
     ...state,

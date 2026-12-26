@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createWar, playWeek, stepWeek, losses } from '../app/js/engine/campaign.js';
-import { BRANCHES, TOP, edgeOf, mastered } from '../app/js/engine/arsenal.js';
+import { BRANCHES, FIELDS, edgeOf, mastered, stageOf, topOf } from '../app/js/engine/arsenal.js';
 import { act, budget, checkedRealm, createRealm, project, settle, wait, warConfig } from '../app/js/engine/realm.js';
 import { arsenalOf, rank, worldOf } from '../app/js/engine/world.js';
 import { scout } from '../app/js/engine/scout.js';
@@ -21,18 +21,21 @@ const real = (id) => data.countries.find((c) => c.id === id);
 const NAMES = Object.keys(BRANCHES);
 const start = (you = 'PER', more = {}) => ({ ...createRealm({ you }, data), ...more });
 const whole = { share: 1, loose: 1, grown: 0 };
-const all = (level) => Object.fromEntries(NAMES.map((branch) => [branch, level]));
+const all = (level) => Object.fromEntries(NAMES.map((branch) => [branch, Math.min(level, topOf(branch))]));
 const war = (realm, target) => createWar(warConfig(realm, target, data), worldOf(data, realm));
 const me = (state) => state.sides.attacker.members[0];
 
 // -------------------------------------------------------------- research
 
-test('any country can research the seven branches, one level after another', () => {
-  assert.equal(NAMES.length, 7);
-  for (const { levels, costs } of Object.values(BRANCHES)) {
-    assert.equal(levels.length, TOP);
-    assert.ok(costs.length === TOP - 1 && costs.every((cost) => cost > 0));
+test('any country can research the eleven branches, one level after another', () => {
+  assert.equal(NAMES.length, 11);
+  for (const [branch, { levels, costs, field }] of Object.entries(BRANCHES)) {
+    assert.equal(levels.length, branch === 'fighters' ? 4 : 3);
+    assert.ok(costs.length >= 2 && costs.every((cost) => cost > 0));
+    assert.ok(FIELDS.includes(field));
+    assert.equal(stageOf(branch, levels.length), 'futurista');
   }
+  assert.equal(stageOf('nuclear', 2), 'existe hoy');
   for (const { id } of data.countries) {
     const realm = { ...createRealm({ you: id }, data), chest: 1e9 };
     for (const branch of NAMES) {
@@ -40,16 +43,21 @@ test('any country can research the seven branches, one level after another', () 
       assert.equal(level, mastered(id, data)[branch], `${id} ${branch}`);
       assert.equal(next, level + 1);
       assert.ok(price > 0 && weeks >= 52, `${id} ${branch}`);
+      // Each level costs more than the one before.
+      const prices = BRANCHES[branch].levels.map((_, i) => project({ ...realm, tech: { ...realm.tech, [branch]: i } }, branch, data)).filter((p) => p.next).map((p) => p.price);
+      assert.deepEqual(prices, [...prices].sort((a, b) => a - b));
       assert.notEqual(act(realm, { do: 'research', branch }, data), realm, `${id} ${branch}`);
     }
   }
 });
 
 test('what a country already makes counts as mastered', () => {
-  assert.deepEqual(mastered('USA', data), { fighters: 1, bombers: 1, ships: 1, land: 1, missiles: 2, shield: 1, bombs: 1 });
+  assert.deepEqual(mastered('USA', data), { fighters: 1, bombers: 1, ships: 1, land: 1, missiles: 2, shield: 1, bombs: 1, nuclear: 2, industry: 1, clean: 0, medicine: 0 });
   assert.deepEqual(mastered('PER', data), all(0));
   assert.equal(mastered('FRA', data).ships, 1);
   assert.equal(mastered('ISR', data).shield, 1);
+  // Everybody with nuclear weapons in the data has mastered them, and nobody else.
+  for (const { id, nukes } of data.countries) assert.equal(mastered(id, data).nuclear > 0, nukes > 0, id);
 });
 
 test('a programme is paid at the start, takes years and only one runs in each branch', () => {
@@ -74,7 +82,7 @@ test('a programme is paid at the start, takes years and only one runs in each br
 test('nobody researches without the money, beyond the last level or in an unknown branch', () => {
   const realm = start('PER', { chest: 10 });
   assert.equal(act(realm, { do: 'research', branch: 'fighters' }, data), realm);
-  const top = start('PER', { chest: 1e9, tech: all(TOP) });
+  const top = start('PER', { chest: 1e9, tech: all(4) });
   for (const branch of [...NAMES, 'constructor', 'otra', undefined]) assert.equal(act(top, { do: 'research', branch }, data), top);
   assert.equal(project(top, 'fighters', data).next, null);
 });
@@ -94,13 +102,18 @@ test('a country taken whole teaches what it masters', () => {
 });
 
 test('the realm that was kept before there was research goes on', () => {
-  const { tech, ruin, dead, ...old } = start('PER', { lands: { ECU: whole }, week: 60 });
+  const { tech, ruin, gone, spent, ...old } = start('PER', { lands: { ECU: whole }, week: 60 });
+  for (const table of [old.extra, old.orders]) for (const kind of Object.keys(table)) if (!['soldiers', 'tanks', 'aircraft', 'frigates', 'amphib'].includes(kind)) delete table[kind];
+  delete old.plants.missiles;
   const kept = checkedRealm(JSON.parse(JSON.stringify(old)), data);
   assert.deepEqual(arsenalOf(kept, data), all(0));
   near(budget(kept, data).total, budget(start('PER', { lands: { ECU: whole }, week: 60 }), data).total);
+  assert.deepEqual(kept.extra, start('PER').extra);
+  // It kept the part of its own people that had died.
+  near(checkedRealm({ ...old, dead: 0.1 }, data).gone.PER, 0.1 * real('PER').pop);
   const busy = act(start('PER'), { do: 'research', branch: 'missiles' }, data);
   assert.ok(checkedRealm(JSON.parse(JSON.stringify(busy)), data));
-  for (const broken of [{ tech: { ...all(0), fighters: 9 } }, { tech: { fighters: 'x' } }, { ruin: 2 }, { dead: -1 },
+  for (const broken of [{ tech: { ...all(0), fighters: 9 } }, { tech: { fighters: 'x' } }, { ruin: 2 }, { dead: -1 }, { gone: { PER: -1 } }, { gone: { XXX: 1 } }, { gone: { PER: 1e12 } }, { extra: null }, { orders: { cruise: 'x' } }, { spent: -1 },
     { works: [{ kind: 'tech', branch: 'otra', gain: 1, ready: 9 }] }, { works: [{ kind: 'tech', branch: 'ships', gain: 7, ready: 9 }] }]) {
     assert.equal(checkedRealm({ ...busy, ...broken }, data), null, JSON.stringify(broken));
   }
@@ -205,10 +218,12 @@ test('each bomb adds to the rejection of the world', () => {
 // A war that ends with a nuclear attack of `by`.
 function nuclear(realm, target, by) {
   const state = structuredClone(war(realm, target));
-  const side = by === realm.you ? 'attacker' : 'defender';
-  state.sides[side].morale = 1;
-  state.brink[side] = 1e6;
-  stepWeek(state);
+  if (by === realm.you) stepWeek(state, { attacker: { nuke: 'land' } });
+  else {
+    state.sides.defender.morale = 1;
+    state.brink.defender = 1e6;
+    stepWeek(state);
+  }
   assert.equal(state.over?.result, 'nuclear');
   assert.equal(state.over.launch.by, by);
   return state;
@@ -223,19 +238,23 @@ test('with a good shield the campaign goes on after a nuclear attack, hurt by wh
   assert.equal(after.over, null);
   const through = 1 - R.shield2;
   near(after.ruin, through);
-  near(after.dead, R.nuclearPeople * through);
+  // Those of the attack and the few of the war.
+  near(after.gone.IND, R.nuclearAtomic * through * real('IND').pop, 0.01);
   near(after.civil, 1000 * R.shield2);
   assert.ok(budget(after, data).own < 0.61 * budget(realm, data).own);
   const [then, now] = [realm, after].map((r) => worldOf(data, r).countries.find((c) => c.id === 'IND'));
   assert.ok(now.pop < then.pop && now.aircraft < 0.7 * then.aircraft);
   // India answered: Pakistan is left without most of its forces, and no land changes hands.
   assert.ok(after.left.PAK.aircraft <= R.nuclearLeft + 1e-9);
+  near(after.gone.PAK, R.nuclearAtomic * real('PAK').pop, 0.02);
   assert.deepEqual(after.lands, {});
   assert.ok(checkedRealm(JSON.parse(JSON.stringify(after)), data));
-  // The economy is built again, the dead do not come back.
+  // The economy is built again; the people take longer.
   const later = wait(after, 52 * R.rebuildYears, data);
   near(later.ruin, 0);
-  near(later.dead, after.dead);
+  const soon = wait(after, 52, data);
+  near(after.gone.IND - soon.gone.IND, R.popGrowth * (real('IND').pop - after.gone.IND), 0.01);
+  assert.equal(later.gone.IND, undefined);
 });
 
 test('the best shield stops almost everything', () => {

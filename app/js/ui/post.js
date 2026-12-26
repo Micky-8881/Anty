@@ -4,8 +4,9 @@
 import { aiOrders } from '../engine/ai.js';
 import { createTabs } from './tabs.js';
 import { STATIONS, survey } from './stations.js';
+import { effect, salvo } from './launch.js';
 import { iconUrl } from './sprites.js';
-import { escapeHtml, pct } from './format.js';
+import { escapeHtml, num, pct } from './format.js';
 
 const ACROSS = 4; // stations in a row
 
@@ -34,6 +35,7 @@ export function createPost(root, { byId, data, advance, restart, ordered, call, 
   let game = null;
   let [open] = STATIONS;
   let sure = false; // asked already whether to leave the war under way
+  let armed = false; // asked already whether to launch a nuclear attack
   let sliding = false; // an order is being set: its station is not drawn again meanwhile
   const settling = () => Boolean(game.war.peace && !game.war.peace.closed);
 
@@ -51,6 +53,7 @@ export function createPost(root, { byId, data, advance, restart, ordered, call, 
     const unfolded = [...$('#sheet').querySelectorAll('details[open]')].map((d) => d.dataset.key);
     const { scrollTop } = $('#station');
     sure = false;
+    armed = false;
     $('#sheet').innerHTML = open.show ? open.show(survey(game, { byId, data, icon: iconUrl })) : '';
     for (const key of unfolded) $(`#sheet details[data-key="${key}"]`)?.setAttribute('open', '');
     $('#station').scrollTop = scrollTop;
@@ -98,7 +101,7 @@ export function createPost(root, { byId, data, advance, restart, ordered, call, 
     $('#station').scrollTop = 0;
   });
 
-  root.addEventListener('pointerdown', ({ target }) => { sliding = Boolean(target.dataset.domain); });
+  root.addEventListener('pointerdown', ({ target }) => { sliding = Boolean(target.dataset.domain || target.dataset.salvo); });
   for (const end of ['pointerup', 'pointercancel']) {
     window.addEventListener(end, () => sliding && setTimeout(() => {
       sliding = false; // once the order has changed
@@ -106,13 +109,35 @@ export function createPost(root, { byId, data, advance, restart, ordered, call, 
     }));
   }
   root.addEventListener('input', ({ target }) => {
-    const { domain } = target.dataset;
+    const { domain, salvo: from, kind } = target.dataset;
+    if (from) {
+      fire(from, kind, Number(target.value));
+      const n = game.orders.salvo?.[from]?.n ?? 0;
+      $(`#out-salvo-${from}`).textContent = num(n);
+      $(`#salvo-${from}-note`).textContent = effect(game.war, game.side, from, { kind, n });
+    }
     if (!domain) return;
     game.orders[domain] = Number(target.value) / 100;
     $(`#out-${domain}`).textContent = pct(game.orders[domain]);
   });
+  // The missiles that are launched from a place in the coming week; with 0, only their type is kept.
+  function fire(from, kind, n) {
+    game.orders.salvo = { ...game.orders.salvo, [from]: { kind, n } };
+  }
   root.addEventListener('change', ({ target }) => {
-    if (target.name === 'posture') {
+    const { orders } = game;
+    if (target.dataset.salvoKind) {
+      // As many of the new type, if there are.
+      const from = target.dataset.salvoKind;
+      const before = orders.salvo?.[from]?.n ?? 0;
+      fire(from, target.value, 1);
+      fire(from, target.value, Math.min(before, salvo(game.war, game.side, orders, from).most));
+      sheet();
+    } else if (target.name === 'nuke-from') {
+      if (!orders.nuke) return; // it is read when the order is given
+      orders.nuke = target.value;
+    } else if (target.dataset.salvo) sheet();
+    else if (target.name === 'posture') {
       game.orders.posture = target.value;
       sheet();
     } else if (!target.dataset.domain) return;
@@ -138,6 +163,18 @@ export function createPost(root, { byId, data, advance, restart, ordered, call, 
         break;
       case 'bomb':
         orders.bomb = !orders.bomb;
+        sheet();
+        ordered();
+        break;
+      case 'nuke':
+        // Nobody launches one with a single touch.
+        if (orders.nuke) delete orders.nuke;
+        else if (armed) orders.nuke = $('input[name="nuke-from"]:checked').value;
+        else {
+          armed = true;
+          $('#nuke').textContent = 'Toca otra vez para dar la orden';
+          return;
+        }
         sheet();
         ordered();
         break;

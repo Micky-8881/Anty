@@ -16,6 +16,6 @@ export function harm(state, fallen) {
     const overhead = sum(state.sides[other(side)].members, (m) => m.airNow) * enemyAir;
     // The front is always in the country that is attacked.
     const front = member.id === state.defender ? R.civilGround * fallen : 0;
-    member.toll.civilians += member.urban * (R.civilAir * overhead + front);
+    member.toll.civilians = Math.min(member.pop, member.toll.civilians + member.urban * (R.civilAir * overhead + front));
   }
 }

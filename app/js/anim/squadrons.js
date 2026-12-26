@@ -2,7 +2,7 @@
 // forces is which. Pure.
 import { dist, between, shifted } from './paths.js';
 
-export const FIGHTERS = new Set(['stealth', 'heavy', 'light', 'delta']);
+export const FIGHTERS = new Set(['stealth', 'sixth', 'seventh', 'eighth', 'heavy', 'light', 'delta']);
 const SUPPORT = ['radar', 'tanker', 'drone'];
 const REAR = new Set(['bomber', 'wing']); // they fly from the base furthest from the front
 const RAD = Math.PI / 180;

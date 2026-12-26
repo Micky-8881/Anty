@@ -11,7 +11,7 @@ export const TINTS = {
   dark: ['#3b5168', '#1d2c3b', '#0a1119'],
 };
 // Wing span of an aircraft and length of the others, in px.
-export const SIZE = { heavy: 25, stealth: 22, delta: 21, light: 20, bomber: 40, wing: 42, attack: 23, radar: 37, tanker: 41,
+export const SIZE = { heavy: 25, stealth: 22, sixth: 28, seventh: 29, eighth: 30, delta: 21, light: 20, bomber: 40, wing: 42, attack: 23, radar: 37, tanker: 41,
   drone: 26, heli: 21, carrier: 54, destroyer: 33, frigate: 27, amphib: 33, cargo: 33, sub: 42, missileSub: 54,
   tank: 24, truck: 21 };
 const FULL = 2 * Math.PI;
@@ -379,6 +379,64 @@ export function drawRunway(c, x, y, side, scale = 1) {
   c.restore();
 }
 
+const SMOKE = ['rgba(96, 88, 80, 0.85)', 'rgba(150, 146, 140, 0.6)', 'rgba(214, 220, 224, 0.4)', null]; // by the level of clean energy
+const WALLS = { civil: ['#ffffff', '#dbe6ee', '#9db3c4'], old: ['#c0916f', '#966a50', '#5e4132'], arms: ['#a9bccb', '#6f879b', '#435668'] };
+
+/**
+ * A factory of the empire on the map, 26 px wide: `kind` is 'civil', 'old' or 'arms', `clean` the level of
+ * its energy (0 to 3), which takes away its smoke, and `rising` one that is being built.
+ */
+export function drawFactory(c, x, y, { kind = 'civil', clean = 0, rising = false, scale = 1 } = {}) {
+  const [light, middle, shade] = WALLS[kind];
+  c.save();
+  c.translate(x, y);
+  c.scale(scale, scale);
+  c.lineJoin = 'round';
+  const smoke = kind === 'old' ? SMOKE[Math.min(1, clean)] : SMOKE[Math.min(3, clean + 1)];
+  if (smoke && !rising) {
+    c.fillStyle = smoke;
+    for (const [px, py, r] of [[8.4, -15, 2.4], [10.6, -18.6, 3.2], [14, -22, 4], ...(kind === 'old' ? [[4, -14, 2.2], [6, -18, 3], [9, -23, 4]] : [])]) {
+      disc(c, px, py, r);
+      c.fill();
+    }
+  }
+  c.globalAlpha = rising ? 0.62 : 1;
+  const shape = [[-13, 7], [-13, -2], [-7.6, -6.4], [-7.6, -2], [-2.2, -6.4], [-2.2, -2], [3.2, -6.4], [3.2, -12], [6, -12], [6, -4], [7.4, -4], [7.4, -12], [10.2, -12], [10.2, -4], [13, -4], [13, 7]];
+  outline(c, shape, 1);
+  c.strokeStyle = INK;
+  c.lineWidth = 2.4;
+  c.stroke();
+  const wall = c.createLinearGradient(0, -12, 0, 7);
+  [light, middle, shade].forEach((tone, i) => wall.addColorStop(i / 2, tone));
+  c.fillStyle = wall;
+  c.fill();
+  c.fillStyle = rising ? INK : '#fff2b8';
+  for (const wx of [-10.6, -5.4, -0.2, 5, 10]) c.fillRect(wx - 1.1, 1, 2.2, 2.6);
+  c.globalAlpha = 1;
+  if (rising) {
+    // A crane over it.
+    c.strokeStyle = '#ffc34d';
+    c.lineWidth = 1.6;
+    segments(c, [[[-9, 7], [-9, -16]], [[-13, -14], [7, -14]], [[3, -14], [3, -8]]], 1);
+  } else if (clean && kind !== 'arms') {
+    // Solar panels, a wind turbine and, with fusion, its ring of light.
+    c.fillStyle = '#2f7fd0';
+    for (const px of [-11.6, -6.2, -0.8]) outline(c, [[px, -3.2], [px + 3.6, -6], [px + 3.6, -4.4], [px, -1.6]], 1), c.fill();
+    if (clean > 1) {
+      c.strokeStyle = '#ffffff';
+      c.lineWidth = 1.3;
+      segments(c, [[[-16, 7], [-16, -8]], ...[0, 2.1, 4.2].map((t) => [[-16, -8], [-16 + 6 * Math.sin(t), -8 - 6 * Math.cos(t)]])], 1);
+    }
+    if (clean > 2) {
+      c.strokeStyle = '#8df0ff';
+      c.lineWidth = 1.8;
+      disc(c, 0, 2.2, 3.4);
+      c.stroke();
+    }
+  }
+  c.restore();
+}
+
 // The signs of the stations that have no silhouette.
 const SIGNS = {
   chief(c) {
@@ -425,6 +483,23 @@ const SIGNS = {
     c.quadraticCurveTo(-9.4, 5.4, -9, -7.6);
     c.quadraticCurveTo(-4, -8, 0, -11);
     c.fill();
+  },
+  factory(c) {
+    outline(c, [[-11, 9], [-11, -1], [-5.6, -5.4], [-5.6, -1], [-0.2, -5.4], [-0.2, -1], [5, -5.4], [5, -10.5], [9, -10.5], [9, 9]], 1);
+    c.fill();
+  },
+  leaf(c) {
+    c.beginPath();
+    c.moveTo(9, -9.5);
+    c.quadraticCurveTo(-10, -9, -8.6, 3);
+    c.quadraticCurveTo(-7.6, 9.4, -1, 8.4);
+    c.quadraticCurveTo(9.6, 6.6, 9, -9.5);
+    c.fill();
+    segments(c, [[[-7, 6.4], [-11, 10.6]]], 1);
+  },
+  medicine(c) {
+    c.fillRect(-3.2, -10, 6.4, 20);
+    c.fillRect(-10, -3.2, 20, 6.4);
   },
   burst(c) {
     outline(c, Array.from({ length: 20 }, (_, i) => [(i % 2 ? 5.2 : 11.4) * Math.cos((i * Math.PI) / 10), (i % 2 ? 5.2 : 11.4) * Math.sin((i * Math.PI) / 10)]), 1);
