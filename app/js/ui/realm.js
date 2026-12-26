@@ -1,12 +1,13 @@
 // The government of a campaign: what comes in and goes out, the factories, the
 // army, the research, the next target and what has been conquered. It takes the place of the
 // command post while there is peace.
-import { act, ARMS, begun, budget, capacity, delay, fears, limits, missing, plantPrice, price, prize, warConfig, watch } from '../engine/realm.js';
+import { act, ARMS, begun, budget, capacity, delay, fears, limits, mindPrice, missing, plantPrice, price, prize, warConfig, watch } from '../engine/realm.js';
 import { R } from '../engine/params.js';
 import { scout } from '../engine/scout.js';
 import { BRANCHES, FIELDS, STOPS } from '../engine/arsenal.js';
 import { emissions } from '../engine/planet.js';
-import { arsenalOf, indexed, isWhole, rank, soldiers, soldierCost, yieldOf } from '../engine/world.js';
+import { scientists } from '../engine/atom.js';
+import { arsenalOf, caught, indexed, isWhole, rank, soldiers, soldierCost, yieldOf } from '../engine/world.js';
 import { createTabs } from './tabs.js';
 import { iconUrl } from './sprites.js';
 import { big, decimal, dollars, escapeHtml, list, num, pct, pct1, span, withNames } from './format.js';
@@ -71,7 +72,7 @@ export function createRealmPanel(root, { data, act: decide, pass, aim, attack, a
   const $ = (selector) => root.querySelector(selector);
   let game = null; // { realm, world, target, kept }
   let open = 'money';
-  let sure = false; // asked already whether to leave the campaign
+  let sure = ''; // what has been asked once: whether to leave the campaign or to give up the bomb
   let said = ''; // what the last decision did
   let known = new Map(); // target → what its quick wars say
   let about = ''; // the state of the realm those wars are about
@@ -107,6 +108,10 @@ export function createRealmPanel(root, { data, act: decide, pass, aim, attack, a
       const n = Math.round(part * limits(realm, data).dismiss);
       return { move: { do: 'dismiss', n }, says: num(n), note: `Ahorras ${dollars(n * soldierCost(indexed(data).byId[realm.you], data))} al año.` };
     },
+    train({ realm }, part) {
+      const n = Math.round(part * limits(realm, data).train);
+      return { move: { do: 'train', n }, says: num(n), note: `Cuesta ${dollars(n * mindPrice(realm, data))}. Listos en ${R.mindYears} años.` };
+    },
   };
   for (const kind of Object.keys(MADE)) {
     levers[`plant-${kind}`] = ({ realm }, part) => {
@@ -139,7 +144,7 @@ export function createRealmPanel(root, { data, act: decide, pass, aim, attack, a
   // What is being built or is on its way.
   function pending(kinds, { orders = false, title = 'h4' } = {}) {
     const { realm } = game;
-    const NAMES = { civil: (n) => `Industria civil: +${dollars(n)} de producción al año`, soldiers: (n) => `${num(n)} soldados en formación`,
+    const NAMES = { civil: (n) => `Industria civil: +${dollars(n)} de producción al año`, soldiers: (n) => `${num(n)} soldados en formación`, minds: (n) => `${num(n)} científicos en formación`,
       tanks: (n) => `Fábrica: +${num(n)} tanques al año`, aircraft: (n) => `Fábrica: +${num(n)} cazas al año`, ships: (n) => `Astillero: +${num(n)} buques al año`,
       missiles: (n) => `Fábrica: +${num(n)} misiles al año` };
     const works = realm.works.filter(({ kind }) => kinds.includes(kind)).sort((a, b) => a.ready - b.ready)
@@ -183,9 +188,11 @@ export function createRealmPanel(root, { data, act: decide, pass, aim, attack, a
   // The people of the country and what the wars have taken from it.
   function people({ realm, world }) {
     const me = indexed(world).byId[realm.you];
+    const { total, year, known: published } = scientists(realm, data);
     const gone = Object.entries(realm.gone).filter(([, n]) => n >= 1).sort((a, b) => b[1] - a[1]);
     return `<h3>Habitantes</h3>
       <dl class="rows">${row('Viven en tu país', big(me.pop), realm.wars.length ? 'con lo conquistado' : '')}
+        ${row('Científicos', num(Math.floor(total)), published ? `Banco Mundial, ${year}` : 'cálculo del juego, sin dato publicado')}
         ${gone.slice(0, 6).map(([id, n]) => row(`Muertos que le faltan a ${flagged(byIdReal(id))}`, big(Math.round(n)), `el ${pct1(n / byIdReal(id).pop)} de su gente`)).join('')}</dl>
       ${hint(`Cada muerto se resta de la población del país: con menos gente hay menos dinero y menos soldados. Vuelve a crecer un ${pct1(R.popGrowth)} al año. En una guerra, un país que pierde al ${pct(R.peopleLimit)} de su gente no puede seguir.`)}`;
   }
@@ -206,7 +213,7 @@ export function createRealmPanel(root, { data, act: decide, pass, aim, attack, a
 
   const pages = {
     money({ realm }) {
-      const { own, lands, civil, upkeep, sanctions, total } = budget(realm, data);
+      const { own, lands, civil, upkeep, sanctions, nuclear, total } = budget(realm, data);
       const most = limits(realm, data);
       const made = capacity(realm, data);
       const minus = (x) => (x > 0 ? `−${dollars(x)}` : '0 US$');
@@ -215,7 +222,8 @@ export function createRealmPanel(root, { data, act: decide, pass, aim, attack, a
       return `<h3>Tu dinero</h3>
         <dl class="rows"><div class="total"><dt>En caja</dt><dd id="chest">${dollars(realm.chest)}</dd></div>
           ${row('Tu país', dollars(own))}${lands > 0 ? row('Tierra conquistada', dollars(lands)) : ''}${civil > 0 ? row('Industria civil', dollars(civil)) : ''}
-          ${upkeep > 0 ? row('Soldados nuevos', minus(upkeep)) : ''}${sanctions > 0 ? row('Sanciones', minus(sanctions)) : ''}
+          ${upkeep > 0 ? row('Soldados nuevos', minus(upkeep)) : ''}${sanctions > 0 ? row('Sanciones', minus(sanctions), nuclear > 0 ? 'por el rechazo mundial' : '') : ''}
+          ${nuclear > 0 ? row('Sanciones', minus(nuclear), 'por tus armas nucleares') : ''}
           <div class="total"><dt>Cada año</dt><dd id="income">${total < 0 ? minus(-total) : dollars(total)}</dd></div></dl>
         ${realm.ruin > 0 ? `<p class="error">El ataque nuclear destruyó parte de tu economía: aún falta por rehacer el ${pct(realm.ruin)}, unos ${span(realm.ruin * R.rebuildYears)}.</p>` : ''}
         ${total < 0 ? '<p class="error">Gastas más de lo que entra: si la caja se vacía, se irán soldados.</p>' : ''}
@@ -248,6 +256,7 @@ export function createRealmPanel(root, { data, act: decide, pass, aim, attack, a
         ${lever({ id: 'recruit', label: 'Reclutar', most: most.recruit, button: 'Reclutar', none: realm.chest < 1 ? 'No hay dinero en la caja.' : 'Ya hay tanta gente en formación o en filas como el país puede dar.' })}
         ${most.dismiss > 0 ? lever({ id: 'dismiss', label: 'Licenciar a los nuevos', most: most.dismiss, button: 'Licenciar', none: '' }) : ''}
         ${pending(['soldiers'], { orders: true, title: 'h3' })}
+        ${caught(realm) ? '<p class="error">Nadie te vende armas: tus armas nucleares están sancionadas. Solo llega lo que hacen tus fábricas.</p>' : ''}
         <h3>Tanques</h3>
         ${buying('tanks')}
         ${Object.keys(GROUPS).map(shop).join('')}
@@ -257,7 +266,8 @@ export function createRealmPanel(root, { data, act: decide, pass, aim, attack, a
         ${hint(`Los precios de los tanques, los cazas de hoy, los buques, los misiles y las ojivas salen de compras reales. Importar cuesta ${decimal(R.importFactor)} veces más que fabricar; nadie vende misiles ni ojivas.`)}`;
     },
 
-    lab: ({ realm }) => labPage(realm, data, iconUrl, field),
+    lab: ({ realm }) => labPage(realm, data, iconUrl, field, `${lever({ id: 'train', label: 'Formar científicos', most: limits(realm, data).train, button: 'Formar',
+      none: realm.works.some(({ kind }) => kind === 'minds') ? 'Ya se forman tantos como puede enseñar tu país.' : `Formar a uno cuesta ${dollars(mindPrice(realm, data))}: no alcanza, o no hay quien enseñe.` })}${pending(['minds'])}`),
 
     targets({ realm, world, target }) {
       const { byId } = indexed(world);
@@ -324,8 +334,8 @@ export function createRealmPanel(root, { data, act: decide, pass, aim, attack, a
     if (!found.way) return '<p class="error">Tu ejército no tiene camino por tierra ni por mar: solo podrías bombardear. Conquista antes un país que tenga frontera con él.</p>';
     return `${meter('Probabilidad de ganar', pct(found.win), found.win)}
       ${found.stuck > 0.5 ? `<p class="error">En ${pct(found.stuck)} de las guerras no llegas a desembarcar: está lejos de tu aviación o te faltan buques de asalto anfibio.</p>` : ''}
-      ${hint(`En ${found.runs} guerras rápidas: unas ${num(found.weeks)} semanas y ${num(found.soldiers)} bajas de tu bando. Se rinde del todo en ${pct(found.annex)}${
-    found.nuclear > 0 ? ` y acaba en guerra nuclear en ${pct(found.nuclear)}${STOPS[arsenalOf(game.realm, data).shield] >= R.shieldHolds ? ', que tu escudo aguanta' : ''}` : ''}.`)}`;
+      ${hint(`En ${found.runs} guerras rápidas: unas ${num(found.weeks)} semanas y ${num(found.soldiers)} bajas de tu bando. Si ganas, te lo anexionas entero sin que tenga que firmar${
+    found.nuclear > 0 ? `. Acaba en guerra nuclear en ${pct(found.nuclear)}${STOPS[arsenalOf(game.realm, data).shield] >= R.shieldHolds ? ', que tu escudo aguanta' : ''}` : ''}.`)}`;
   }
 
   // Quick wars against the target and then the others on the list, a few at a time.
@@ -361,7 +371,7 @@ export function createRealmPanel(root, { data, act: decide, pass, aim, attack, a
     const body = $('#realm-body');
     const focus = body.contains(document.activeElement) ? document.activeElement.id : null;
     const { scrollTop } = body;
-    sure = false;
+    sure = '';
     const now = JSON.stringify([realm.week, realm.wars.length, realm.extra, realm.alarm, realm.tech, realm.gone]);
     if (now !== about) {
       about = now;
@@ -430,10 +440,18 @@ export function createRealmPanel(root, { data, act: decide, pass, aim, attack, a
       case 'attack': attack(); break;
       case 'afresh':
         // A campaign is not left with a single touch.
-        if (sure || game.realm.over || !begun(game.realm)) afresh();
+        if (sure === 'afresh' || game.realm.over || !begun(game.realm)) afresh();
         else {
-          sure = true;
+          sure = 'afresh';
           button.textContent = 'Toca otra vez para dejar esta campaña';
+        }
+        break;
+      case 'disarm':
+        // Nor is a programme that has been paid for.
+        if (sure === 'disarm') decide({ do: 'disarm' });
+        else {
+          sure = 'disarm';
+          button.textContent = 'Toca otra vez para renunciar: pierdes lo gastado';
         }
         break;
       default:

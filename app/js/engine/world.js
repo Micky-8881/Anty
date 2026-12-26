@@ -21,6 +21,8 @@ export function indexed({ countries }) {
   return tables.get(countries);
 }
 
+/** Whether the world knows that it makes nuclear weapons of its own and has put sanctions on it (atom.js). */
+export const caught = ({ found }) => (found ?? null) !== null;
 export const isWhole = (land) => land.share >= WHOLE;
 /** The countries that are his to cross: whole or most of them. */
 export const landsOf = ({ lands }) => Object.keys(lands).filter((id) => lands[id].share >= R.holdLeast);
@@ -68,12 +70,12 @@ export const civilWorth = (realm, data) => 1 + R.techCivil * automated(realm, da
 
 /**
  * What each kind of factory builds in a year for the player: { own, abroad } (abroad: what can be imported;
- * nobody sells missiles or warheads). Those of ships count in frigates and those of missiles in cruise missiles.
+ * nobody sells missiles or warheads, nor any arms to who has been caught making its own bomb). Those of ships count in frigates and those of missiles in cruise missiles.
  */
 export function capacity(realm, data) {
   const { byId } = indexed(data);
   const home = { ...builds(byId[realm.you], data.industry?.[realm.you]), missiles: R.missileYear, warheads: R.warheadYear };
-  const open = 1 - realm.alarm / 100; // sanctions close the market
+  const open = caught(realm) ? 0 : 1 - realm.alarm / 100; // sanctions close the market
   const abroad = { tanks: R.importTanks, aircraft: R.importAircraft, ships: R.importShips, missiles: 0, warheads: 0 };
   const more = 1 + R.techMore * automated(realm, data);
   return Object.fromEntries(Object.keys(home).map((kind) => [kind, {

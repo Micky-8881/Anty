@@ -60,7 +60,7 @@ SOURCES = {
     "price-warhead": {"name": "Military Times: programa de la bomba B61-12 (8.250 M US$; Stimson cuenta unas 480)", "year": 2016,
                       "url": "https://www.militarytimes.com/news/2016/10/19/updated-b61-nuclear-bomb-to-cost-8-25-billion/",
                       "license": "según prensa"},
-    "tech-nuclear-us": {"name": "Brookings: Proyecto Manhattan (1.890 M US$ de 1945)", "year": 1998,
+    "tech-nuclear-us": {"name": "Brookings: Proyecto Manhattan (20.000 M US$ de 1996)", "year": 1998,
                         "url": "https://www.brookings.edu/the-costs-of-the-manhattan-project/", "license": "según el autor"},
     "tech-nuclear-1": {"name": "CNBC: programa nuclear de Corea del Norte (de 1.000 a 3.000 M US$ según Corea del Sur)", "year": 2017,
                          "url": "https://www.cnbc.com/2017/07/20/less-than-one-aircraft-carrier-the-cost-of-north-koreas-nukes.html",

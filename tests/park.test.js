@@ -21,7 +21,7 @@ import { SIZE } from '../app/js/ui/sprites.js';
 import * as topojson from 'topojson-client';
 
 const load = (name) => JSON.parse(readFileSync(new URL(`../app/data/${name}.json`, import.meta.url), 'utf8'));
-const data = Object.fromEntries(['countries', 'bases', 'points', 'treaties', 'industry', 'sea', 'airbases', 'air', 'posts', 'tech', 'context', 'climate', 'world']
+const data = Object.fromEntries(['countries', 'bases', 'points', 'treaties', 'industry', 'sea', 'airbases', 'air', 'posts', 'tech', 'context', 'climate', 'science', 'world']
   .map((name) => [name, load(name)]));
 data.land = createLand(data, topojson);
 const start = (you, { tech = {}, extra = {}, ...more } = {}) => {
@@ -141,10 +141,34 @@ test('all that can be bought has a name, a picture and a group, and says what it
   for (const shape of ['sixth', 'seventh', 'eighth']) assert.ok(UNITS[shape]);
 });
 
+test('the page of the nuclear programme says what it asks for, what it risks and what it costs', () => {
+  const page = (you, more) => labPage(start(you, more), data, (x) => x, 'Nuclear');
+  const work = { kind: 'tech', branch: 'nuclear', gain: 1, ready: 200 };
+  const [free, secret, known, armed, india] = [page('BRA', { chest: 1e6 }), page('BRA', { works: [work] }), page('BRA', { works: [work], found: 3 }),
+    page('BRA', { tech: { nuclear: 1 }, found: 3 }), page('IND')];
+  assert.match(free, /Tienes 192\.\d{3} \(Banco Mundial, 2014\)/);
+  assert.match(free, /Si empiezas, cada año hay un 25\s% de que te descubran[\s\S]*como a Irán: pierdes el 20\s% de tus ingresos/);
+  assert.doesNotMatch(free, /id="research-nuclear"[^>]*disabled/);
+  assert.doesNotMatch(free, /id="disarm"/);
+  assert.match(secret, /Tu programa es secreto/);
+  assert.match(known, /Han descubierto tu programa nuclear: las sanciones te quitan [\s\S]*nadie te vende armas[\s\S]*bombardeen tus instalaciones/);
+  assert.match(armed, /El mundo sabe que tienes armas nucleares/);
+  assert.doesNotMatch(armed, /bombardeen/);
+  for (const html of [secret, known, armed]) assert.match(html, /id="disarm"/);
+  assert.match(india, /ya tenía armas nucleares antes de la campaña: no le imponen sanciones/);
+  assert.doesNotMatch(india, /id="disarm"/);
+  for (const html of [free, secret, known, armed, india]) assert.doesNotMatch(html, /NaN|undefined|Infinity/);
+});
+
 test('the research page shows a field at a time with all its branches', () => {
   const pages = Object.fromEntries(['Armas', 'Nuclear', 'Civil'].map((field) => [field, labPage(start('PER', { chest: 1e6 }), data, (x) => x, field)]));
   assert.match(pages.Armas, /Caza de 8\.ª generación<small>futurista/);
   assert.match(pages.Nuclear, /Investigar «Bomba atómica»[\s\S]*Permite comprar ojivas nucleares/);
+  // Peru has the money here, but not the people.
+  assert.match(pages.Nuclear, /<li class="met"><strong>Dinero: [\s\S]*<li class="unmet"><strong>Científicos: 28\.000<span>te falta/);
+  assert.match(pages.Nuclear, /cálculo del juego: tu país no publica la cifra/);
+  assert.match(pages.Nuclear, /id="research-nuclear"[^>]*disabled/);
+  assert.match(pages.Nuclear, /Hoy \d\d de los 197 países tienen los 28\.000 científicos/);
   assert.match(pages.Civil, /Energía de fusión/);
   assert.equal(Object.values(pages).reduce((sum, html) => sum + html.match(/class="levels"/g).length, 0), 11);
   for (const html of Object.values(pages)) assert.doesNotMatch(html, /NaN|undefined/);

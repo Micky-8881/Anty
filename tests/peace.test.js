@@ -243,10 +243,45 @@ test('in a campaign, a country that surrenders can be taken whole, without a tre
   assert.equal(play(state, 'attacker', { do: 'anexar' }, data).state.peace.land, 1);
 });
 
-test('it cannot be taken whole in a war of its own, by who loses, from afar or without enough of it', () => {
-  for (const state of [conquered({ conquest: false }), conquered({ control: 0.05 }), conquered({ cause: 'paz_impuesta', control: 0.2 })]) {
-    assert.ok(!state.peace?.annex);
+test('whoever wins the war of a campaign takes the country, however it won and whatever it occupies', () => {
+  for (const setup of [{ control: 0 }, { control: 0.05 }, { control: 0.67, cause: 'territorio' }, { cause: 'paz_impuesta', control: 0 }, { cause: 'defensor_sin_gente' }]) {
+    const state = conquered(setup);
+    assert.equal(state.peace.annex, true, JSON.stringify(setup));
+    assert.deepEqual([outcome(negotiate(state, 'attacker', { do: 'anexar' }).state).land], [1]);
+  }
+});
+
+test('a treaty that is refused does not take the victory away', () => {
+  let state = conquered();
+  let noes = 0;
+  for (let i = 0; i < 40 && noes < R.peaceRounds; i++) {
+    state = conquered();
+    state.seed = i;
+    for (noes = 0; noes < R.peaceRounds; noes++) {
+      const { state: next, accepted } = negotiate(state, 'attacker', { do: 'paz', land: 0.13 - noes * 0.01 });
+      if (accepted) break;
+      state = next;
+    }
+  }
+  assert.equal(noes, R.peaceRounds);
+  assert.equal(state.peace.closed, false);
+  assert.equal(negotiate(state, 'attacker', { do: 'paz', land: 0.01 }).state, state); // no more talks
+  assert.equal(negotiate(state, 'attacker', { do: 'anexar' }).state.peace.land, 1);
+});
+
+test('it cannot be taken whole in a war of its own, by who loses or after a truce', () => {
+  const truce = conquered();
+  Object.assign(truce, { over: { result: 'alto_el_fuego', cause: 'agotamiento', reason: 'Fin.' } });
+  convene(truce, { attacker: false, defender: true });
+  for (const state of [conquered({ conquest: false }), truce]) {
+    assert.ok(state.peace && !state.peace.annex);
     assert.equal(negotiate(state, 'attacker', { do: 'anexar' }).state, state);
   }
   assert.equal(negotiate(conquered(), 'defender', { do: 'anexar' }).accepted, false);
+});
+
+test('a computer that wins a war of a campaign takes the country at once', () => {
+  const state = conquered();
+  convene(state, { attacker: true, defender: true });
+  assert.deepEqual([state.peace.closed, state.peace.signed, state.peace.land], [true, false, 1]);
 });

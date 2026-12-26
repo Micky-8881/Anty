@@ -37,7 +37,7 @@ import { createStore, pack, unpack } from './ui/store.js';
 import { escapeHtml, withIndustry, withNames } from './ui/format.js';
 
 const FILES = ['countries', 'bases', 'points', 'treaties', 'context', 'sources', 'world',
-  'industry', 'sea', 'airbases', 'air', 'posts', 'tech', 'climate'];
+  'industry', 'sea', 'airbases', 'air', 'posts', 'tech', 'climate', 'science'];
 const BYTES = 1_735_000; // of all of them, more or less: to show how much has arrived
 const PHONE = 700; // px of a map that takes fewer icons
 const $ = (selector) => document.querySelector(selector);
@@ -98,6 +98,7 @@ async function main() {
   let told = null; // the war that card is about
   let lineup = ''; // who is on each side in the cards on the screen
   let proposed = 0; // land on the peace table
+  let taking = false; // it is taken without asking for a signature
   let launched = { war: null, plan: null }; // the nuclear attack that ends the war on the map
   let realm = null; // the campaign, kept aside while another mode is played
   let fighting = false; // one of its wars is under way
@@ -221,8 +222,8 @@ async function main() {
       if (war.peace.closed) $('#ending').focus({ preventScroll: true });
       else peace.focus();
     },
-    preview(land) {
-      proposed = land;
+    preview(land, free) {
+      [proposed, taking] = [land, free];
       const deal = border();
       globe.propose(deal);
       explain(deal);
@@ -345,7 +346,7 @@ async function main() {
     if (!seen.peace) return null;
     const { closed, signed, land } = seen.peace;
     const found = frontier(seen, world, closed ? land : proposed);
-    return found && { ...found, stage: !closed ? 'talks' : signed ? 'signed' : 'held' };
+    return found && { ...found, stage: !closed ? (taking ? 'taken' : 'talks') : signed ? 'signed' : 'held' };
   }
 
   // The part of the map that the panels leave free.

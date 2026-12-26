@@ -242,7 +242,7 @@ export function createGlobe(elements, { countries, world, bases, land, ground: i
     const { deal } = view;
     if (deal && deal.id === country.id && deal.entry.some((spot) => dist(spot, at) <= deal.km)) {
       const taker = byId[deal.side === 'attacker' ? view.attackerId : view.defenderId].name;
-      return [country.name, `${{ talks: `Pasaría a ${taker}`, signed: `Cedido a ${taker}`, held: `Ocupado por ${taker}, sin tratado` }[deal.stage]}: ${
+      return [country.name, `${{ talks: `Pasaría a ${taker}`, taken: `Será de ${taker}`, signed: `Cedido a ${taker}`, held: `Ocupado por ${taker}, sin tratado` }[deal.stage]}: ${
         pct1(deal.share)} del país.`];
     }
     const mine = view.lands?.find((held) => held.id === country.id);
@@ -326,7 +326,7 @@ export function createGlobe(elements, { countries, world, bases, land, ground: i
       } else if (recentre) look('front');
       else draw();
     },
-    /** Another border on the table: what frontier() says of it and its `stage` ('talks', 'signed' or 'held'), or null. */
+    /** Another border on the table: what frontier() says of it and its `stage` ('talks', 'taken', 'signed' or 'held'), or null. */
     propose(deal) {
       if (!view) return;
       view.deal = deal;

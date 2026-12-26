@@ -12,9 +12,10 @@ import { scout } from '../app/js/engine/scout.js';
 import { epilogue, briefing } from '../app/js/ui/briefing.js';
 import { pack, unpack } from '../app/js/ui/store.js';
 import { R } from '../app/js/engine/params.js';
+import { needed } from '../app/js/engine/atom.js';
 
 const load = (name) => JSON.parse(readFileSync(new URL(`../app/data/${name}.json`, import.meta.url), 'utf8'));
-const data = Object.fromEntries(['countries', 'bases', 'points', 'treaties', 'industry', 'sea', 'tech', 'context', 'air', 'climate']
+const data = Object.fromEntries(['countries', 'bases', 'points', 'treaties', 'industry', 'sea', 'tech', 'context', 'air', 'climate', 'science']
   .map((name) => [name, load(name)]));
 const near = (a, b, tolerance = 1e-6) => assert.ok(Math.abs(a - b) <= tolerance * Math.max(1, Math.abs(b)), `${a} != ${b}`);
 const real = (id) => data.countries.find((c) => c.id === id);
@@ -183,11 +184,13 @@ test('the missiles that are left go back to the country, and the quick wars use 
 
 const nuclear = (you, level = 1, warheads = 20, more = {}) => start(you, { tech: { nuclear: level }, extra: { warheads }, ...more });
 
-test('any country can make its own nuclear weapons, and the world rejects it', () => {
-  const realm = start('PER', { chest: 1e6 });
+test('who has the money and the people can make its own nuclear weapons, and the world rejects it', () => {
+  assert.equal(act(start('PER', { chest: 1e6 }), { do: 'research', branch: 'nuclear' }, data).works.length, 0); // too few scientists
+  const realm = start('PER', { chest: 1e6, minds: needed(1) });
   const { ready } = act(realm, { do: 'research', branch: 'nuclear' }, data).works[0];
-  const done = wait(act(realm, { do: 'research', branch: 'nuclear' }, data), ready, data);
-  assert.ok(done.alarm > R.nuclearAlarm - 1);
+  const done = wait(act(realm, { do: 'research', branch: 'nuclear' }, data), ready + 6 * R.atomSetback * 52, data);
+  assert.equal(done.tech.nuclear, 1);
+  assert.ok(done.log.some(({ text }) => text.includes(`el rechazo mundial sube ${R.nuclearAlarm}`)));
   assert.equal(row(done).nukes ?? 0, 0);
   const bought = wait(act(done, { do: 'buy', kind: 'warheads', n: 10 }, data), 53, data);
   assert.equal(row(bought).nukes, 10);

@@ -58,7 +58,7 @@ export function strike({ war, side, orders, name, foe }) {
   const [me] = war.sides[side].members;
   const ways = silos(war, side);
   const title = '<h4>Tu ataque nuclear</h4>';
-  if (!ways.land) return `${title}<p class="hint">No tienes ojivas. Investiga la bomba atómica en «Tecnología» y cómpralas en «Ejército»: cualquier país puede.</p>`;
+  if (!ways.land) return `${title}<p class="hint">No tienes ojivas. Investiga la bomba atómica en «Tecnología», que pide dinero y científicos, y cómpralas en «Ejército».</p>`;
   const answer = answerer(war, side);
   const holds = me.shield >= R.shieldHolds;
   const enemy = war.sides[side === 'attacker' ? 'defender' : 'attacker'].members[0];

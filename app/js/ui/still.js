@@ -326,7 +326,7 @@ export function createStill({ byId, land, outlines, bases }) {
         return covered(icons) + 5 * covered(shields) + 9 * covered(names.map((n) => n.box));
       };
       const whole = deal?.stage === 'held' && deal.share >= 1;
-      const held = agreed ? share(c, camera, agreed, agreed.share, agreed.stage === 'signed' ? 'Cedido' : 'Se cedería', free, covers)
+      const held = agreed ? share(c, camera, agreed, agreed.share, { signed: 'Cedido', taken: 'Tuyo:' }[agreed.stage] ?? 'Se cedería', free, covers)
         : share(c, camera, scene.occupied, scene.occupied.share[1], whole ? 'Anexionado' : deal ? 'Sin tratado' : 'Ocupado', free, covers);
       if (plain) return { spots, names, held };
 

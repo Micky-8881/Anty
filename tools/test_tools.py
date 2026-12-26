@@ -592,6 +592,35 @@ class ClimateTests(unittest.TestCase):
         self.assertGreater(sum(found["co2"].values()), 0.9 * found["world"])
 
 
+class ScienceTests(unittest.TestCase):
+    def test_only_the_countries_of_the_game_with_a_recent_figure(self):
+        import science
+
+        def row(cid, date, value):
+            return {"countryiso3code": cid, "date": date, "value": value}
+
+        rows = [row("CHL", "2022", 717.64), row("SYC", "2005", 150.0), row("PER", "2024", None), row("WLD", "2018", 1400.0)]
+        self.assertEqual(science.build(rows, {"CHL", "SYC", "PER"}), {"CHL": [717.6, 2022]})
+
+    def test_the_figures_are_those_of_the_world_bank(self):
+        with open(os.path.join(DATA, "science.json"), encoding="utf-8") as handle:
+            found = json.load(handle)
+        with open(os.path.join(DATA, "countries.json"), encoding="utf-8") as handle:
+            people = {country["id"]: country["pop"] for country in json.load(handle)}
+        with open(os.path.join(DATA, "sources.json"), encoding="utf-8") as handle:
+            sources = json.load(handle)
+        self.assertGreater(len(found), 120)
+        self.assertLessEqual(set(found), set(people))
+        self.assertTrue(all(value > 0 and 2010 <= year <= 2026 for value, year in found.values()))
+        total = {cid: value * people[cid] / 1e6 for cid, (value, _) in found.items()}
+        self.assertAlmostEqual(total["CHL"], 14042, delta=20)
+        self.assertGreater(total["CHN"], total["USA"])
+        for cid in ("PER", "PRK", "ISR", "TWN"):  # they publish none, and none is filled in
+            self.assertNotIn(cid, found)
+        self.assertIn("wb-scientists", sources)
+        self.assertIn("20.000 M US$ de 1996", sources["tech-nuclear-us"]["name"])
+
+
 class TechnologyTests(unittest.TestCase):
     def setUp(self):
         with open(os.path.join(DATA, "tech.json"), encoding="utf-8") as handle:

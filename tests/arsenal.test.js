@@ -27,7 +27,7 @@ const me = (state) => state.sides.attacker.members[0];
 
 // -------------------------------------------------------------- research
 
-test('any country can research the eleven branches, one level after another', () => {
+test('any country can research the eleven branches, one level after another, if it has what they ask for', () => {
   assert.equal(NAMES.length, 11);
   for (const [branch, { levels, costs, field }] of Object.entries(BRANCHES)) {
     assert.equal(levels.length, branch === 'fighters' ? 4 : 3);
@@ -37,7 +37,7 @@ test('any country can research the eleven branches, one level after another', ()
   }
   assert.equal(stageOf('nuclear', 2), 'existe hoy');
   for (const { id } of data.countries) {
-    const realm = { ...createRealm({ you: id }, data), chest: 1e9 };
+    const realm = { ...createRealm({ you: id }, data), chest: 1e9, minds: 1e6 };
     for (const branch of NAMES) {
       const { level, next, price, weeks } = project(realm, branch, data);
       assert.equal(level, mastered(id, data)[branch], `${id} ${branch}`);

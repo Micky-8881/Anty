@@ -18,7 +18,7 @@ const ATOMIC = ['IND', 'PAK', 'ISR', 'PRK'];
 
 /**
  * `costs` are those of the first levels in millions of dollars: each one after them costs R.techFuture times
- * the one before. `made` tells the level that a country masters from what it makes and `exists` how real each
+ * the one before. `years` are those that each level takes, if not R.techYears. `made` tells the level that a country masters from what it makes and `exists` how real each
  * level is, if it is not one of each of STAGES.
  */
 export const BRANCHES = {
@@ -35,7 +35,7 @@ export const BRANCHES = {
   bombs: { name: 'Bombas sin radiación', field: 'Armas', levels: ['Bomba gigante', 'Bomba de nueva generación', 'Bomba de plasma'],
     costs: [R.techBombs1, R.techBombs2], made: (arms, id) => (GIANTS.includes(id) ? 1 : 0) },
   nuclear: { name: 'Armas nucleares', field: 'Nuclear', levels: ['Bomba atómica', 'Bomba de hidrógeno', 'Bomba de fusión pura'],
-    costs: [R.techNuclear1, R.techNuclear2], exists: ['existe hoy', 'existe hoy', 'futurista'],
+    costs: [R.techNuclear1, R.techNuclear2], years: R.nuclearYears, exists: ['existe hoy', 'existe hoy', 'futurista'],
     made: (arms, id) => (HYDROGEN.includes(id) ? 2 : ATOMIC.includes(id) ? 1 : 0) },
   shield: { name: 'Escudo antinuclear', field: 'Nuclear', levels: ['Defensa antimisiles', 'Interceptores en el espacio', 'Escudo láser'],
     costs: [R.techShield1, R.techShield2], made: (arms, id) => (SHIELDED.includes(id) ? 1 : 0) },
@@ -97,7 +97,7 @@ export const costOf = (branch, level) => {
 };
 
 /** The weeks that a level takes in a country: fewer the more advanced it is. */
-export const weeksOf = (id, level, { industry, tech }) => Math.round(52 * R.techYears * level
+export const weeksOf = (id, level, { industry, tech }, branch) => Math.round(52 * (BRANCHES[branch]?.years ?? R.techYears) * level
   * (2 - (techIndex(tech?.[id], industry?.[id]?.makes) ?? 0)));
 
 /**

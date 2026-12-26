@@ -15,7 +15,7 @@ let app;
 test.before(async () => { app = await start(); });
 test.after(() => app.close());
 
-const data = Object.fromEntries(['countries', 'bases', 'points', 'treaties', 'industry', 'sea', 'airbases', 'tech', 'context']
+const data = Object.fromEntries(['countries', 'bases', 'points', 'treaties', 'industry', 'sea', 'airbases', 'tech', 'context', 'climate', 'science']
   .map((name) => [name, JSON.parse(readFileSync(new URL(`app/data/${name}.json`, root), 'utf8'))]));
 const STATIONS = ['general', 'air', 'sea', 'subs', 'land', 'nuclear', 'intel', 'diplomacy'];
 const ALL = { land: 1, air: 1, sea: 1, posture: 'equilibrada' };
@@ -1364,6 +1364,14 @@ test('in a campaign a country can be conquered whole, and the campaign goes on w
   await page.click('#realm-targets');
   await page.click('#attack');
   for (let i = 0; i < 80 && !(await page.isVisible('#peace')); i++) await page.click('#advance');
+  // What is won is his: nobody has to sign, and a treaty is only another way.
+  assert.match(await text(page, '#peace'), /^Uruguay es tuyo\s+Gana Brasil\.[\s\S]*Anexionar todo Uruguay\s+No hace falta que firme nadie/);
+  assert.equal(await text(page, '#advance'), 'Ir a la anexión');
+  assert.equal(await page.isVisible('#peace-land'), false);
+  await page.click('#peace-more');
+  assert.match(await text(page, '#peace-terms'), /Probabilidad de que firme/);
+  await page.click('#peace-more');
+  assert.equal(await page.isVisible('#peace-land'), false);
   await page.click('#peace-annex');
   assert.match(await text(page, '#ending'), /se anexiona todo Uruguay/);
   await page.click('[data-end="again"]');
@@ -1472,6 +1480,38 @@ test('in a campaign any country can research, and what it learns makes it strong
   assert.equal(await poor.isDisabled('#research-ships'), true);
   assert.match(await text(poor, '#realm-body'), /Te faltan [\d.]+ millones/);
   await poor.close();
+});
+
+test('in a campaign a country can research the bomb only with scientists, and giving it up lifts the sanctions', async () => {
+  const { page, errors } = await campaign(1280, 'CHL', 'PER');
+  await page.click('#realm-lab');
+  await page.click('#field-Nuclear');
+  assert.match(await text(page, '.needs'), /Científicos: 28\.000\s*te falta\s*Tienes 14\.042 \(Banco Mundial, 2022\)/);
+  assert.equal(await page.isDisabled('#research-nuclear'), true);
+  await lever(page, 'train', 1);
+  assert.match(await text(page, '#realm-body'), /En camino\s+[\d.]+ científicos en formación/);
+  assert.deepEqual(errors, []);
+  await page.close();
+  // A programme that the world has found.
+  const realm = { ...createRealm({ you: 'BRA', seed: 1 }, data), week: 1, found: 0, alarm: 30 };
+  realm.works = [{ kind: 'tech', branch: 'nuclear', gain: 1, ready: 200 }];
+  const war = createWar(warConfig(realm, 'ARG', data), worldOf(data, realm));
+  const setup = { ...newSetup(), me: 'BRA', rival: 'ARG', mode: 'conquest' };
+  const { page: found, errors: wrong } = await open(1280, { game: pack({ setup, moves: [], orders: ALL, war, realm, fighting: false }), reducedMotion: 'reduce' });
+  await found.click('#realm-money');
+  assert.match(await text(found, '#realm-body'), /por tus armas nucleares/);
+  await found.click('#realm-lab');
+  await found.click('#field-Nuclear');
+  assert.match(await text(found, '#realm-body'), /Han descubierto tu programa nuclear/);
+  await found.click('#disarm');
+  assert.match(await text(found, '#disarm'), /Toca otra vez/);
+  await found.click('#disarm');
+  assert.equal(await found.locator('#disarm').count(), 0);
+  assert.match(await text(found, '#news'), /Renuncias a las armas nucleares/);
+  await found.click('#realm-money');
+  assert.doesNotMatch(await text(found, '#realm-body'), /por tus armas nucleares/);
+  assert.deepEqual(wrong, []);
+  await found.close();
 });
 
 test('the research gives bombs without radiation, ordered one week at a time', async () => {

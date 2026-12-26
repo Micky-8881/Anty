@@ -8,7 +8,6 @@ import { SIDES, clamp, other } from './roster.js';
 const WINNERS = { agresor: 'attacker', defensor: 'defender' };
 const DISTANT = ['paz_impuesta', 'renuncia']; // won in the air and at sea, without setting foot in the other country
 const TRUCES = ['alto_el_fuego', 'estancada'];
-const FALLEN = ['territorio', 'defensor_rendido', 'defensor_sin_fuerzas', 'defensor_sin_gente']; // its government gives up
 const STEP = 0.005; // between the demands that the computer compares
 const SHARE = new Intl.NumberFormat('es-ES', { maximumFractionDigits: 1 });
 
@@ -25,9 +24,9 @@ function seats({ over, control, conquest }) {
     // Nobody advances into the country of the attacker: who defends itself holds nothing there.
     const own = winner === 'attacker' ? held : 0;
     const most = DISTANT.includes(over.cause) ? own : Math.max(own, R.peaceBeyond);
-    // In a campaign (realm.js) a country that has fallen can be taken whole.
-    const annex = Boolean(conquest) && FALLEN.includes(over.cause) && own >= R.annexLeast;
-    return most ? { winner, victory: true, held: own, most, annex } : null;
+    // In a campaign (realm.js) who attacks and wins can take the whole country, whether it signs or not.
+    const annex = Boolean(conquest) && winner === 'attacker';
+    return most || annex ? { winner, victory: true, held: own, most, annex } : null;
   }
   return TRUCES.includes(over.result) && held ? { winner: 'attacker', victory: false, held, most: held } : null;
 }
@@ -105,9 +104,17 @@ function answer(state, land) {
   if (signs) close(state, true, land);
   else {
     refused(state, land);
-    if (!refuse(state, land)) close(state, false);
+    // Who can take it all does not lose it for want of a signature.
+    if (!refuse(state, land) && !state.peace.annex) close(state, false);
   }
   return signs;
+}
+
+// Who won a war of a campaign takes the whole country. Changes `state` itself.
+function annexed(state) {
+  const { winner } = state.peace;
+  state.peace = { ...state.peace, closed: true, signed: false, land: 1 };
+  say(state, `${name(state, winner)} se anexiona ${name(state, other(winner))} entero, sin tratado ni reconocimiento.`);
 }
 
 /**
@@ -122,6 +129,10 @@ export function convene(state, machine) {
   const found = state.over && seats(state);
   state.peace = found ? { ...found, round: 1, limit: null, ask: null, closed: false, signed: null, land: null } : null;
   if (!found || !machine[found.winner]) return;
+  if (found.annex) {
+    annexed(state);
+    return;
+  }
   if (SIDES.every((side) => machine[side])) {
     while (!state.peace.closed) answer(state, demand(state));
     return;
@@ -148,8 +159,7 @@ export function negotiate(state, side, move) {
     return { state: next, accepted: true, probability: 1 };
   }
   if (move.do === 'anexar' && asks && peace.annex) {
-    next.peace = { ...peace, closed: true, signed: false, land: 1 };
-    say(next, `${name(next, side)} se anexiona ${name(next, other(side))} entero, sin tratado ni reconocimiento.`);
+    annexed(next);
     return { state: next, accepted: true, probability: 1 };
   }
   if (move.do === 'firmar' && !asks) {
@@ -157,6 +167,7 @@ export function negotiate(state, side, move) {
     return { state: next, accepted: true, probability: 1 };
   }
   if (move.do !== (asks ? 'paz' : 'ofrecer') || !(move.land >= 0) || typeof move.land !== 'number') return nothing;
+  if (peace.round > R.peaceRounds) return nothing; // there is nothing more to say about a treaty
   const land = round(move.land);
   if (land > (asks ? peace.most : peace.ask) || land >= (asks ? peace.limit ?? Infinity : peace.ask)) return nothing;
   if (asks) {

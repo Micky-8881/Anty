@@ -81,7 +81,7 @@ export function createPost(root, { byId, data, advance, restart, ordered, call, 
     $(first).classList.remove('later');
     $(last).classList.add('later');
     $('.post-foot').hidden = !playing;
-    $('#advance').textContent = settling() ? 'Ir a la mesa de paz' : war.over ? (game.campaign ? 'Volver a tu país' : 'Otra partida') : 'Dar órdenes y avanzar';
+    $('#advance').textContent = settling() ? (war.peace.annex ? 'Ir a la anexión' : 'Ir a la mesa de paz') : war.over ? (game.campaign ? 'Volver a tu país' : 'Otra partida') : 'Dar órdenes y avanzar';
     const body = $('#station');
     if (playing) {
       body.setAttribute('role', 'tabpanel');

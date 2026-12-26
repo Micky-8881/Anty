@@ -23,7 +23,9 @@ WORLD_BANK = {"pop": "SP.POP.TOTL", "gdp": "NY.GDP.MKTP.CD", "gdpppp": "NY.GDP.M
               "rd": "GB.XPD.RSDV.GD.ZS", "hitech": "TX.VAL.TECH.CD", "patents": "IP.PAT.RESD",
               "urban": "SP.URB.TOTL.IN.ZS",
               # tools/climate.py
-              "co2": "EN.GHG.CO2.MT.CE.AR5"}
+              "co2": "EN.GHG.CO2.MT.CE.AR5",
+              # tools/science.py
+              "scientists": "SP.POP.SCIE.RD.P6"}
 PLACES = "https://naturalearth.s3.amazonaws.com/10m_cultural/ne_10m_populated_places.zip"
 NPM = {"world-countries": "5.1.0", "world-atlas": "2.0.2"}
 

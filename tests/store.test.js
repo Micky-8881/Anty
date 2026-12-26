@@ -154,6 +154,15 @@ test('a campaign is saved with its war, played on the world it has made', () => 
   assert.deepEqual([aside.realm, aside.war], [realm, plain]);
 });
 
+test('if the rules of the war have changed, the campaign goes on from before it', () => {
+  const realm = empire();
+  const world = worldOf(data, realm);
+  const war = play(createWar(warConfig(realm, 'BOL', data), world), 'attacker', { do: 'week', orders: attack }, world).state;
+  const game = JSON.parse(JSON.stringify(pack({ setup: conquest, moves: [{ do: 'week', orders: attack }], orders: attack, war, realm, fighting: true })));
+  const back = unpack({ ...game, check: 'otra' }, data);
+  assert.deepEqual([back.realm, back.fighting, back.moves, back.war.week], [realm, false, [], 0]);
+});
+
 test('a campaign that is broken or of other rules is not used', () => {
   const realm = empire();
   const war = createWar(warConfig(realm, 'BOL', data), worldOf(data, realm));
